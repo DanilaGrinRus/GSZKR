@@ -20,16 +20,30 @@ command in order. The tools themselves and their descriptions stay in their fold
 
 | Your machine | What to use | State |
 |---|---|---|
-| NVIDIA RTX 40xx, L4 | `cuda`: `generators/setup.sh cuda` | the measurements below were made on an RTX 4070 with the author's build of the same `r0vm`; this script was not run |
+| NVIDIA RTX 40xx, L4 | `cuda` (built for `sm_89`; in the release archive) | tested on an RTX 4070, see below |
 | NVIDIA RTX 50xx | `cuda`, built by you: `generators/setup.sh cuda sm_120` | the first header receipt was made on such cards with the author's build; this script was not run for them |
-| no video card | `cpu`: `generators/setup.sh cpu` | works; about 20 times slower than an RTX 4070 (one kernel: 54.6 s against 2.5 s, 16 cores) |
+| no video card | `cpu` (in the release archive) | works; about 20 times slower than an RTX 4070 (one kernel: 54.6 s against 2.5 s, 16 cores) |
 | AMD Radeon | **try ZLUDA**, see [below](#amd-radeon-try-zluda) | not tested by us |
 
 RISC Zero has GPU provers for NVIDIA (CUDA) and for Apple (Metal) only. There is no prover for AMD cards.
 
 ## Start
 
-From a clone of this repository:
+**From the release archive** (everything built): take `GSZKR-generators-<version>-linux-x64.tar.gz` from the
+[releases](https://github.com/DanilaGrinRus/GSZKR/releases), unpack it and
+
+```sh
+cd GSZKR-generators-<version>
+source generators/use.sh          # NVIDIA if a card answers, else the processor; or: use.sh cuda | cpu
+generators/test.sh                # one kernel proved and checked: seconds on a card, a minute on a processor
+generators/test.sh all            # also one range proof and four early headers: two minutes on an RTX 4070
+```
+
+Needed on the machine: `python3`; for NVIDIA, the driver (the archive brings no NVIDIA files; `r0vm` asks
+only for the driver's `libcuda.so.1`). The binaries were built on Debian 13 (glibc 2.41); on an older
+system build from the sources.
+
+**From the sources** (a clone of this repository):
 
 ```sh
 generators/setup.sh cpu           # or: cuda          (RTX 40xx, L4)
@@ -62,7 +76,7 @@ A receipt is accepted only if it was made by the program whose image ID is built
 
 The header programs are reproducible. The kernel and range proof programs are not yet: their build has no path remapping, and two builds
 of the kernel programs on the author's machine have already given different image IDs.
-So for these two receipts use the files of `generators/programs` (`setup.sh` does), not your
+So for these two receipts use the files of `generators/programs` (`setup.sh` and the archive do), not your
 own build: a receipt from another build is a valid proof of the same rules, but the verifiers here and the
 node would not take it. The sources are `M5-kernel-proof/Source` and `M6-rangeproof-proof/Source`; both
 receipts are experimental and their programs may still change, with new IDs.
@@ -168,8 +182,17 @@ These are estimates from runs of 32 to 1 024 items, not measurements of a whole 
 proof receipts are cluster jobs.
 
 Run with this package (10 December 2026): `setup.sh cpu` from a clean clone, 6 minutes, both header programs
-`MATCH`; `test.sh` on the processor, one kernel in 54.6 s; the 49-kernel example of `M5-kernel-proof` made
-again on the RTX 4070 with the pinned programs and accepted by the standalone verifier.
+`MATCH`; the 49-kernel example of `M5-kernel-proof` made again on the RTX 4070 with the pinned programs and
+accepted by the standalone verifier; and `test.sh`:
+
+| `generators/test.sh all` | RTX 4070 | processor, 16 cores |
+|---|---|---|
+| one kernel (1 segment) | 2.7 s | 54.6 s |
+| one range proof alone (17 segments) | 70.9 s | stopped after 30 minutes |
+| four early headers (5 segments) | 33.6 s | not run |
+
+One range proof alone costs 16.7 million cycles; in batches of 1 024 the cost is 2.5 million each, which is
+what the table above counts.
 
 ## AMD Radeon: try ZLUDA
 
@@ -202,7 +225,7 @@ times it prints (`generators/test.sh all`): that is all it takes to turn this se
 | `test.sh` | one kernel proved; with `all`, also one range proof and four headers; with times |
 | `programs/` | the pinned programs of the kernel and range proof receipts, their image IDs, SHA-256 |
 | `place-programs.sh` | checks them and puts them where the tools look |
-| `make-package.sh` | assembles an archive with everything built (not run yet) |
+| `make-package.sh` | assembles the release archive |
 | `build/` | results (not in the repository): `cpu/bin/r0vm`, `bundle-cpu`, `bundle-cuda`, test folders |
 
 ## What is not done
@@ -210,9 +233,9 @@ times it prints (`generators/test.sh all`): that is all it takes to turn this se
 - No Mainnet receipt for kernels or range proofs: the tools were run on the first batches of real dumps and
   on generated data. A whole run is a cluster job and has not been started.
 - `setup.sh cuda` (building `r0vm` with CUDA through `M3-prover/from-scratch/cuda/build-r0vm.sh`) was not
-  run in this form: all the measurements here were made with the author's own build of `r0vm` for `sm_89`.
-- `test.sh all` was not run to the end, and `test.sh` not at all with `use.sh cuda`.
-- No built archive is published: `make-package.sh` assembles one and was not run.
+  run in this form; the NVIDIA `r0vm` of the archive is the author's build for `sm_89`, the one all the
+  measurements here were made with.
+- The archive was assembled from the tree the tests ran in; it was not unpacked and tried on another machine.
 - Nothing was run on an RTX 50xx with this package, and nothing on AMD.
 - Sharing one receipt between machines was not tried with more than one machine.
 - No independent review.

@@ -20,7 +20,8 @@ The three variants side by side, with requirements, scripts and measurements: `V
 
 [`generators/`](generators/README.md) has every command for making the three receipts in order, one build
 script, a switch between provers (NVIDIA, processor; for AMD Radeon an untested suggestion to try ZLUDA), a
-short test and the pinned programs of the kernel and range proof receipts.
+short test and the pinned programs of the kernel and range proof receipts. An archive with everything built
+for Linux x86-64 is in the [releases](https://github.com/DanilaGrinRus/GSZKR/releases).
 
 ## The node and the wallet: branch `wallet-base`
 

@@ -5,7 +5,7 @@
 #   source generators/use.sh [cuda|cpu|zluda <folder>]
 #   generators/test.sh            one kernel: 1 segment (seconds on a card, a minute on a processor)
 #   generators/test.sh all        also one range proof (17 segments) and four early headers (5 segments):
-#                                 minutes on a card, most of an hour on a processor
+#                                 two minutes on an RTX 4070, an hour or more on a processor
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
