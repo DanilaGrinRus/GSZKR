@@ -234,6 +234,44 @@ fn a_node_starts_from_a_history_point() {
 	}
 }
 
+/// A kernel receipt without a history point: the node starts from genesis as
+/// any node, with the receipt on record; the header the receipt ends at is
+/// looked for when the headers are there. The demo receipt covers 49 kernels
+/// (an odd number: the kernel MMR is not started from it).
+#[test]
+fn a_kernel_receipt_alone_starts_from_genesis() {
+	let Ok(path) = env::var("GRIN_KERNEL_POINT") else {
+		println!("GRIN_KERNEL_POINT is not set: skipped");
+		return;
+	};
+	global::set_local_chain_type(ChainTypes::Mainnet);
+	let dir = "target/.history_point_kernels_alone";
+	let _ = fs::remove_dir_all(dir);
+	let kernels = fs::read(path).unwrap();
+	{
+		let chain = start_with_kernels(dir, None, Some(&kernels)).unwrap();
+		assert_eq!(chain.header_floor(), 0);
+		assert_eq!(chain.header_head().unwrap().height, 0);
+		// Only the genesis header so far: no header ends at 49 kernels.
+		let error = chain.resolve_kernel_floor().err().expect("bound to a header it is not of").to_string();
+		assert!(error.contains("the receipt covers 49 kernels"), "{}", error);
+		println!("kernel receipt alone: started from genesis; {}", error);
+	}
+	// A restart reads the record: still an ordinary header chain from genesis.
+	{
+		let chain = start_with_kernels(dir, None, None).unwrap();
+		assert_eq!(chain.header_floor(), 0);
+		assert!(chain.resolve_kernel_floor().is_err());
+	}
+	// With one byte changed the receipt does not verify, and nothing starts.
+	let _ = fs::remove_dir_all(dir);
+	let mut bad = kernels.clone();
+	let at = bad.len() - 40;
+	bad[at] ^= 1;
+	assert!(start_with_kernels(dir, None, Some(&bad)).is_err());
+	let _ = fs::remove_dir_all(dir);
+}
+
 /// A range proof point (GSZKR M6) is verified with its output peaks and its
 /// bitmap; whether it is the state of a header is a separate check. The demo
 /// point is over a made-up tree, so it is the state of no header of a chain.

@@ -45,6 +45,11 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   Mainnet: range proof folder 7.4 MB instead of 462 MB, no segment asked twice, the
   range proofs from that leaf on verified, `header/rangeproof_tail` written.
 
+* Kernel receipt without a history point, node test on the demo receipt (49 kernels):
+  the node starts from genesis with the receipt on record, refuses to bind it to a
+  chain that has no header ending at 49 kernels, restarts the same way; a receipt with
+  one byte changed is refused.
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans
@@ -53,7 +58,7 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   `.sh` ones and have not been executed.
 * A build with a kernel point or a range proof point: there is none for Mainnet. So the
   node's two checks of its state against a range proof receipt (output peaks, bitmap)
-  never ran on a real chain. `receipts = "kernels"` has no code path to run yet.
+  never ran on a real chain. No sync was ever made with a kernel receipt, with or without the header receipt.
 * Long runs (days), reorgs deeper than a few blocks, a node offline for longer
   than the anchor depth.
 * Testnet.

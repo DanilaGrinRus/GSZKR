@@ -196,9 +196,14 @@ pub struct Marker {
 	/// Kernels covered by a kernel receipt, with the MMR root over them.
 	pub kernels: Option<(u64, Hash)>,
 	/// Set when the kernel MMR itself was started from the receipt, so that
-	/// those kernels are not held: the height of the receipt's endpoint.
+	/// those kernels are not held: the height of the receipt's endpoint
+	/// (`ENDPOINT_NOT_FOUND_YET` for a node that had no headers then).
 	pub seeded: Option<u64>,
 }
+
+/// For a kernel receipt taken without a history point: the header it ends
+/// at is not known before the headers are synced.
+pub const ENDPOINT_NOT_FOUND_YET: u64 = u64::MAX;
 
 /// What a node that started from a point recorded, if it did.
 /// The file is three lines at most: the floor, then `kernels <count> <root>`,
@@ -374,7 +379,7 @@ pub fn read_kernel_seed(path: &Path, kernels: u64, root: Hash) -> Result<KernelP
 
 /// Verify a kernel point file against the endpoint header of a history point.
 #[cfg(not(feature = "history-point"))]
-pub fn open_kernels(_bytes: &[u8], _endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
+pub fn open_kernels(_bytes: &[u8], _endpoint: Option<&BlockHeader>) -> Result<KernelPoint, Error> {
 	Err(Error::Other(
 		"a kernel point was given, but this node was built without the history-point feature"
 			.to_string(),
@@ -387,13 +392,29 @@ pub fn open_kernels(_bytes: &[u8], _endpoint: &BlockHeader) -> Result<KernelPoin
 /// kernel (`grin-kernel-verify`). It must end exactly where the endpoint
 /// header says the kernel MMR ends, with the root that header names.
 #[cfg(feature = "history-point")]
-pub fn open_kernels(bytes: &[u8], endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
-	use crate::core::core::pmmr;
-
+pub fn open_kernels(bytes: &[u8], endpoint: Option<&BlockHeader>) -> Result<KernelPoint, Error> {
 	let point = grin_kernel_verify::open_point(bytes)
 		.map_err(|e| Error::Other(format!("kernel point: {}", e)))?;
 	let kernels = point.kernels.kernels();
 	let root = Hash::from_vec(&point.kernels.root());
+	// Without a history point there is no endpoint header yet: the header
+	// the receipt ends at is looked up once the headers are synced
+	// (`Chain::resolve_kernel_floor`).
+	if let Some(endpoint) = endpoint {
+		check_kernels_end(kernels, root, endpoint)?;
+	}
+	Ok(KernelPoint {
+		kernels,
+		root,
+		sum: point.kernels.sum(),
+		peaks: point.peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
+	})
+}
+
+/// A kernel receipt has to end exactly where a header says the kernel MMR
+/// ends, with the root that header names.
+pub fn check_kernels_end(kernels: u64, root: Hash, endpoint: &BlockHeader) -> Result<(), Error> {
+	use crate::core::core::pmmr;
 	if kernels != pmmr::n_leaves(endpoint.kernel_mmr_size) || root != endpoint.kernel_root {
 		return Err(Error::Other(format!(
 			"kernel point: the receipt covers {} kernels with root {}, the endpoint header at {} names {} with root {}",
@@ -404,12 +425,7 @@ pub fn open_kernels(bytes: &[u8], endpoint: &BlockHeader) -> Result<KernelPoint,
 			endpoint.kernel_root
 		)));
 	}
-	Ok(KernelPoint {
-		kernels,
-		root,
-		sum: point.kernels.sum(),
-		peaks: point.peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
-	})
+	Ok(())
 }
 
 /// Start an empty header MMR from the point and save its headers.

@@ -173,8 +173,10 @@ pub struct ServerConfig {
 	#[serde(default)]
 	pub history_point: Option<String>,
 
-	/// Path of a kernel point file: a kernel receipt for the endpoint of
-	/// `history_point`. Used only together with it.
+	/// Path of a kernel point file: a kernel receipt. With `history_point` it
+	/// has to be for that point's endpoint. Alone, the headers are synced
+	/// from genesis and the receipt is checked against the header it ends at
+	/// before the state is downloaded.
 	#[serde(default)]
 	pub kernel_point: Option<String>,
 

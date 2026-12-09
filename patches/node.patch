@@ -37,7 +37,7 @@ index e4c7221..102ad92 100644
  env_logger = "0.7"
  fs2 = "0.4"
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index e31e129..34a1e5a 100644
+index e31e129..c582bea 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -18,12 +18,15 @@
@@ -76,7 +76,7 @@ index e31e129..34a1e5a 100644
 +	header_floor: AtomicU64,
 +	/// The kernel receipt the kernel MMR was started from, if it was, and the
 +	/// height of its endpoint. The kernel MMR cannot be rewound below that.
-+	kernel_seed: Option<(history_point::KernelPoint, u64)>,
++	kernel_seed: Option<(history_point::KernelPoint, AtomicU64)>,
 +	/// Light state: the kernel history is not downloaded (see
 +	/// `init_with_history_point`): 0 for a full state, 1 without the kernel
 +	/// history, 2 also without the range proofs from before the state.
@@ -104,7 +104,7 @@ index e31e129..34a1e5a 100644
  impl Chain {
  	/// Initializes the blockchain and returns a new Chain instance. Does a
  	/// check on the current chain head to make sure it exists and creates one
-@@ -170,21 +202,199 @@ impl Chain {
+@@ -170,21 +202,232 @@ impl Chain {
  		pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
  		archive_mode: bool,
  		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
@@ -171,7 +171,7 @@ index e31e129..34a1e5a 100644
 +			Some(bytes) if marker.is_none() && store.header_head().is_err() => {
 +				let mut point = history_point::open(bytes, &genesis.header, pow_verifier)?;
 +				if let Some(bytes) = kernel_point {
-+					point.kernels = Some(history_point::open_kernels(bytes, point.tip())?);
++					point.kernels = Some(history_point::open_kernels(bytes, Some(point.tip()))?);
 +				}
 +				Some(point)
 +			}
@@ -182,7 +182,22 @@ index e31e129..34a1e5a 100644
 +		// signatures of the kernels it covers, and, when the receipt ends at an
 +		// even number of kernels (a kernel MMR can start only there), those
 +		// kernels themselves. `skip_proven_kernels` overrides the last choice.
-+		let seed_kernels = match seed.as_ref().and_then(|p| p.kernels.as_ref()) {
++		// A kernel receipt without a history point: the headers come from
++		// genesis as usual, and the header the receipt ends at is looked up
++		// once they are there (`resolve_kernel_floor`).
++		let kernels_alone = match kernel_point {
++			Some(bytes)
++				if history_point.is_none() && marker.is_none() && store.header_head().is_err() =>
++			{
++				Some(history_point::open_kernels(bytes, None)?)
++			}
++			_ => None,
++		};
++		let seed_kernels = match seed
++			.as_ref()
++			.and_then(|p| p.kernels.as_ref())
++			.or(kernels_alone.as_ref())
++		{
 +			Some(kernels) => skip_proven_kernels.unwrap_or(kernels.kernels % 2 == 0),
 +			None => false,
 +		};
@@ -222,7 +237,7 @@ index e31e129..34a1e5a 100644
  		let mut header_pmmr = PMMRHandle::new(
  			Path::new(&db_root).join("header").join("header_head"),
 -			false,
-+			marker.is_some() || seed.is_some(),
++			marker.map_or(false, |m| m.first > 0) || seed.is_some(),
  			ProtocolVersion(1),
  			None,
  		)?;
@@ -254,6 +269,24 @@ index e31e129..34a1e5a 100644
 +				);
 +			}
 +		}
++		if let Some(kernels) = &kernels_alone {
++			let record = history_point::Marker {
++				first: 0,
++				kernels: Some((kernels.kernels, kernels.root)),
++				seeded: seed_kernels.then(|| history_point::ENDPOINT_NOT_FOUND_YET),
++			};
++			if seed_kernels {
++				history_point::write_kernel_seed(&seed_path, kernels)?;
++				fresh_kernel_seed = true;
++			}
++			fs::create_dir_all(Path::new(&db_root).join("header"))?;
++			history_point::write_marker(&marker_path, &record)?;
++			marker = Some(record);
++			info!(
++				"init: the first {} kernels are covered by a kernel receipt; the headers are synced from genesis",
++				kernels.kernels
++			);
++		}
 +		let header_floor = marker.map(|m| m.first).unwrap_or(0);
 +		// The kernel receipt, if the node started with one: the txhashset will
 +		// not verify those signatures again.
@@ -267,7 +300,7 @@ index e31e129..34a1e5a 100644
 +				..
 +			}) => Some((
 +				history_point::read_kernel_seed(&seed_path, count, root)?,
-+				height,
++				AtomicU64::new(height),
 +			)),
 +			_ => None,
 +		};
@@ -306,7 +339,7 @@ index e31e129..34a1e5a 100644
  		// Initialize the output_pos index based on UTXO set
  		// and NRD kernel_pos index based recent kernel history.
  		{
-@@ -194,6 +404,12 @@ impl Chain {
+@@ -194,6 +437,12 @@ impl Chain {
  			batch.commit()?;
  		}
  
@@ -319,7 +352,7 @@ index e31e129..34a1e5a 100644
  		let chain = Chain {
  			db_root,
  			store,
-@@ -207,6 +423,13 @@ impl Chain {
+@@ -207,6 +456,13 @@ impl Chain {
  			denylist: Arc::new(RwLock::new(vec![])),
  			archive_mode,
  			genesis,
@@ -333,7 +366,7 @@ index e31e129..34a1e5a 100644
  		};
  
  		chain.log_heads()?;
-@@ -292,6 +515,21 @@ impl Chain {
+@@ -292,6 +548,21 @@ impl Chain {
  			true,
  		)?;
  
@@ -355,10 +388,13 @@ index e31e129..34a1e5a 100644
  		Ok(())
  	}
  
-@@ -957,6 +1195,15 @@ impl Chain {
+@@ -957,6 +1228,18 @@ impl Chain {
  	/// PIBD segments of the three PMMR trees + Bitmap PMMR
  	/// header should be the same header as selected for the txhashset.zip archive
  	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
++		// A kernel receipt that came without a history point is checked
++		// against the header it ends at here, with the headers synced.
++		self.resolve_kernel_floor()?;
 +		// The state is downloaded as of `header`. A kernel MMR that already
 +		// starts later than that cannot be taken back to it.
 +		if header.height < self.kernel_floor() {
@@ -371,7 +407,7 @@ index e31e129..34a1e5a 100644
  		debug!(
  			"init_desegmenter: initializing new desegmenter for {} at {}",
  			header.hash(),
-@@ -969,9 +1216,418 @@ impl Chain {
+@@ -969,9 +1252,469 @@ impl Chain {
  			header.clone(),
  			self.genesis.header.clone(),
  			self.store.clone(),
@@ -784,13 +820,64 @@ index e31e129..34a1e5a 100644
 +				return light.height;
 +			}
 +		}
-+		self.kernel_seed.as_ref().map(|(_, h)| *h).unwrap_or(0)
++		self.kernel_seed
++			.as_ref()
++			.map(|(_, h)| h.load(Ordering::Relaxed))
++			.unwrap_or(0)
++	}
++
++	/// For a node that took a kernel receipt without a history point: find
++	/// the header the receipt ends at, now that the headers are synced, and
++	/// check the receipt against it. Until then the receipt is bound to no
++	/// header of this chain. An error if the chain has no header that ends
++	/// at the receipt's kernel count with the receipt's root.
++	pub fn resolve_kernel_floor(&self) -> Result<(), Error> {
++		use crate::core::core::pmmr;
++		let marker_path = Path::new(&self.db_root).join("header").join("history_point");
++		let Some(mut marker) = history_point::read_marker(&marker_path)? else {
++			return Ok(());
++		};
++		let Some((kernels, root)) = marker.kernels else {
++			return Ok(());
++		};
++		let unresolved_seed = self
++			.kernel_seed
++			.as_ref()
++			.map_or(false, |(_, h)| h.load(Ordering::Relaxed) == history_point::ENDPOINT_NOT_FOUND_YET);
++		// With a history point the receipt was checked against its endpoint at
++		// the start; a floor of 0 means it came alone.
++		if marker.first > 0 || (marker.seeded.is_some() && !unresolved_seed) {
++			return Ok(());
++		}
++		let size = pmmr::insertion_to_pmmr_index(kernels);
++		// kernel_mmr_size only grows with the height: bisect for the header.
++		let (mut low, mut high) = (0, self.header_head()?.height);
++		while low < high {
++			let middle = low + (high - low) / 2;
++			if self.get_header_by_height(middle)?.kernel_mmr_size < size {
++				low = middle + 1;
++			} else {
++				high = middle;
++			}
++		}
++		let header = self.get_header_by_height(low)?;
++		history_point::check_kernels_end(kernels, root, &header)?;
++		if let Some((_, height)) = &self.kernel_seed {
++			height.store(header.height, Ordering::Relaxed);
++			marker.seeded = Some(header.height);
++			history_point::write_marker(&marker_path, &marker)?;
++		}
++		info!(
++			"kernel receipt: {} kernels, the kernel MMR of the header at height {}",
++			kernels, header.height
++		);
++		Ok(())
 +	}
 +
  	/// To support the ability to download the txhashset from multiple peers in parallel,
  	/// the peers must all agree on the exact binary representation of the txhashset.
  	/// This means compacting and rewinding to the exact same header.
-@@ -1018,8 +1674,12 @@ impl Chain {
+@@ -1018,8 +1761,12 @@ impl Chain {
  
  		let mut count = 0;
  		let mut current = header.clone();
@@ -804,7 +891,7 @@ index e31e129..34a1e5a 100644
  				view.rewind(&current)?;
  				view.validate_root()?;
  				current = batch.get_previous_header(&current)?;
-@@ -1290,7 +1950,8 @@ impl Chain {
+@@ -1290,7 +2037,8 @@ impl Chain {
  			return Ok(());
  		}
  
@@ -814,7 +901,7 @@ index e31e129..34a1e5a 100644
  		let tail = batch.get_block_header(&tail_hash)?;
  
  		// Remove old blocks (including short-lived fork blocks) which height < tail.height
-@@ -1353,8 +2014,12 @@ impl Chain {
+@@ -1353,8 +2101,12 @@ impl Chain {
  		{
  			let head_header = batch.head_header()?;
  			let current_height = head_header.height;
@@ -829,7 +916,7 @@ index e31e129..34a1e5a 100644
  			let horizon_hash = header_pmmr.get_header_hash_by_height(horizon_height)?;
  			let horizon_header = batch.get_block_header(&horizon_hash)?;
  
-@@ -1406,6 +2071,15 @@ impl Chain {
+@@ -1406,6 +2158,15 @@ impl Chain {
  		max_count: u64,
  		max_pmmr_index: Option<u64>,
  	) -> Result<(u64, u64, Vec<Output>), Error> {
@@ -845,7 +932,7 @@ index e31e129..34a1e5a 100644
  		let txhashset = self.txhashset.read();
  		let last_index = match max_pmmr_index {
  			Some(i) => i,
-@@ -1436,8 +2110,13 @@ impl Chain {
+@@ -1436,8 +2197,13 @@ impl Chain {
  			Some(h) => h,
  			None => self.head_header()?.height,
  		};
@@ -860,7 +947,7 @@ index e31e129..34a1e5a 100644
  			0
  		} else {
  			self.get_header_by_height(start_block_height - 1)?
-@@ -1562,9 +2241,15 @@ impl Chain {
+@@ -1562,9 +2328,15 @@ impl Chain {
  				if h > head.height {
  					return Ok(None);
  				}
@@ -879,7 +966,7 @@ index e31e129..34a1e5a 100644
  			}
  			None => None,
  		};
-@@ -1574,6 +2259,8 @@ impl Chain {
+@@ -1574,6 +2346,8 @@ impl Chain {
  				if h > head.height {
  					None
  				} else {
@@ -888,7 +975,7 @@ index e31e129..34a1e5a 100644
  					let header = self.get_header_by_height(h)?;
  					Some(header.kernel_mmr_size)
  				}
-@@ -1609,6 +2296,19 @@ impl Chain {
+@@ -1609,6 +2383,19 @@ impl Chain {
  			None => self.head()?.height,
  		};
  
@@ -908,7 +995,7 @@ index e31e129..34a1e5a 100644
  		loop {
  			let search_height = max - (max - min) / 2;
  			let hash = header_pmmr.get_header_hash_by_height(search_height)?;
-@@ -1640,6 +2340,16 @@ impl Chain {
+@@ -1640,6 +2427,16 @@ impl Chain {
  			return Err(Error::Other("not on current chain".to_string()));
  		}
  
@@ -925,7 +1012,7 @@ index e31e129..34a1e5a 100644
  		if x.hash() == self.get_header_hash_by_height(x.height)? {
  			Ok(())
  		} else {
-@@ -1856,3 +2566,19 @@ fn setup_head(
+@@ -1856,3 +2653,19 @@ fn setup_head(
  	batch.commit()?;
  	Ok(())
  }
@@ -947,10 +1034,10 @@ index e31e129..34a1e5a 100644
 +}
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
 new file mode 100644
-index 0000000..9b9b164
+index 0000000..4241f2a
 --- /dev/null
 +++ b/chain/src/history_point.rs
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,652 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -1149,9 +1236,14 @@ index 0000000..9b9b164
 +	/// Kernels covered by a kernel receipt, with the MMR root over them.
 +	pub kernels: Option<(u64, Hash)>,
 +	/// Set when the kernel MMR itself was started from the receipt, so that
-+	/// those kernels are not held: the height of the receipt's endpoint.
++	/// those kernels are not held: the height of the receipt's endpoint
++	/// (`ENDPOINT_NOT_FOUND_YET` for a node that had no headers then).
 +	pub seeded: Option<u64>,
 +}
++
++/// For a kernel receipt taken without a history point: the header it ends
++/// at is not known before the headers are synced.
++pub const ENDPOINT_NOT_FOUND_YET: u64 = u64::MAX;
 +
 +/// What a node that started from a point recorded, if it did.
 +/// The file is three lines at most: the floor, then `kernels <count> <root>`,
@@ -1327,7 +1419,7 @@ index 0000000..9b9b164
 +
 +/// Verify a kernel point file against the endpoint header of a history point.
 +#[cfg(not(feature = "history-point"))]
-+pub fn open_kernels(_bytes: &[u8], _endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
++pub fn open_kernels(_bytes: &[u8], _endpoint: Option<&BlockHeader>) -> Result<KernelPoint, Error> {
 +	Err(Error::Other(
 +		"a kernel point was given, but this node was built without the history-point feature"
 +			.to_string(),
@@ -1340,13 +1432,29 @@ index 0000000..9b9b164
 +/// kernel (`grin-kernel-verify`). It must end exactly where the endpoint
 +/// header says the kernel MMR ends, with the root that header names.
 +#[cfg(feature = "history-point")]
-+pub fn open_kernels(bytes: &[u8], endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
-+	use crate::core::core::pmmr;
-+
++pub fn open_kernels(bytes: &[u8], endpoint: Option<&BlockHeader>) -> Result<KernelPoint, Error> {
 +	let point = grin_kernel_verify::open_point(bytes)
 +		.map_err(|e| Error::Other(format!("kernel point: {}", e)))?;
 +	let kernels = point.kernels.kernels();
 +	let root = Hash::from_vec(&point.kernels.root());
++	// Without a history point there is no endpoint header yet: the header
++	// the receipt ends at is looked up once the headers are synced
++	// (`Chain::resolve_kernel_floor`).
++	if let Some(endpoint) = endpoint {
++		check_kernels_end(kernels, root, endpoint)?;
++	}
++	Ok(KernelPoint {
++		kernels,
++		root,
++		sum: point.kernels.sum(),
++		peaks: point.peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
++	})
++}
++
++/// A kernel receipt has to end exactly where a header says the kernel MMR
++/// ends, with the root that header names.
++pub fn check_kernels_end(kernels: u64, root: Hash, endpoint: &BlockHeader) -> Result<(), Error> {
++	use crate::core::core::pmmr;
 +	if kernels != pmmr::n_leaves(endpoint.kernel_mmr_size) || root != endpoint.kernel_root {
 +		return Err(Error::Other(format!(
 +			"kernel point: the receipt covers {} kernels with root {}, the endpoint header at {} names {} with root {}",
@@ -1357,12 +1465,7 @@ index 0000000..9b9b164
 +			endpoint.kernel_root
 +		)));
 +	}
-+	Ok(KernelPoint {
-+		kernels,
-+		root,
-+		sum: point.kernels.sum(),
-+		peaks: point.peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
-+	})
++	Ok(())
 +}
 +
 +/// Start an empty header MMR from the point and save its headers.
@@ -2799,10 +2902,10 @@ index 539f79b..2f68a32 100644
  					.kernel_pmmr
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
 new file mode 100644
-index 0000000..1a705d6
+index 0000000..2a35f7a
 --- /dev/null
 +++ b/chain/tests/history_point.rs
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,307 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -3037,6 +3140,44 @@ index 0000000..1a705d6
 +		let _ = fs::remove_dir_all(dir);
 +		println!("kernel receipt for other kernels refused");
 +	}
++}
++
++/// A kernel receipt without a history point: the node starts from genesis as
++/// any node, with the receipt on record; the header the receipt ends at is
++/// looked for when the headers are there. The demo receipt covers 49 kernels
++/// (an odd number: the kernel MMR is not started from it).
++#[test]
++fn a_kernel_receipt_alone_starts_from_genesis() {
++	let Ok(path) = env::var("GRIN_KERNEL_POINT") else {
++		println!("GRIN_KERNEL_POINT is not set: skipped");
++		return;
++	};
++	global::set_local_chain_type(ChainTypes::Mainnet);
++	let dir = "target/.history_point_kernels_alone";
++	let _ = fs::remove_dir_all(dir);
++	let kernels = fs::read(path).unwrap();
++	{
++		let chain = start_with_kernels(dir, None, Some(&kernels)).unwrap();
++		assert_eq!(chain.header_floor(), 0);
++		assert_eq!(chain.header_head().unwrap().height, 0);
++		// Only the genesis header so far: no header ends at 49 kernels.
++		let error = chain.resolve_kernel_floor().err().expect("bound to a header it is not of").to_string();
++		assert!(error.contains("the receipt covers 49 kernels"), "{}", error);
++		println!("kernel receipt alone: started from genesis; {}", error);
++	}
++	// A restart reads the record: still an ordinary header chain from genesis.
++	{
++		let chain = start_with_kernels(dir, None, None).unwrap();
++		assert_eq!(chain.header_floor(), 0);
++		assert!(chain.resolve_kernel_floor().is_err());
++	}
++	// With one byte changed the receipt does not verify, and nothing starts.
++	let _ = fs::remove_dir_all(dir);
++	let mut bad = kernels.clone();
++	let at = bad.len() - 40;
++	bad[at] ^= 1;
++	assert!(start_with_kernels(dir, None, Some(&bad)).is_err());
++	let _ = fs::remove_dir_all(dir);
 +}
 +
 +/// A range proof point (GSZKR M6) is verified with its output peaks and its
@@ -3384,10 +3525,10 @@ index d71dc74..b0aa100 100644
  	}
  
 diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
-index c717eca..826cc95 100644
+index c717eca..fe36602 100644
 --- a/servers/src/common/types.rs
 +++ b/servers/src/common/types.rs
-@@ -167,6 +167,45 @@ pub struct ServerConfig {
+@@ -167,6 +167,47 @@ pub struct ServerConfig {
  	/// Whether this node is a full archival node or a fast-sync, pruned node
  	pub archive_mode: Option<bool>,
  
@@ -3397,8 +3538,10 @@ index c717eca..826cc95 100644
 +	#[serde(default)]
 +	pub history_point: Option<String>,
 +
-+	/// Path of a kernel point file: a kernel receipt for the endpoint of
-+	/// `history_point`. Used only together with it.
++	/// Path of a kernel point file: a kernel receipt. With `history_point` it
++	/// has to be for that point's endpoint. Alone, the headers are synced
++	/// from genesis and the receipt is checked against the header it ends at
++	/// before the state is downloaded.
 +	#[serde(default)]
 +	pub kernel_point: Option<String>,
 +
@@ -3433,7 +3576,7 @@ index c717eca..826cc95 100644
  	/// Whether to skip the sync timeout on startup
  	/// (To assist testing on solo chains)
  	pub skip_sync_wait: Option<bool>,
-@@ -220,6 +259,12 @@ impl Default for ServerConfig {
+@@ -220,6 +261,12 @@ impl Default for ServerConfig {
  			chain_type: ChainTypes::default(),
  			future_time_limit: default_future_time_limit(),
  			archive_mode: Some(false),

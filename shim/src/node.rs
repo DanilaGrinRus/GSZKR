@@ -102,15 +102,12 @@ impl NodeSettings {
 
 	/// Rely on these receipts only, as far as the program has them. Returns
 	/// what the node will use and a note for each receipt left out.
+	///
+	/// The kernel receipt without the header receipt: the headers are synced
+	/// from genesis, and the node checks the receipt against the header it
+	/// ends at before it downloads the state.
 	pub fn set_receipts(&mut self, asked: Receipts) -> Result<(Receipts, Vec<&'static str>), String> {
 		let (have, notes) = asked.available();
-		if have.kernels && !have.headers {
-			// Reachable only in a build with a kernel receipt.
-			return Err(
-				"receipts = \"kernels\": the node cannot use a kernel receipt without the history point yet"
-					.to_string(),
-			);
-		}
 		self.history_point = have.headers.then(|| crate::points::HISTORY_POINT.to_vec());
 		self.kernel_point = match have.kernels {
 			true => crate::points::KERNEL_POINT.map(|p| p.to_vec()),

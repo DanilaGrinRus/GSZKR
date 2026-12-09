@@ -96,10 +96,13 @@ Where this stands:
 
 * only the header receipt exists for Mainnet, so every mode with `headers` in it runs
   today as `"headers"`, and `"kernels"` runs as an ordinary node from genesis;
-* a kernel receipt next to the header receipt is read by the node. That path has only
-  the node's own tests behind it (a receipt for other kernels is refused; a kernel MMR
-  starts from a receipt's peaks), never a real sync; a kernel receipt without the header receipt is not yet: with a kernel
-  receipt in the build, `"kernels"` is refused at start;
+* a kernel receipt is read by the node, next to the header receipt or alone. Alone
+  (`"kernels"`), the headers are synced from genesis, and before the state is
+  downloaded the node finds the header the receipt ends at and checks the receipt
+  against it. Behind both paths are only the node's own tests (a receipt for other
+  kernels is refused; a kernel MMR starts from a receipt's peaks; with a receipt alone
+  the node starts from genesis and refuses to bind it to a header it is not of), never
+  a real sync: there is no kernel receipt for a real chain.
 * the range proof receipt is read by the node (`points/rangeproofs.gsrpt`: the receipt
   with the output peaks and the bitmap of unspent outputs it commits to, about 1.4 MB
   for Mainnet). With it the node does not download the range proofs of outputs created

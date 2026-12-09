@@ -166,7 +166,7 @@ pub struct Chain {
 	header_floor: AtomicU64,
 	/// The kernel receipt the kernel MMR was started from, if it was, and the
 	/// height of its endpoint. The kernel MMR cannot be rewound below that.
-	kernel_seed: Option<(history_point::KernelPoint, u64)>,
+	kernel_seed: Option<(history_point::KernelPoint, AtomicU64)>,
 	/// Light state: the kernel history is not downloaded (see
 	/// `init_with_history_point`): 0 for a full state, 1 without the kernel
 	/// history, 2 also without the range proofs from before the state.
@@ -265,7 +265,7 @@ impl Chain {
 			Some(bytes) if marker.is_none() && store.header_head().is_err() => {
 				let mut point = history_point::open(bytes, &genesis.header, pow_verifier)?;
 				if let Some(bytes) = kernel_point {
-					point.kernels = Some(history_point::open_kernels(bytes, point.tip())?);
+					point.kernels = Some(history_point::open_kernels(bytes, Some(point.tip()))?);
 				}
 				Some(point)
 			}
@@ -276,7 +276,22 @@ impl Chain {
 		// signatures of the kernels it covers, and, when the receipt ends at an
 		// even number of kernels (a kernel MMR can start only there), those
 		// kernels themselves. `skip_proven_kernels` overrides the last choice.
-		let seed_kernels = match seed.as_ref().and_then(|p| p.kernels.as_ref()) {
+		// A kernel receipt without a history point: the headers come from
+		// genesis as usual, and the header the receipt ends at is looked up
+		// once they are there (`resolve_kernel_floor`).
+		let kernels_alone = match kernel_point {
+			Some(bytes)
+				if history_point.is_none() && marker.is_none() && store.header_head().is_err() =>
+			{
+				Some(history_point::open_kernels(bytes, None)?)
+			}
+			_ => None,
+		};
+		let seed_kernels = match seed
+			.as_ref()
+			.and_then(|p| p.kernels.as_ref())
+			.or(kernels_alone.as_ref())
+		{
 			Some(kernels) => skip_proven_kernels.unwrap_or(kernels.kernels % 2 == 0),
 			None => false,
 		};
@@ -314,7 +329,7 @@ impl Chain {
 		// A header MMR that starts from peaks holds them as pruned subtrees.
 		let mut header_pmmr = PMMRHandle::new(
 			Path::new(&db_root).join("header").join("header_head"),
-			marker.is_some() || seed.is_some(),
+			marker.map_or(false, |m| m.first > 0) || seed.is_some(),
 			ProtocolVersion(1),
 			None,
 		)?;
@@ -346,6 +361,24 @@ impl Chain {
 				);
 			}
 		}
+		if let Some(kernels) = &kernels_alone {
+			let record = history_point::Marker {
+				first: 0,
+				kernels: Some((kernels.kernels, kernels.root)),
+				seeded: seed_kernels.then(|| history_point::ENDPOINT_NOT_FOUND_YET),
+			};
+			if seed_kernels {
+				history_point::write_kernel_seed(&seed_path, kernels)?;
+				fresh_kernel_seed = true;
+			}
+			fs::create_dir_all(Path::new(&db_root).join("header"))?;
+			history_point::write_marker(&marker_path, &record)?;
+			marker = Some(record);
+			info!(
+				"init: the first {} kernels are covered by a kernel receipt; the headers are synced from genesis",
+				kernels.kernels
+			);
+		}
 		let header_floor = marker.map(|m| m.first).unwrap_or(0);
 		// The kernel receipt, if the node started with one: the txhashset will
 		// not verify those signatures again.
@@ -359,7 +392,7 @@ impl Chain {
 				..
 			}) => Some((
 				history_point::read_kernel_seed(&seed_path, count, root)?,
-				height,
+				AtomicU64::new(height),
 			)),
 			_ => None,
 		};
@@ -1195,6 +1228,9 @@ impl Chain {
 	/// PIBD segments of the three PMMR trees + Bitmap PMMR
 	/// header should be the same header as selected for the txhashset.zip archive
 	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
+		// A kernel receipt that came without a history point is checked
+		// against the header it ends at here, with the headers synced.
+		self.resolve_kernel_floor()?;
 		// The state is downloaded as of `header`. A kernel MMR that already
 		// starts later than that cannot be taken back to it.
 		if header.height < self.kernel_floor() {
@@ -1625,7 +1661,58 @@ impl Chain {
 				return light.height;
 			}
 		}
-		self.kernel_seed.as_ref().map(|(_, h)| *h).unwrap_or(0)
+		self.kernel_seed
+			.as_ref()
+			.map(|(_, h)| h.load(Ordering::Relaxed))
+			.unwrap_or(0)
+	}
+
+	/// For a node that took a kernel receipt without a history point: find
+	/// the header the receipt ends at, now that the headers are synced, and
+	/// check the receipt against it. Until then the receipt is bound to no
+	/// header of this chain. An error if the chain has no header that ends
+	/// at the receipt's kernel count with the receipt's root.
+	pub fn resolve_kernel_floor(&self) -> Result<(), Error> {
+		use crate::core::core::pmmr;
+		let marker_path = Path::new(&self.db_root).join("header").join("history_point");
+		let Some(mut marker) = history_point::read_marker(&marker_path)? else {
+			return Ok(());
+		};
+		let Some((kernels, root)) = marker.kernels else {
+			return Ok(());
+		};
+		let unresolved_seed = self
+			.kernel_seed
+			.as_ref()
+			.map_or(false, |(_, h)| h.load(Ordering::Relaxed) == history_point::ENDPOINT_NOT_FOUND_YET);
+		// With a history point the receipt was checked against its endpoint at
+		// the start; a floor of 0 means it came alone.
+		if marker.first > 0 || (marker.seeded.is_some() && !unresolved_seed) {
+			return Ok(());
+		}
+		let size = pmmr::insertion_to_pmmr_index(kernels);
+		// kernel_mmr_size only grows with the height: bisect for the header.
+		let (mut low, mut high) = (0, self.header_head()?.height);
+		while low < high {
+			let middle = low + (high - low) / 2;
+			if self.get_header_by_height(middle)?.kernel_mmr_size < size {
+				low = middle + 1;
+			} else {
+				high = middle;
+			}
+		}
+		let header = self.get_header_by_height(low)?;
+		history_point::check_kernels_end(kernels, root, &header)?;
+		if let Some((_, height)) = &self.kernel_seed {
+			height.store(header.height, Ordering::Relaxed);
+			marker.seeded = Some(header.height);
+			history_point::write_marker(&marker_path, &marker)?;
+		}
+		info!(
+			"kernel receipt: {} kernels, the kernel MMR of the header at height {}",
+			kernels, header.height
+		);
+		Ok(())
 	}
 
 	/// To support the ability to download the txhashset from multiple peers in parallel,
