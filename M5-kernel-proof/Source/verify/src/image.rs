@@ -1,4 +1,4 @@
-// Image ID of the join program (kernel_join) this verifier accepts.
+// Image ID of the join program (kernel_join) this verifier accepts: the program in generators/programs.
 // EXPERIMENTAL: it changes whenever the leaf or the join program changes.
-// 265774928954edcb37c29e93e27f499c537a4787cdbb9084bd9ca71a0abdce6e
-[38, 87, 116, 146, 137, 84, 237, 203, 55, 194, 158, 147, 226, 127, 73, 156, 83, 122, 71, 135, 205, 187, 144, 132, 189, 156, 167, 26, 10, 189, 206, 110]
+// 79a088de0bd0b8ef9272bc98c0651236d06e7bdb48411212cbb302b4b8ebedf9
+[121, 160, 136, 222, 11, 208, 184, 239, 146, 114, 188, 152, 192, 101, 18, 54, 208, 110, 123, 219, 72, 65, 18, 18, 203, 179, 2, 180, 184, 235, 237, 249]

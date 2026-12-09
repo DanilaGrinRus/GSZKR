@@ -32,7 +32,11 @@ with a join receipt as its left child. The result is one receipt for 49 kernels 
 point file of 224 093 bytes (`demo/kernels-demo-49.gskpoint`). The standalone verifier accepts it and refuses the
 same file with one byte changed in the receipt, in the peaks or in the image ID. Logs are in `measurements/`.
 
-Image IDs of this build: leaf `dd55f8b2…730f454f`, join `26577492…0abdce6e` (`measurements/*.id`).
+Image IDs of the pinned programs (`../generators/programs`, `measurements/*.id`): leaf `242753f4…6e0e5828`, join
+`79a088de…b8ebedf9`. The measurements of 9 December were made with an earlier build of the same sources (leaf
+`dd55f8b2…`, join `26577492…`, the IDs in their logs); the build is not reproducible yet, so the programs were
+fixed as files on 10 December, the verifier was pinned to them and the 49-kernel example was made again with them
+(`measurements/demo.log`).
 
 **Read across to the real chain (an estimate, not a measurement).** Mainnet had 6 449 995 kernels at height
 4 115 520. At 380 000 cycles each that is about 2.5 × 10^12 cycles: about 130 days on one RTX 4070, so a cluster

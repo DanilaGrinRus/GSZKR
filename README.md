@@ -16,6 +16,12 @@ State of 10 December 2026. Russian version of this file: `README.ru.md`.
 
 The three variants side by side, with requirements, scripts and measurements: `VARIANTS.md`.
 
+## The generators in one place: `generators/`
+
+[`generators/`](generators/README.md) has every command for making the three receipts in order, one build
+script, a switch between provers (NVIDIA, processor; for AMD Radeon an untested suggestion to try ZLUDA), a
+short test and the pinned programs of the kernel and range proof receipts.
+
 ## The node and the wallet: branch `wallet-base`
 
 The branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base) is a build of the Grin node and wallet made to take these receipts: the original `grin-wallet` (`staging`, unchanged), the original node (`staging`) with one patch, and the new code between them. The node starts from the ZK history point, downloads the state in one of four modes, keeps its own anchor, and reads a kernel receipt and a range proof receipt when the build has them; today the build has the header receipt only. There is a Windows build in the [releases](https://github.com/DanilaGrinRus/GSZKR/releases). What is original and what is changed, the settings and what was tested are in that branch's `README.md` and `TESTED.md`.
