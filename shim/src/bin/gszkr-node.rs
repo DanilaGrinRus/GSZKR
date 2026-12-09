@@ -21,7 +21,7 @@
 //!
 //!   gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]
 //!              [--dump-range-proofs FILE | --dump-kernels FILE | --dump-receipts DIR]
-//!              [--testnet]
+//!              [--testnet] [--ui [PORT]]
 //!
 //!   --dir         node folder (default ~/.gszkr/node); settings in DIR/gszkr.toml
 //!   --wallet-dir  the wallet whose seed signs the node's anchor record
@@ -33,6 +33,10 @@
 //!                 is made from to FILE, and stop; for state "full" or "light"
 //!   --testnet     Testnet instead of Mainnet: no receipts (they are of Mainnet), an
 //!                 ordinary node from genesis; HTTP API on 127.0.0.1:13413
+//!   --ui          serve a plain web page for first tests on 127.0.0.1 (port 3420
+//!                 unless given): the node's state, and the wallet's everyday
+//!                 commands as buttons. Needs the wallet (its password is asked
+//!                 for even with --no-anchor). The address is printed at start.
 //!   --dump-kernels  once synced, write what a kernel receipt (M5) is made from
 //!                 to FILE, and stop; for state "full"
 //!   --dump-receipts  once synced, wait for a block that leaves an even number
@@ -76,6 +80,7 @@ fn run() -> Result<(), String> {
 	let mut password: Option<String> = None;
 	let mut dump: Option<PathBuf> = None;
 	let mut testnet = false;
+	let mut ui_port: Option<u16> = None;
 	let mut dump_kernels: Option<PathBuf> = None;
 	let mut dump_receipts: Option<PathBuf> = None;
 	let mut args = std::env::args().skip(1);
@@ -87,6 +92,10 @@ fn run() -> Result<(), String> {
 			"--pass" => password = Some(value("--pass")?),
 			"--no-anchor" => anchor = false,
 			"--testnet" => testnet = true,
+			"--ui" => ui_port = Some(3420),
+			port if ui_port == Some(3420) && port.parse::<u16>().is_ok() && !port.starts_with('-') => {
+				ui_port = port.parse().ok()
+			}
 			"--dump-range-proofs" => dump = Some(PathBuf::from(value("--dump-range-proofs")?)),
 			"--dump-kernels" => dump_kernels = Some(PathBuf::from(value("--dump-kernels")?)),
 			"--dump-receipts" => dump_receipts = Some(PathBuf::from(value("--dump-receipts")?)),
@@ -127,7 +136,8 @@ fn run() -> Result<(), String> {
 
 	// The anchor record is signed with a key from the wallet seed, so that
 	// nothing but this wallet's owner can write one.
-	if anchor {
+	let mut wallet_password: Option<String> = None;
+	if anchor || ui_port.is_some() {
 		let mut wallet_data = wallet_dir.clone();
 		if !wallet_data.join(seed::SEED_FILE).exists() {
 			wallet_data.push("wallet_data");
@@ -146,7 +156,12 @@ fn run() -> Result<(), String> {
 				rpassword::read_password().map_err(|e| format!("password: {}", e))?
 			}
 		};
-		node_settings.anchor_key = Some(seed::anchor_key(&wallet_data, &password)?);
+		// Opening the seed is also the check of the password.
+		let key = seed::anchor_key(&wallet_data, &password)?;
+		if anchor {
+			node_settings.anchor_key = Some(key);
+		}
+		wallet_password = Some(password);
 	}
 
 	init_logger(
@@ -180,7 +195,24 @@ fn run() -> Result<(), String> {
 	println!("node folder: {}", node_settings.dir.display());
 	println!("HTTP API:    {}", node_settings.api_http_addr.as_deref().unwrap_or(""));
 	println!("log:         {}", dir.join("gszkr-node.log").display());
+	let about = format!("receipts: {} · state: {:?}", used, node_settings.state);
 	let node = EmbeddedNode::start(node_settings)?;
+	let shown_status = Arc::new(std::sync::Mutex::new(String::new()));
+	if let (Some(port), Some(password)) = (ui_port, wallet_password) {
+		let token = gszkr_shim::ui::new_token()?;
+		gszkr_shim::ui::serve(
+			port,
+			token.clone(),
+			gszkr_shim::ui::Ui {
+				wallet_dir: wallet_dir.clone(),
+				password,
+				testnet,
+				status: shown_status.clone(),
+				about,
+			},
+		)?;
+		println!("test page:   http://127.0.0.1:{}/?t={}", port, token);
+	}
 
 	let mut last_line = String::new();
 	let mut told_odd = false;
@@ -189,6 +221,9 @@ fn run() -> Result<(), String> {
 	while !stop.load(Ordering::SeqCst) {
 		let status = node.status();
 		let line = status.to_string();
+		if let Ok(mut shown) = shown_status.lock() {
+			*shown = line.clone();
+		}
 		if line != last_line {
 			println!("{}", line);
 			last_line = line;

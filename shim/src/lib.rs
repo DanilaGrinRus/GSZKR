@@ -46,6 +46,7 @@ pub mod points {
 }
 pub mod seed;
 pub mod settings;
+pub mod ui;
 
 pub use crate::node::{
 	EmbeddedNode, EmbeddedNodeClient, NodeSettings, NodeStatus, Receipts, StateKind,

@@ -70,6 +70,13 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   `receive`, `finalize`: the transaction was posted and, three blocks later, the sender
   showed 2.0805 in total and the receiver 0.25.
 
+* Test page (`gszkr-node --ui`), Linux, by `curl`: the page is served; a request without
+  the token, or with another `Host`, gets 403; balance, address and transaction list of
+  an empty Mainnet wallet come back; an unknown command, a malformed address or amount
+  and a text that is no Slatepack message are refused before the wallet is run. The
+  page was not opened in a browser by the author of these lines, and send, receive and
+  finalize were not pressed through it.
+
 ## Not run
 
 * Coins on Mainnet: no send or receive there; the Mainnet scans above walked the outputs

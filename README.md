@@ -239,6 +239,23 @@ git -C grin-wallet/grin submodule update --init --recursive
 git -C grin-wallet/grin apply /path/to/patches/node.patch
 ```
 
+## Test page
+
+For first tests there is a plain web page: the node's state, and the wallet's everyday
+commands as buttons (balance, address, transactions, outputs, scan, send, receive,
+finalize, cancel).
+
+```
+./run-node.sh -u                 # Windows: .\run-node.ps1 -Ui
+# or: gszkr-node --dir <node folder> --wallet-dir <wallet folder> --ui [port, default 3420]
+```
+
+The node prints the address to open, `http://127.0.0.1:3420/?t=...`. It is a bench, not
+a wallet interface: every button runs `gszkr-wallet` as the command line would and shows
+what it printed. The page is served on 127.0.0.1 only, and a request without the token
+of its address is refused. The wallet password is the one typed at the node's start; it
+is passed to the wallet program on its command line, as with `-p` by hand.
+
 ## Building your own wallet on it
 
 `shim` is a library as well (`gszkr_shim`):

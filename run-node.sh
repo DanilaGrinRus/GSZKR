@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run the node of a wallet made by init-wallet.sh (without -e).
 #
-#   ./run-node.sh [-d DIR]          DIR: the wallet folder (default ~/gszkr-wallet)
+#   ./run-node.sh [-d DIR] [-u]     DIR: the wallet folder (default ~/gszkr-wallet)
+#                                   -u: also serve the test page (its address is printed)
 #
 # Asks for the wallet password: the node's anchor record is signed with a key
 # from the wallet seed. The node listens for the wallet on 127.0.0.1:3413.
@@ -9,8 +10,9 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIR="$HOME/gszkr-wallet"
-while getopts "d:" opt; do
-    case "$opt" in d) DIR="$OPTARG" ;; *) sed -n '2,9p' "$0"; exit 1 ;; esac
+UI=()
+while getopts "d:u" opt; do
+    case "$opt" in d) DIR="$OPTARG" ;; u) UI=(--ui) ;; *) sed -n '2,10p' "$0"; exit 1 ;; esac
 done
 BIN="$HERE/shim/target/release/gszkr-node"
 [ -x "$BIN" ] || { echo "Not built yet. Run: $HERE/build.sh"; exit 1; }
@@ -19,4 +21,4 @@ BIN="$HERE/shim/target/release/gszkr-node"
     echo "This wallet runs the node inside itself ($DIR/gszkr.toml): there is no separate node to start."; exit 1; }
 mkdir -p "$DIR/node"
 PASS_ARGS=(); [ -z "${GSZKR_PASSWORD:-}" ] || PASS_ARGS=(--pass "$GSZKR_PASSWORD")
-exec "$BIN" --dir "$DIR/node" --wallet-dir "$DIR" "${PASS_ARGS[@]}"
+exec "$BIN" --dir "$DIR/node" --wallet-dir "$DIR" "${PASS_ARGS[@]}" "${UI[@]}"

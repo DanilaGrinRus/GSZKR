@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GSZKR test page</title>
+<style>
+  :root { --ink:#16181d; --muted:#626874; --line:#e2e5eb; --soft:#f5f6f9; --go:#0e6e3e; --bad:#a32020; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:#fff; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 26px 0 8px; }
+  p.note { color: var(--muted); margin: 0 0 14px; }
+  .bar { background: var(--soft); border-radius: 8px; padding: 12px 14px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .bar b { color: var(--go); font-weight: 600; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button { font: inherit; padding: 7px 14px; border:1px solid var(--line); border-radius: 6px; background:#fff; cursor:pointer; }
+  button:hover { background: var(--soft); }
+  button:disabled { opacity:.5; cursor: wait; }
+  button.primary { background: var(--ink); color:#fff; border-color: var(--ink); }
+  input, textarea { font: 13px ui-monospace, Consolas, monospace; padding: 7px 9px; border:1px solid var(--line); border-radius:6px; width:100%; }
+  textarea { height: 110px; resize: vertical; }
+  label { display:block; color: var(--muted); font-size: 13px; margin: 8px 0 3px; }
+  .grid { display:grid; grid-template-columns: 1fr 160px; gap: 10px; }
+  pre { background:#0f1115; color:#e6e8ee; padding: 14px; border-radius: 8px; font-size: 12.5px; overflow:auto; max-height: 460px; white-space: pre; margin: 10px 0 0; }
+  pre.bad { outline: 2px solid var(--bad); }
+  .state { color: var(--muted); font-size: 13px; margin-left: 6px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>GSZKR test page</h1>
+  <p class="note">A bench for first tests, not a wallet interface. Each button runs the wallet program and shows what it printed.</p>
+
+  <div class="bar" id="node">node: ...</div>
+  <div class="bar" id="about" style="margin-top:6px"></div>
+
+  <h2>Look</h2>
+  <div class="row">
+    <button data-run="info">Balance</button>
+    <button data-run="address">My address</button>
+    <button data-run="txs">Transactions</button>
+    <button data-run="outputs">Outputs</button>
+    <button data-run="scan">Scan the chain</button>
+    <span class="state" id="state"></span>
+  </div>
+
+  <h2>Send</h2>
+  <div class="grid">
+    <div><label for="to">Recipient's Slatepack address</label><input id="to" autocomplete="off" spellcheck="false"></div>
+    <div><label for="amount">Amount</label><input id="amount" autocomplete="off" inputmode="decimal"></div>
+  </div>
+  <div class="row" style="margin-top:10px"><button class="primary" id="send">Make the Slatepack message</button></div>
+  <p class="note" style="margin-top:8px">The message that appears below goes to the recipient. Their answer is pasted under "Finalize".</p>
+
+  <h2>Receive, or finalize</h2>
+  <label for="slatepack">Slatepack message (BEGINSLATEPACK ... ENDSLATEPACK)</label>
+  <textarea id="slatepack" spellcheck="false"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button id="receive">Receive: answer the sender's message</button>
+    <button id="finalize">Finalize: post my transaction with the recipient's answer</button>
+  </div>
+
+  <h2>Cancel a transaction that was not finalized</h2>
+  <div class="row"><input id="cancel-id" style="width:120px" placeholder="number" inputmode="numeric"><button id="cancel">Cancel it</button></div>
+
+  <h2>Output</h2>
+  <pre id="out">(nothing yet)</pre>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get("t") || "";
+const $ = (id) => document.getElementById(id);
+const buttons = [...document.querySelectorAll("button")];
+
+async function status() {
+  try {
+    const answer = await fetch("/api/status", { headers: { "X-Gszkr-Token": token } });
+    if (!answer.ok) { $("node").textContent = "open this page by the address the node printed at start (it ends in ?t=...)"; return; }
+    const data = await answer.json();
+    const synced = data.status.startsWith("synced");
+    $("node").innerHTML = "node: " + (synced ? "<b>" : "") + escape(data.status) + (synced ? "</b>" : "");
+    $("about").textContent = (data.testnet ? "TESTNET · " : "Mainnet · ") + data.about + " · wallet " + data.wallet;
+  } catch (e) { $("node").textContent = "node: no answer (stopped?)"; }
+}
+function escape(text) { const d = document.createElement("div"); d.textContent = text; return d.innerHTML; }
+
+async function run(request, label) {
+  buttons.forEach((b) => b.disabled = true);
+  const started = Date.now();
+  $("state").textContent = label + " ...";
+  $("out").className = "";
+  $("out").textContent = "running: " + label + "\n(a scan can take minutes)";
+  try {
+    const answer = await fetch("/api/wallet", { method: "POST", headers: { "X-Gszkr-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(request) });
+    const data = await answer.json();
+    $("out").textContent = data.output || "(the program printed nothing)";
+    $("out").className = data.ok ? "" : "bad";
+    $("state").textContent = label + (data.ok ? ": done" : ": FAILED") + " in " + ((Date.now() - started) / 1000).toFixed(1) + " s";
+  } catch (e) {
+    $("out").textContent = "no answer: " + e; $("out").className = "bad"; $("state").textContent = label + ": no answer";
+  }
+  buttons.forEach((b) => b.disabled = false);
+}
+
+document.querySelectorAll("button[data-run]").forEach((b) => b.addEventListener("click", () => run({ command: b.dataset.run }, b.textContent)));
+$("send").addEventListener("click", () => run({ command: "send", to: $("to").value, amount: $("amount").value }, "send"));
+$("receive").addEventListener("click", () => run({ command: "receive", slatepack: $("slatepack").value }, "receive"));
+$("finalize").addEventListener("click", () => run({ command: "finalize", slatepack: $("slatepack").value }, "finalize"));
+$("cancel").addEventListener("click", () => run({ command: "cancel", id: $("cancel-id").value }, "cancel"));
+status(); setInterval(status, 3000);
+</script>
+</body>
+</html>
