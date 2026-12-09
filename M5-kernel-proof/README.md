@@ -1,0 +1,103 @@
+# M5 (experiment) — a second receipt, for kernels
+
+**Status: a working small example with measurements. Not part of the funded milestones and not reviewed. There is no kernel receipt for the real chain: the example covers 49 kernels.**
+
+The header proof (M2–M4) shows that the header chain is valid. It says nothing about the coins. A node that
+fast-syncs also checks the signature of every kernel since genesis and that the sum of all kernel excesses matches
+the unspent outputs: no coins out of thin air. Today that takes all 6.4 million kernels, about 0.7 GB.
+
+The idea here is a **second, independent receipt**, so the header program and its pinned image stay as they are:
+
+- a kernel program checks every kernel in the order of the kernel MMR: the signature is valid, the kernel is
+  appended to the MMR, its excess is added to a running sum;
+- its journal commits, for a position in the kernel MMR: `number of kernels | MMR root | sum of excesses | hash of the peaks`;
+- the header of the endpoint names `kernel_root` and `kernel_mmr_size`, and that header is covered by the header
+  receipt. A wallet compares the two, takes the sum from the kernel receipt, and checks it against the unspent
+  outputs it has downloaded anyway. Kernels after the endpoint it fetches and checks itself.
+
+Range proofs are not covered: a wallet that wants them checked still downloads and verifies them.
+
+## Results (9 Dec 2026, RTX 4070 12 GB, r0vm 3.1.0, segments of 2^20 cycles)
+
+| Run | Kernels | Cycles per kernel | Segments | Time | Receipt |
+|---|---|---|---|---|---|
+| leaf, Mainnet genesis kernel | 1 | 424 056 | 1 | 2.5 s | 223 662 B |
+| leaf, `mixed` | 48 | 382 044 | 19 | 83.2 s (1.73 s per kernel) | 223 662 B |
+| leaf, `bench-1024` | 1 024 | 380 413 | 396 | 1 785 s (1.74 s per kernel) | 223 662 B |
+| join of two receipts | — | 20 882 cycles in all | 1 | 2.4 s | 223 726 B |
+| verification on a CPU | — | — | — | 12 to 23 ms | — |
+
+The whole example (`demo.sh`): three leaves (the genesis kernel, then 24 + 24 generated ones), two joins, the second
+with a join receipt as its left child. The result is one receipt for 49 kernels from the empty state, in a kernel
+point file of 224 093 bytes (`demo/kernels-demo-49.gskpoint`). The standalone verifier accepts it and refuses the
+same file with one byte changed in the receipt, in the peaks or in the image ID. Logs are in `measurements/`.
+
+Image IDs of this build: leaf `dd55f8b2…730f454f`, join `26577492…0abdce6e` (`measurements/*.id`).
+
+**Read across to the real chain (an estimate, not a measurement).** Mainnet had 6 449 995 kernels at height
+4 115 520. At 380 000 cycles each that is about 2.5 × 10^12 cycles: about 130 days on one RTX 4070, so a cluster
+job. One kernel costs about as much as 1.5 current headers (a header is about 244 000 cycles).
+
+## What is here
+
+| Path | What |
+|---|---|
+| `model/kernel_model.py` | the rules in Python, with plain secp256k1 arithmetic |
+| `model/make-vectors.py`, `split.py`, `plan-demo.py` | inputs and expected journals, including negative cases, splits and the demo plan |
+| `vectors/` | `genesis` (the real Mainnet genesis kernel), `mixed` (48 kernels of all four kinds), `bench-1024`, 11 inputs that must be refused |
+| `Source/kernel-core` | the same rules in Rust, no zkVM in it; `cargo test` compares it with the Python journals |
+| `Source/guest` | the leaf program `kernel_batch`: reads an input, calls `kernel-core`, commits the journal |
+| `Source/join` | the recursive program `kernel_join`: joins two neighbouring ranges; a child is a leaf receipt or a join receipt |
+| `Source/host` | `kprove`: pack, execute, prove, join, verify with a local `r0vm` |
+| `Source/verify` | `grin-kernel-verify`: standalone verifier of a kernel receipt, with the join image pinned; no Grin code |
+| `build.sh`, `measure.sh`, `measure-join.sh`, `demo.sh` | build and measure |
+| `demo/`, `measurements/` | the 49-kernel point file and the logs of the runs above |
+
+Formats:
+
+- input of the leaf: `count u16 | kernels so far u64 | peaks u8 | peaks | sum 33 bytes | count × kernel`;
+- a kernel is the 114 bytes Grin hashes: `features u8 | fee u64 | lock u64 | excess 33 | signature 64`;
+- a state is `kernels u64 | MMR root 32 | sum of excesses 33 | hash of the peaks 32` (105 bytes);
+- journal of the leaf: `GRINK01\0 | state before | state after`;
+- journal of the join: `GRINKR1\0 | image ID of the join program | start state | end state`;
+- receipt container: `GRINKP1\0 | join journal | receipt`;
+- kernel point file: `GRINKPT1 | length u32 | container | peaks u8 | peaks`.
+
+The verifier accepts a receipt only if it starts at the empty state, so that it covers every kernel from the first.
+
+## What is verified
+
+- The Python model reproduces `kernel_root` of the Mainnet genesis header from the genesis kernel and accepts its
+  signature. This fixes the leaf hash, the message, the byte order of the signature and the reading of a commitment
+  as a key against real data.
+- The Rust rules give the same journals as the Python model on all vectors and refuse all 11 negative inputs
+  (`cd Source/kernel-core && cargo test --release`).
+- In the zkVM the leaf program commits the journals the Python model computed, on all three vectors, and stops on
+  all 11 negative inputs. The join program commits the planned journals. Every receipt above was verified.
+
+## What is not
+
+- Only one real kernel was used, the genesis one. The other vectors are generated here and signed with throwaway
+  keys; they cost the program the same work but are not on any chain.
+- No receipt for the real kernel history. That is a cluster job (see the estimate) and reading 6.4 million kernels
+  out of a node.
+- No independent review. The signature rule follows `secp256k1_aggsig_verify_single` of secp256k1-zkp as
+  `TxKernel::verify` calls it; a reviewer should compare `Source/kernel-core/src/lib.rs` with it.
+- The image IDs are not reproducible builds yet: unlike `M2-programs`, there is no path remapping here.
+- Nothing has been done to lower the cycle count. A known place: three field square roots per kernel (reading the
+  excess as a point, and two "is this y a square" tests). The host can supply the roots as hints, and the program
+  then checks each with one multiplication.
+
+## Measure
+
+```sh
+(cd ../M2-programs && ./reproduce.sh)                 # once: installs the guest compiler
+./build.sh
+export RISC0_SERVER_PATH=<r0vm 3.1.0>
+./measure.sh                                          # cycles per kernel, on the CPU
+RISC0_SERVER_PATH=<r0vm built with CUDA> ./measure.sh prove     # seconds per kernel on the GPU
+RISC0_SERVER_PATH=<r0vm built with CUDA> ./demo.sh              # the 49-kernel receipt, about 2 minutes on the GPU
+```
+
+`build.sh` uses the RISC Zero toolchain `grin-history-197` that `M2-programs/reproduce.sh` installs; another
+installed RISC Zero toolchain can be named with `TOOLCHAIN=...`.

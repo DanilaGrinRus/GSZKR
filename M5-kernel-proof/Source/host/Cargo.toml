@@ -1,0 +1,15 @@
+[package]
+name = "kprove"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pack, execute and prove the kernel program with a local r0vm"
+
+[dependencies]
+anyhow = "1"
+bincode = "1.3"
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std", "disable-dev-mode", "client"] }
+risc0-binfmt = "=3.0.6"
+risc0-zkos-v1compat = "=2.2.3"
+
+[workspace]

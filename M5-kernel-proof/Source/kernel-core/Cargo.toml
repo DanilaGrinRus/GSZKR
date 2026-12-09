@@ -1,0 +1,11 @@
+[package]
+name = "grin-kernel-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The checks of the Grin kernel proof: signatures, kernel MMR, sum of excesses"
+
+[dependencies]
+blake2 = { version = "=0.10.6", default-features = false }
+k256 = { version = "=0.13.4", default-features = false, features = ["arithmetic", "expose-field", "ecdsa"] }
+sha2 = { version = "=0.10.9", default-features = false }

@@ -1,0 +1,22 @@
+== 2026-12-09T02:49:29Z  image dd55f8b29df4020a1b36e978aadb494f7f25aa0e2d32530f0c65ee5d730f454f  risc0-r0vm 3.1.0
+-- execute (no proof)
+genesis      execute_s=0.171 kernels=1 segments=1 user_cycles=424056 cycles_per_kernel=424056
+mixed        execute_s=0.594 kernels=48 segments=19 user_cycles=18338121 cycles_per_kernel=382044
+bench-1024   execute_s=9.219 kernels=1024 segments=396 user_cycles=389543355 cycles_per_kernel=380413
+-- inputs the program must refuse
+refused: coinbase-with-fee.bad.input
+refused: excess-sign-bit.bad.input
+refused: excess-x.bad.input
+refused: fee-under-signature.bad.input
+refused: lock-under-signature.bad.input
+refused: peaks-do-not-fit.bad.input
+refused: plain-with-lock.bad.input
+refused: signature-r.bad.input
+refused: signature-s.bad.input
+refused: start-sum-not-a-point.bad.input
+refused: unknown-kind.bad.input
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+-- prove mixed
+prove_s=83.150 kernels=48 seconds_per_kernel=1.7323 segments=19 total_cycles=19922944 user_cycles=18338121 paging_cycles=673384 reserved_cycles=911439 cycles_per_kernel=382044 receipt_bytes=223662
+-- prove bench-1024
+prove_s=1785.242 kernels=1024 seconds_per_kernel=1.7434 segments=396 total_cycles=415236096 user_cycles=389543355 paging_cycles=13807365 reserved_cycles=11885376 cycles_per_kernel=380413 receipt_bytes=223662

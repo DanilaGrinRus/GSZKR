@@ -10,6 +10,10 @@ State of 9 December 2026. Russian version of this file: `README.ru.md`.
 | `M3-prover` | The prover: planning the extension of a point, cluster scripts, a demonstration | The Mainnet receipt was extended from 4 134 220 to 4 134 284 in 98 s on an RTX 4070. A third-party repeat has not been done yet |
 | `M4-verifier` | The standalone verifier (crate and CLI) with the code needed to build it | 8 tests on the real point pass; it accepts the new point 4 134 284 |
 | `RFC` | The text of the RFC (grin-rfcs #96) as of the day the package was assembled | a copy; the PR is the current text |
+| `M5-kernel-proof` | Experiment: a second receipt, for kernels (signatures and the sum of excesses) | A 49-kernel example with measurements; no receipt for the real chain |
+| `integration/grin-node` | Three patches for the Grin node (`staging`), build and run scripts for Linux and Windows | Variant 1 runs on Mainnet; variants 2 and 3 build and have tests |
+
+The three variants side by side, with requirements, scripts and measurements: `VARIANTS.md`.
 
 ## Guides
 

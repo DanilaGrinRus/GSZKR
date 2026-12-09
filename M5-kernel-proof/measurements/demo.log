@@ -1,0 +1,23 @@
+== 2026-12-09T03:23:15Z  leaf dd55f8b29df4020a1b36e978aadb494f7f25aa0e2d32530f0c65ee5d730f454f  join 265774928954edcb37c29e93e27f499c537a4787cdbb9084bd9ca71a0abdce6e
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+49 kernels from the empty state; root e4e7b4891df6b5eeff2c8960e5f064cf01010abf52ee3aa114f91cde148ec062; sum 02cf441fc018d568f25030326d5559636a0e82ecf0ebc6e15cfc0dcc4a8dc6ed15
+-- leaf 1
+prove_s=2.496 kernels=1 seconds_per_kernel=2.4961 segments=1 total_cycles=524288 user_cycles=424056 paging_cycles=43568 reserved_cycles=56664 cycles_per_kernel=424056 receipt_bytes=223662
+-- leaf 2
+prove_s=41.518 kernels=24 seconds_per_kernel=1.7299 segments=10 total_cycles=9961472 user_cycles=9234834 paging_cycles=362390 reserved_cycles=364248 cycles_per_kernel=384784 receipt_bytes=223662
+-- leaf 3
+prove_s=41.688 kernels=24 seconds_per_kernel=1.7370 segments=10 total_cycles=9961472 user_cycles=9244164 paging_cycles=360211 reserved_cycles=357097 cycles_per_kernel=385173 receipt_bytes=223662
+-- join 1: leaf 1 + leaf 2
+join_s=2.521 segments=1 total_cycles=65536 user_cycles=20882 receipt_bytes=223726
+-- join 2: join 1 + leaf 3
+join_s=2.445 segments=1 total_cycles=65536 user_cycles=21326 receipt_bytes=223726
+-- verify on the CPU
+verify_ms=23.412 receipt_bytes=223726
+kernel point kernels-demo-49.gskpoint: 49 kernels, 224093 bytes, sha256 44cf51841204617d17f4e7d0de6d9ce8c97aebe85a15ee1d3c3432eace854061
+-- standalone verifier
+VALID kernel point (receipt + peaks)
+image_id   265774928954edcb37c29e93e27f499c537a4787cdbb9084bd9ca71a0abdce6e
+kernels    49
+mmr_root   e4e7b4891df6b5eeff2c8960e5f064cf01010abf52ee3aa114f91cde148ec062
+excess_sum 02cf441fc018d568f25030326d5559636a0e82ecf0ebc6e15cfc0dcc4a8dc6ed15
+verify_ms  12.2
