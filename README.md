@@ -201,21 +201,51 @@ the point.
 
 ## Settings
 
-`gszkr.toml`, all optional. For `gszkr-node` it lies in the node folder; for a
-wallet with the node inside, next to `grin-wallet.toml`.
+The node is set up by one file, `gszkr.toml`. Every line in it is optional; a file with
+a line the program does not know is refused, with the name of the line.
 
-```toml
-embedded_node = true            # gszkr-wallet only: node inside the wallet
-receipts = "all"                # "headers", "kernels", "headers+kernels" or "all"
-state = "full"                  # "full", "light", "minimal" or "gszk"
-node_dir = "embedded_node"      # where the node keeps its data
-anchor_depth = 2880             # blocks below the head
-p2p_port = 3414
-api_http_addr = "127.0.0.1:3413"   # gszkr-node only
-skip_proven_kernels = false     # with a built-in kernel point: download the old kernels anyway
-```
+**Where the file is**
 
-`gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD] [--dump-range-proofs FILE | --dump-kernels FILE | --dump-receipts DIR]`
+| How the node runs | File |
+|---|---|
+| its own program (`gszkr-node --dir <node folder>`, `run-node.sh`) | `<node folder>/gszkr.toml`; with the scripts, `<wallet folder>/node/gszkr.toml` |
+| inside the wallet (`embedded_node = true`) | `<wallet folder>/gszkr.toml`, next to `grin-wallet.toml` |
+| the ready Windows folder | `wallet\node\gszkr.toml`, and `wallet-testnet\node\gszkr.toml` for Testnet |
+
+**How to change a setting:** stop the node (Ctrl+C), edit the file in a text editor,
+start the node again. `init-wallet.sh -s <state>` writes the first version of the file.
+
+**What can be set**
+
+| Line | Values | Default | Takes effect |
+|---|---|---|---|
+| `receipts = "all"` | `"headers"`, `"kernels"`, `"headers+kernels"`, `"all"`: which receipts to rely on (see Receipts) | `"all"` | on a new node folder |
+| `state = "full"` | `"full"`, `"light"`, `"minimal"`, `"gszk"`: how much of the state to download (see State modes) | `"full"` | on a new node folder |
+| `anchor_depth = 2880` | blocks below the head at which the node sets its anchor | `2880` | at the next move of the anchor |
+| `p2p_port = 3414` | port for other nodes | `3414` (Testnet `13414`) | at the next start |
+| `api_http_addr = "127.0.0.1:3413"` | where the wallet finds the node; `gszkr-node` only. Must be the `check_node_api_http_addr` of `grin-wallet.toml` | `127.0.0.1:3413` (Testnet `127.0.0.1:13413`) | at the next start |
+| `node_dir = "data"` | folder for the node's data, relative to the file | the node folder itself; `embedded_node` for a node inside the wallet | at the next start |
+| `skip_proven_kernels = false` | with a kernel receipt in the build: `false` downloads the old kernels anyway, `true` never does | not set: skipped when the receipt allows it | on a new node folder |
+| `embedded_node = true` | `gszkr-wallet` only: run the node inside the wallet process | `false` | at the next wallet command |
+
+**Changing `receipts` or `state` of a node that already has a chain.** These two are read
+when the node folder is first filled, and a folder that holds a chain keeps the way it
+was started. To change them: stop the node, delete the folder `chain_data` in the node
+folder (and the files `anchor` and `anchor.next` next to it, if there), edit
+`gszkr.toml`, start the node. It syncs again from the point. The wallet is another
+folder and is not touched.
+
+**On the command line** of `gszkr-node` (these are not in the file):
+
+| Option | What |
+|---|---|
+| `--dir <folder>` | the node folder (default `~/.gszkr/node`) |
+| `--wallet-dir <folder>` | the wallet whose seed signs the anchor record; its password is asked for |
+| `--pass <password>` | the wallet password, instead of the question |
+| `--no-anchor` | keep no anchor: every header from the point is held |
+| `--testnet` | Testnet: no receipts, an ordinary node from genesis |
+| `--ui [port]`, `--open` | the test page (port 3420 unless given); `--open` also opens it in the browser |
+| `--dump-range-proofs <file>`, `--dump-kernels <file>`, `--dump-receipts <folder>` | write the input of the receipts once synced, and stop |
 
 ## Commands
 

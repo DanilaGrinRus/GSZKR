@@ -1,6 +1,8 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
+rem a newer node that could not be put in place while the old one was running
+if exist gszkr-node.new.exe move /y gszkr-node.new.exe gszkr-node.exe >nul
 title GSZKR - тестовой сети
 if exist "wallet-testnet\grin-wallet.toml" goto run
 
