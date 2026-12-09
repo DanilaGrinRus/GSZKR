@@ -33,13 +33,19 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   2.9 s (322 MB); the three roots a model computes from the file are the ones of
   that header (`M6-rangeproof-proof/model/check-dump.py` on `main`).
 
+* `receipts` in `gszkr.toml`, on a build with the header receipt only: `"all"`,
+  `"headers"` and `"headers+kernels"` start from the history point and say which
+  receipts are left out; `"kernels"` starts as an ordinary node from genesis (first
+  45 s of each watched, not a full sync); another value is refused.
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans
   above walked the outputs of an empty wallet.
 * The Windows scripts and a native Windows build. The `.ps1` files mirror the
   `.sh` ones and have not been executed.
-* A build with a kernel point: there is no kernel receipt for Mainnet.
+* A build with a kernel point or a range proof receipt: there is none for Mainnet.
+  `receipts = "kernels"` and the range proof part of `"all"` have no code path to run yet.
 * Long runs (days), reorgs deeper than a few blocks, a node offline for longer
   than the anchor depth.
 * Testnet.

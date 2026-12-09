@@ -71,6 +71,40 @@ inside the wallet process, waits until it is synced and then runs. No HTTP
 between the two. A wallet that stays up (`listen`, `owner_api`) keeps the node
 running.
 
+## Receipts
+
+`receipts` in `gszkr.toml` says which receipts the node relies on. A receipt replaces a
+download and a check of the node's own.
+
+| `receipts` | Headers | Old kernels | Old range proofs |
+|---|---|---|---|
+| `"headers"` | header receipt | by the node, as `state` says | by the node, as `state` says |
+| `"kernels"` | from genesis, as an ordinary node | kernel receipt | by the node, as `state` says |
+| `"headers+kernels"` | header receipt | kernel receipt | by the node, as `state` says |
+| `"all"` (default) | header receipt | kernel receipt | range proof receipt |
+
+The receipts are files in `points/`, built into the programs: `history.gsz`,
+`kernels.gskpoint`, `rangeproofs.gsrpoint`. A receipt that is asked for and is not in the
+build is left out: the node does that part itself, as `state` says, and prints what it
+uses at start, for example
+
+```
+receipts:    headers (no kernel receipt in this build; no range proof receipt in this build)
+```
+
+Where this stands:
+
+* only the header receipt exists for Mainnet, so every mode with `headers` in it runs
+  today as `"headers"`, and `"kernels"` runs as an ordinary node from genesis;
+* a kernel receipt next to the header receipt is read by the node. That path has only
+  the node's own tests behind it (a receipt for other kernels is refused; a kernel MMR
+  starts from a receipt's peaks), never a real sync; a kernel receipt without the header receipt is not yet: with a kernel
+  receipt in the build, `"kernels"` is refused at start;
+* the range proof receipt is not read by the node yet: `"all"` leaves it out and says so.
+
+The setting is read when a node folder is first filled. A folder that already holds a
+chain keeps the way it was started.
+
 ## State modes
 
 `state` in `gszkr.toml` says how much of the chain state the node downloads.
@@ -127,6 +161,7 @@ wallet with the node inside, next to `grin-wallet.toml`.
 
 ```toml
 embedded_node = true            # gszkr-wallet only: node inside the wallet
+receipts = "all"                # "headers", "kernels", "headers+kernels" or "all"
 state = "full"                  # "full", "light", "minimal" or "gszk"
 node_dir = "embedded_node"      # where the node keeps its data
 anchor_depth = 2880             # blocks below the head

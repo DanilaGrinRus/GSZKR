@@ -88,6 +88,11 @@ fn run() -> Result<(), String> {
 
 	let settings = Settings::load(&dir)?;
 	let mut node_settings = settings.node_settings(&dir);
+	let (used, notes) = node_settings.set_receipts(settings.receipts())?;
+	if node_settings.history_point.is_none() {
+		// From genesis the node holds every header: there is nothing to anchor.
+		anchor = false;
+	}
 	node_settings.dir = match &settings.node_dir {
 		Some(sub) => dir.join(sub),
 		None => dir.clone(),
@@ -138,6 +143,15 @@ fn run() -> Result<(), String> {
 			.map_err(|e| format!("signal handler: {}", e))?;
 	}
 
+	println!(
+		"receipts:    {}{}",
+		used,
+		if notes.is_empty() {
+			String::new()
+		} else {
+			format!(" ({})", notes.join("; "))
+		}
+	);
 	println!("node folder: {}", node_settings.dir.display());
 	println!("HTTP API:    {}", node_settings.api_http_addr.as_deref().unwrap_or(""));
 	println!("log:         {}", dir.join("gszkr-node.log").display());

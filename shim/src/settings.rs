@@ -24,6 +24,10 @@
 //! ```toml
 //! embedded_node = true
 //! # optional:
+//! # receipts = "all"             # which receipts to rely on: "headers", "kernels",
+//! #                               # "headers+kernels" or "all"; one that is not in
+//! #                               # this build is left out and the node does that
+//! #                               # part itself, as `state` says
 //! # state = "full"                # or "light" (no kernel history), "minimal" (also no
 //! #                               # old range proofs; a restore fetches just those), or
 //! #                               # "gszk" (as minimal, downloaded as GrinSight does)
@@ -37,7 +41,7 @@
 //! There is no setting for a point file: the points are built into the
 //! program (`../points` at build time), and none is taken from outside.
 
-use crate::node::{NodeSettings, StateKind};
+use crate::node::{NodeSettings, Receipts, StateKind};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,6 +60,9 @@ pub struct Settings {
 	/// With a built-in kernel point: whether not to download the kernels it
 	/// covers. Not set: done when the receipt allows it.
 	pub skip_proven_kernels: Option<bool>,
+	/// Which receipts to rely on: "headers", "kernels", "headers+kernels" or
+	/// "all" (default). See `Receipts`.
+	pub receipts: Option<String>,
 	/// The kind of state: "full" (default), "light", "minimal" or "gszk". See
 	/// `StateKind` for what the node does not check in the last two.
 	pub state: Option<String>,
@@ -79,6 +86,15 @@ impl Settings {
 			Ok(text) => {
 				let settings: Settings =
 					toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e))?;
+				if let Some(text) = settings.receipts.as_deref() {
+					if Receipts::parse(text).is_none() {
+						return Err(format!(
+							"{}: receipts = {:?} (expected \"headers\", \"kernels\", \"headers+kernels\" or \"all\")",
+							path.display(),
+							text
+						));
+					}
+				}
 				match settings.state.as_deref() {
 					None | Some("full") | Some("light") | Some("minimal") | Some("gszk") => {
 						Ok(settings)
@@ -97,6 +113,14 @@ impl Settings {
 
 	/// The node settings these give, with paths taken relative to `top_dir`.
 	/// The anchor key is not set here: it comes from the wallet seed.
+	/// The receipts asked for.
+	pub fn receipts(&self) -> Receipts {
+		self.receipts
+			.as_deref()
+			.and_then(Receipts::parse)
+			.unwrap_or(Receipts::ALL)
+	}
+
 	pub fn node_settings(&self, top_dir: &Path) -> NodeSettings {
 		let at = |p: &PathBuf| top_dir.join(p);
 		let mut node = NodeSettings::new(match &self.node_dir {

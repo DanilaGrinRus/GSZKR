@@ -143,6 +143,21 @@ fn real_main() -> i32 {
 		wallet_data.push(config::GRIN_WALLET_DIR);
 	}
 	let mut node_settings = settings.node_settings(&top_dir);
+	match node_settings.set_receipts(settings.receipts()) {
+		Ok((used, notes)) => eprintln!(
+			"node: receipts used: {}{}",
+			used,
+			if notes.is_empty() {
+				String::new()
+			} else {
+				format!(" ({})", notes.join("; "))
+			}
+		),
+		Err(e) => {
+			println!("Unable to start the embedded node: {}", e);
+			return 1;
+		}
+	}
 	node_settings.chain_type = global::get_chain_type();
 	node_settings.anchor_key = match seed::anchor_key(&wallet_data, &password) {
 		Ok(key) => Some(key),

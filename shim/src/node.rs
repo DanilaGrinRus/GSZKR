@@ -94,6 +94,109 @@ impl NodeSettings {
 			anchor_depth: NodeSettings::DEFAULT_ANCHOR_DEPTH,
 		}
 	}
+
+	/// Rely on these receipts only, as far as the program has them. Returns
+	/// what the node will use and a note for each receipt left out.
+	pub fn set_receipts(&mut self, asked: Receipts) -> Result<(Receipts, Vec<&'static str>), String> {
+		let (have, notes) = asked.available();
+		if have.kernels && !have.headers {
+			// Reachable only in a build with a kernel receipt.
+			return Err(
+				"receipts = \"kernels\": the node cannot use a kernel receipt without the history point yet"
+					.to_string(),
+			);
+		}
+		self.history_point = have.headers.then(|| crate::points::HISTORY_POINT.to_vec());
+		self.kernel_point = match have.kernels {
+			true => crate::points::KERNEL_POINT.map(|p| p.to_vec()),
+			false => None,
+		};
+		Ok((have, notes))
+	}
+}
+
+/// Which receipts the node relies on. A receipt replaces a download and a
+/// check of the node's own: the header receipt, the headers below the
+/// history point; the kernel receipt, the kernels it covers; the range proof
+/// receipt, the range proofs of the outputs unspent at its header.
+///
+/// The receipts are built into the program (`../points` at build time). One
+/// that is asked for and is not in the build is left out, and the node does
+/// that part itself, as `StateKind` says: see [`Receipts::available`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Receipts {
+	/// The header receipt: start the header chain from the history point.
+	pub headers: bool,
+	/// The kernel receipt.
+	pub kernels: bool,
+	/// The range proof receipt.
+	pub range_proofs: bool,
+}
+
+impl Receipts {
+	/// Every receipt there is.
+	pub const ALL: Receipts = Receipts {
+		headers: true,
+		kernels: true,
+		range_proofs: true,
+	};
+
+	/// From the setting: "headers", "kernels", "headers+kernels" or "all".
+	pub fn parse(text: &str) -> Option<Receipts> {
+		let none = Receipts {
+			headers: false,
+			kernels: false,
+			range_proofs: false,
+		};
+		match text {
+			"headers" => Some(Receipts { headers: true, ..none }),
+			"kernels" => Some(Receipts { kernels: true, ..none }),
+			"headers+kernels" => Some(Receipts {
+				headers: true,
+				kernels: true,
+				..none
+			}),
+			"all" => Some(Receipts::ALL),
+			_ => None,
+		}
+	}
+
+	/// What this program can use of them, and for each receipt left out, why.
+	pub fn available(self) -> (Receipts, Vec<&'static str>) {
+		let mut notes = vec![];
+		let mut have = self;
+		if self.kernels && crate::points::KERNEL_POINT.is_none() {
+			have.kernels = false;
+			notes.push("no kernel receipt in this build");
+		}
+		if self.range_proofs && crate::points::RANGEPROOF_POINT.is_none() {
+			have.range_proofs = false;
+			notes.push("no range proof receipt in this build");
+		} else if self.range_proofs {
+			have.range_proofs = false;
+			notes.push("the node does not read the range proof receipt yet");
+		}
+		(have, notes)
+	}
+}
+
+impl fmt::Display for Receipts {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		let names: Vec<&str> = [
+			(self.headers, "headers"),
+			(self.kernels, "kernels"),
+			(self.range_proofs, "range proofs"),
+		]
+		.iter()
+		.filter(|(on, _)| *on)
+		.map(|(_, name)| *name)
+		.collect();
+		if names.is_empty() {
+			write!(f, "none (an ordinary node, from genesis)")
+		} else {
+			write!(f, "{}", names.join(", "))
+		}
+	}
 }
 
 /// How much of the state as of its own starting height the node downloads
@@ -235,7 +338,8 @@ impl EmbeddedNode {
 			return EmbeddedNode::run(settings);
 		};
 		if settings.history_point.is_none() {
-			return Err("an anchor needs a history point to build from".to_string());
+			// From genesis the node holds every header: nothing to anchor.
+			return EmbeddedNode::run(settings);
 		}
 		std::fs::create_dir_all(&settings.dir)
 			.map_err(|e| format!("embedded node folder {:?}: {}", settings.dir, e))?;
@@ -294,6 +398,10 @@ impl EmbeddedNode {
 	/// below it are folded into the header MMR peaks and dropped; the node
 	/// validated each of them itself. Returns the new anchor height.
 	pub fn update_anchor(&self) -> Result<Option<u64>, String> {
+		if self.settings.history_point.is_none() {
+			// From genesis the node holds every header: no anchor.
+			return Ok(None);
+		}
 		let Some(key) = self.settings.anchor_key else {
 			return Ok(None);
 		};
