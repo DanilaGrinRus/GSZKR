@@ -224,6 +224,10 @@ impl Server {
 			config.light_state.unwrap_or(0),
 		)?);
 
+		if let Some(bytes) = read_point(&config.rangeproof_point)? {
+			shared_chain.set_rangeproof_point(&bytes)?;
+		}
+
 		pool_adapter.set_chain(shared_chain.clone());
 
 		let net_adapter = Arc::new(NetToChainAdapter::new(

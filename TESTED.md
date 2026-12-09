@@ -38,14 +38,22 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   receipts are left out; `"kernels"` starts as an ordinary node from genesis (first
   45 s of each watched, not a full sync); another value is refused.
 
+* Range proof point in the node. Node test on the demo point (3 000 leaves, 48 checked
+  range proofs): verified; refused with a bit of the bitmap, a byte of the peaks or of
+  the receipt changed; not the state of the Mainnet genesis header. A test build
+  (`--features rp-selftest`, `GRIN_RP_SELFTEST_LEAVES=5000`, state `gszk`) synced to
+  Mainnet: range proof folder 7.4 MB instead of 462 MB, no segment asked twice, the
+  range proofs from that leaf on verified, `header/rangeproof_tail` written.
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans
   above walked the outputs of an empty wallet.
 * The Windows scripts and a native Windows build. The `.ps1` files mirror the
   `.sh` ones and have not been executed.
-* A build with a kernel point or a range proof receipt: there is none for Mainnet.
-  `receipts = "kernels"` and the range proof part of `"all"` have no code path to run yet.
+* A build with a kernel point or a range proof point: there is none for Mainnet. So the
+  node's two checks of its state against a range proof receipt (output peaks, bitmap)
+  never ran on a real chain. `receipts = "kernels"` has no code path to run yet.
 * Long runs (days), reorgs deeper than a few blocks, a node offline for longer
   than the anchor depth.
 * Testnet.

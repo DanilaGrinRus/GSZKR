@@ -178,6 +178,12 @@ pub struct ServerConfig {
 	#[serde(default)]
 	pub kernel_point: Option<String>,
 
+	/// EXPERIMENTAL. Path of a range proof point file (GSZKR M6): a receipt for
+	/// the range proofs of the outputs unspent at a header of this chain. The
+	/// node then does not download the range proofs from before that header.
+	#[serde(default)]
+	pub rangeproof_point: Option<String>,
+
 	/// EXPERIMENTAL. With `kernel_point`: whether to not download the kernels
 	/// the receipt covers (the kernel MMR then starts from the receipt's peaks
 	/// and the kernel sum from its sum). Not set: done when the receipt
@@ -255,6 +261,7 @@ impl Default for ServerConfig {
 			archive_mode: Some(false),
 			history_point: None,
 			kernel_point: None,
+			rangeproof_point: None,
 			skip_proven_kernels: None,
 			light_state: None,
 			disable_api: None,

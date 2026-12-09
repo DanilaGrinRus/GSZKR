@@ -14,10 +14,10 @@ index d8def1e..e43e842 100644
 +# Start the header chain from a ZK history point (grin-rfcs#96); see doc/history_point.md.
 +history-point = ["grin_servers/history-point"]
 diff --git a/chain/Cargo.toml b/chain/Cargo.toml
-index e4c7221..137132e 100644
+index e4c7221..102ad92 100644
 --- a/chain/Cargo.toml
 +++ b/chain/Cargo.toml
-@@ -27,6 +27,15 @@ grin_keychain = { path = "../keychain", version = "5.5.2" }
+@@ -27,6 +27,18 @@ grin_keychain = { path = "../keychain", version = "5.5.2" }
  grin_store = { path = "../store", version = "5.5.2" }
  grin_util = { path = "../util", version = "5.5.2" }
  
@@ -26,15 +26,18 @@ index e4c7221..137132e 100644
 +blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
 +grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
 +grin-kernel-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", optional = true }
++grin-rangeproof-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", optional = true }
 +
 +[features]
-+history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:blake2"]
++# Test builds only: see Chain::rangeproof_point_for.
++rp-selftest = []
++history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:grin-rangeproof-verify", "dep:blake2"]
 +
  [dev-dependencies]
  env_logger = "0.7"
  fs2 = "0.4"
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index e31e129..13682a6 100644
+index e31e129..34a1e5a 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -18,12 +18,15 @@
@@ -63,7 +66,7 @@ index e31e129..13682a6 100644
  use std::sync::{mpsc, Arc};
  use std::time::{Duration, Instant};
  
-@@ -157,8 +160,30 @@ pub struct Chain {
+@@ -157,8 +160,37 @@ pub struct Chain {
  	denylist: Arc<RwLock<Vec<Hash>>>,
  	archive_mode: bool,
  	genesis: Block,
@@ -78,6 +81,13 @@ index e31e129..13682a6 100644
 +	/// `init_with_history_point`): 0 for a full state, 1 without the kernel
 +	/// history, 2 also without the range proofs from before the state.
 +	light_level: AtomicU8,
++	/// The range proof point given to this node, once verified and found to
++	/// be the state of a header of this chain (`set_rangeproof_point`).
++	rangeproof_point: RwLock<Option<Arc<history_point::RangeProofPoint>>>,
++	/// Above zero when the state on disk was built with a range proof point:
++	/// the number of leaves the point covers. The range proofs of the
++	/// outputs below it are not held.
++	rangeproof_tail: Arc<AtomicU64>,
 +	/// Range proofs of old outputs, held while a wallet searches for its
 +	/// outputs (see `old_rangeproofs`).
 +	old_rangeproofs: RwLock<Option<crate::old_rangeproofs::OldRangeProofs>>,
@@ -94,7 +104,7 @@ index e31e129..13682a6 100644
  impl Chain {
  	/// Initializes the blockchain and returns a new Chain instance. Does a
  	/// check on the current chain head to make sure it exists and creates one
-@@ -170,21 +195,199 @@ impl Chain {
+@@ -170,21 +202,199 @@ impl Chain {
  		pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
  		archive_mode: bool,
  		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
@@ -296,19 +306,34 @@ index e31e129..13682a6 100644
  		// Initialize the output_pos index based on UTXO set
  		// and NRD kernel_pos index based recent kernel history.
  		{
-@@ -207,6 +410,11 @@ impl Chain {
+@@ -194,6 +404,12 @@ impl Chain {
+ 			batch.commit()?;
+ 		}
+ 
++		// Set when the state on disk was built with a range proof point.
++		let rangeproof_tail =
++			fs::read_to_string(Path::new(&db_root).join("header").join("rangeproof_tail"))
++				.ok()
++				.and_then(|t| t.trim().parse::<u64>().ok())
++				.unwrap_or(0);
+ 		let chain = Chain {
+ 			db_root,
+ 			store,
+@@ -207,6 +423,13 @@ impl Chain {
  			denylist: Arc::new(RwLock::new(vec![])),
  			archive_mode,
  			genesis,
 +			header_floor: AtomicU64::new(header_floor),
 +			kernel_seed,
 +			light_level: AtomicU8::new(light_level),
++			rangeproof_point: RwLock::new(None),
++			rangeproof_tail: Arc::new(AtomicU64::new(rangeproof_tail)),
 +			old_rangeproofs: RwLock::new(None),
 +			outputs_page_provider: RwLock::new(None),
  		};
  
  		chain.log_heads()?;
-@@ -292,6 +500,21 @@ impl Chain {
+@@ -292,6 +515,21 @@ impl Chain {
  			true,
  		)?;
  
@@ -330,7 +355,7 @@ index e31e129..13682a6 100644
  		Ok(())
  	}
  
-@@ -957,6 +1180,15 @@ impl Chain {
+@@ -957,6 +1195,15 @@ impl Chain {
  	/// PIBD segments of the three PMMR trees + Bitmap PMMR
  	/// header should be the same header as selected for the txhashset.zip archive
  	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
@@ -346,7 +371,7 @@ index e31e129..13682a6 100644
  		debug!(
  			"init_desegmenter: initializing new desegmenter for {} at {}",
  			header.hash(),
-@@ -969,9 +1201,336 @@ impl Chain {
+@@ -969,9 +1216,418 @@ impl Chain {
  			header.clone(),
  			self.genesis.header.clone(),
  			self.store.clone(),
@@ -355,9 +380,91 @@ index e31e129..13682a6 100644
 +			(self.light_level() > 0)
 +				.then(|| Path::new(&self.db_root).join("header").join("light_state")),
 +			self.light_level(),
++			self.rangeproof_point_for(&header),
++			Path::new(&self.db_root).join("header").join("rangeproof_tail"),
++			self.rangeproof_tail.clone(),
  		))
  	}
  
++	/// Give this node a range proof point (GSZKR M6): see
++	/// `history_point::RangeProofPoint` for what it then does when it
++	/// downloads a state. The point is verified here. It also has to be the
++	/// state of a header of this chain: the header with its `output_mmr_size`
++	/// is looked up among the headers held; a point that was found so once is
++	/// remembered by its hash, for when that header is below the node's floor.
++	pub fn set_rangeproof_point(&self, bytes: &[u8]) -> Result<(), Error> {
++		use crate::util::ToHex;
++		let point = history_point::open_rangeproofs(bytes)?;
++		let marker = Path::new(&self.db_root).join("header").join("rangeproof_point");
++		let known = fs::read_to_string(&marker)
++			.map(|text| text.trim() == point.digest.to_hex())
++			.unwrap_or(false);
++		if !known {
++			// output_mmr_size only grows with the height: bisect for the header.
++			let (mut low, mut high) = (self.header_floor(), self.header_head()?.height);
++			while low < high {
++				let middle = low + (high - low) / 2;
++				if self.get_header_by_height(middle)?.output_mmr_size < point.output_mmr_size {
++					low = middle + 1;
++				} else {
++					high = middle;
++				}
++			}
++			let header = self.get_header_by_height(low)?;
++			if !point.is_of(&header) {
++				return Err(Error::Other(format!(
++					"range proof point: its state ({} leaves) is not the one of a header this node holds (looked at height {})",
++					point.leaves, header.height
++				)));
++			}
++			fs::write(&marker, point.digest.to_hex())?;
++			info!(
++				"range proof point: {} leaves, the state of the header at height {}",
++				point.leaves, header.height
++			);
++		}
++		*self.rangeproof_point.write() = Some(Arc::new(point));
++		Ok(())
++	}
++
++	#[cfg(not(feature = "rp-selftest"))]
++	fn rangeproof_point_for(&self, _state: &BlockHeader) -> Option<Arc<history_point::RangeProofPoint>> {
++		self.rangeproof_point.read().clone()
++	}
++
++	/// Test builds only (feature `rp-selftest`): with GRIN_RP_SELFTEST_LEAVES=n
++	/// in the environment and no real point, the state download behaves as if
++	/// a range proof point ended n leaves before the state. Its checks
++	/// against a receipt are left out (there is none); what is exercised is
++	/// the download of the range proofs from that leaf on, and their
++	/// verification.
++	#[cfg(feature = "rp-selftest")]
++	fn rangeproof_point_for(&self, state: &BlockHeader) -> Option<Arc<history_point::RangeProofPoint>> {
++		use crate::core::core::pmmr;
++		if let Some(point) = self.rangeproof_point.read().clone() {
++			return Some(point);
++		}
++		let back: u64 = std::env::var("GRIN_RP_SELFTEST_LEAVES").ok()?.parse().ok()?;
++		let leaves = pmmr::n_leaves(state.output_mmr_size).saturating_sub(back);
++		warn!("rp-selftest: acting as if a range proof point covered {} leaves", leaves);
++		Some(Arc::new(history_point::RangeProofPoint {
++			leaves,
++			output_mmr_size: pmmr::insertion_to_pmmr_index(leaves),
++			output_root: Hash::default(),
++			range_proof_root: Hash::default(),
++			output_peaks: vec![],
++			bitmap: vec![],
++			digest: Hash::default(),
++			unchecked: true,
++		}))
++	}
++
++	/// Whether this node's state lacks the range proofs of old outputs: a
++	/// light state of level 2 or 3, or a state built with a range proof point.
++	pub fn old_rangeproofs_absent(&self) -> bool {
++		self.light_level() >= 2 || self.rangeproof_tail.load(Ordering::Relaxed) > 0
++	}
++
 +	/// The kind of state this node holds: 0 full, 1 without the kernel
 +	/// history, 2 also without the range proofs from before the state (they
 +	/// are fetched on request, `old_rangeproofs_open`), 3 as 2 with the state
@@ -683,7 +790,7 @@ index e31e129..13682a6 100644
  	/// To support the ability to download the txhashset from multiple peers in parallel,
  	/// the peers must all agree on the exact binary representation of the txhashset.
  	/// This means compacting and rewinding to the exact same header.
-@@ -1018,8 +1577,12 @@ impl Chain {
+@@ -1018,8 +1674,12 @@ impl Chain {
  
  		let mut count = 0;
  		let mut current = header.clone();
@@ -697,7 +804,7 @@ index e31e129..13682a6 100644
  				view.rewind(&current)?;
  				view.validate_root()?;
  				current = batch.get_previous_header(&current)?;
-@@ -1290,7 +1853,8 @@ impl Chain {
+@@ -1290,7 +1950,8 @@ impl Chain {
  			return Ok(());
  		}
  
@@ -707,7 +814,7 @@ index e31e129..13682a6 100644
  		let tail = batch.get_block_header(&tail_hash)?;
  
  		// Remove old blocks (including short-lived fork blocks) which height < tail.height
-@@ -1353,8 +1917,12 @@ impl Chain {
+@@ -1353,8 +2014,12 @@ impl Chain {
  		{
  			let head_header = batch.head_header()?;
  			let current_height = head_header.height;
@@ -722,11 +829,11 @@ index e31e129..13682a6 100644
  			let horizon_hash = header_pmmr.get_header_hash_by_height(horizon_height)?;
  			let horizon_header = batch.get_block_header(&horizon_hash)?;
  
-@@ -1406,6 +1974,15 @@ impl Chain {
+@@ -1406,6 +2071,15 @@ impl Chain {
  		max_count: u64,
  		max_pmmr_index: Option<u64>,
  	) -> Result<(u64, u64, Vec<Output>), Error> {
-+		if self.light_level() >= 2 {
++		if self.old_rangeproofs_absent() {
 +			let provider = self.outputs_page_provider.read().clone();
 +			return match provider {
 +				Some(provider) => provider(start_index, max_count, max_pmmr_index),
@@ -738,7 +845,7 @@ index e31e129..13682a6 100644
  		let txhashset = self.txhashset.read();
  		let last_index = match max_pmmr_index {
  			Some(i) => i,
-@@ -1436,8 +2013,13 @@ impl Chain {
+@@ -1436,8 +2110,13 @@ impl Chain {
  			Some(h) => h,
  			None => self.head_header()?.height,
  		};
@@ -753,7 +860,7 @@ index e31e129..13682a6 100644
  			0
  		} else {
  			self.get_header_by_height(start_block_height - 1)?
-@@ -1562,9 +2144,15 @@ impl Chain {
+@@ -1562,9 +2241,15 @@ impl Chain {
  				if h > head.height {
  					return Ok(None);
  				}
@@ -772,7 +879,7 @@ index e31e129..13682a6 100644
  			}
  			None => None,
  		};
-@@ -1574,6 +2162,8 @@ impl Chain {
+@@ -1574,6 +2259,8 @@ impl Chain {
  				if h > head.height {
  					None
  				} else {
@@ -781,7 +888,7 @@ index e31e129..13682a6 100644
  					let header = self.get_header_by_height(h)?;
  					Some(header.kernel_mmr_size)
  				}
-@@ -1609,6 +2199,19 @@ impl Chain {
+@@ -1609,6 +2296,19 @@ impl Chain {
  			None => self.head()?.height,
  		};
  
@@ -801,7 +908,7 @@ index e31e129..13682a6 100644
  		loop {
  			let search_height = max - (max - min) / 2;
  			let hash = header_pmmr.get_header_hash_by_height(search_height)?;
-@@ -1640,6 +2243,16 @@ impl Chain {
+@@ -1640,6 +2340,16 @@ impl Chain {
  			return Err(Error::Other("not on current chain".to_string()));
  		}
  
@@ -818,7 +925,7 @@ index e31e129..13682a6 100644
  		if x.hash() == self.get_header_hash_by_height(x.height)? {
  			Ok(())
  		} else {
-@@ -1856,3 +2469,19 @@ fn setup_head(
+@@ -1856,3 +2566,19 @@ fn setup_head(
  	batch.commit()?;
  	Ok(())
  }
@@ -840,10 +947,10 @@ index e31e129..13682a6 100644
 +}
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
 new file mode 100644
-index 0000000..154a689
+index 0000000..9b9b164
 --- /dev/null
 +++ b/chain/src/history_point.rs
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,636 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -953,6 +1060,85 @@ index 0000000..154a689
 +	pub sum: [u8; 33],
 +	/// Peaks of the kernel MMR over those kernels.
 +	pub peaks: Vec<Hash>,
++}
++
++/// What a verified range proof point says (a third, independent receipt).
++/// The range proof program walked the output MMR up to `leaves` leaves and
++/// checked the range proof of every output that was unspent there; the header
++/// with that `output_mmr_size` names the roots the walk arrived at.
++///
++/// What a node does with it, when it downloads a state at a later header:
++///
++/// * it does not download the range proofs of outputs below `leaves`;
++/// * it checks that its own output MMR starts with the same leaves
++///   (`output_peaks`), and that every output it holds as unspent below
++///   `leaves` is one the receipt checked (`bitmap`);
++/// * the range proofs of the outputs from `leaves` on it downloads and
++///   verifies itself.
++#[derive(Clone, Debug)]
++pub struct RangeProofPoint {
++	/// Leaves of the output MMR the receipt covers, from the first.
++	pub leaves: u64,
++	/// The header fields the receipt stands for.
++	pub output_mmr_size: u64,
++	/// `output_root` of that header (version 3 or later).
++	pub output_root: Hash,
++	/// `range_proof_root` of that header.
++	pub range_proof_root: Hash,
++	/// Peaks of the output MMR at `leaves`, left to right.
++	pub output_peaks: Vec<Hash>,
++	/// Bit `i` (highest bit of byte `i / 8` first): leaf `i` was unspent, and
++	/// its range proof was checked.
++	pub bitmap: Vec<u8>,
++	/// Hash of the point file, for the marker.
++	pub digest: Hash,
++	/// Never set for a point that came from a file: a test build's stand-in
++	/// (feature `rp-selftest`), with no receipt behind it to check against.
++	pub unchecked: bool,
++}
++
++impl RangeProofPoint {
++	/// Whether leaf `leaf` (from 0) is an output whose range proof the receipt checked.
++	pub fn covers(&self, leaf: u64) -> bool {
++		leaf < self.leaves && self.bitmap[(leaf / 8) as usize] & (0x80 >> (leaf % 8)) != 0
++	}
++
++	/// Whether this is the state of that header.
++	pub fn is_of(&self, header: &BlockHeader) -> bool {
++		header.version >= crate::core::core::HeaderVersion(3)
++			&& header.output_mmr_size == self.output_mmr_size
++			&& header.output_root == self.output_root
++			&& header.range_proof_root == self.range_proof_root
++	}
++}
++
++/// Without the `history-point` feature a range proof point cannot be verified.
++#[cfg(not(feature = "history-point"))]
++pub fn open_rangeproofs(_bytes: &[u8]) -> Result<RangeProofPoint, Error> {
++	Err(Error::Other(
++		"a range proof point was given, but this node was built without the history-point feature"
++			.to_string(),
++	))
++}
++
++/// Verify a range proof point file: the receipt from the pinned program,
++/// from the first leaf, with the output peaks and the bitmap it commits to
++/// (`grin-rangeproof-verify`). Whether it is the state of a header of this
++/// chain is for the caller to check (`RangeProofPoint::is_of`).
++#[cfg(feature = "history-point")]
++pub fn open_rangeproofs(bytes: &[u8]) -> Result<RangeProofPoint, Error> {
++	let point = grin_rangeproof_verify::open_point(bytes)
++		.map_err(|e| Error::Other(format!("range proof point: {}", e)))?;
++	Ok(RangeProofPoint {
++		leaves: point.outputs.leaves(),
++		output_mmr_size: point.outputs.output_mmr_size(),
++		output_root: Hash::from_vec(&point.outputs.output_root()),
++		range_proof_root: Hash::from_vec(&point.outputs.range_proof_root()),
++		output_peaks: point.output_peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
++		bitmap: point.bitmap,
++		digest: Hash::from_vec(blake2::blake2b::blake2b(32, &[], bytes).as_bytes()),
++		unchecked: false,
++	})
 +}
 +
 +/// What a node that started from a point keeps about it, in the marker file.
@@ -1568,10 +1754,10 @@ index 1867861..d2f0ea4 100644
  	pub fn save_block_header(&mut self, header: &BlockHeader) -> Result<(), Error> {
  		let hash = header.hash();
 diff --git a/chain/src/txhashset/desegmenter.rs b/chain/src/txhashset/desegmenter.rs
-index b2e9d5c..2108811 100644
+index b2e9d5c..c708c00 100644
 --- a/chain/src/txhashset/desegmenter.rs
 +++ b/chain/src/txhashset/desegmenter.rs
-@@ -45,6 +45,17 @@ pub struct Desegmenter {
+@@ -45,6 +45,29 @@ pub struct Desegmenter {
  	store: Arc<store::ChainStore>,
  
  	genesis: BlockHeader,
@@ -1583,13 +1769,25 @@ index b2e9d5c..2108811 100644
 +	/// Light state: where to record it. With this set the kernel history is
 +	/// not downloaded; the kernel MMR is built from its last segment.
 +	light_state: Option<std::path::PathBuf>,
++	/// A range proof point: the range proofs below its leaves are not
++	/// downloaded; those from there on are, and are verified.
++	rangeproof_point: Option<Arc<crate::history_point::RangeProofPoint>>,
++	/// Where it is recorded that the state was built with that point, and the
++	/// chain's own copy of the record.
++	rangeproof_tail_path: std::path::PathBuf,
++	rangeproof_tail: Arc<std::sync::atomic::AtomicU64>,
++	/// The first range proof segment to download, when not all of them are:
++	/// the one with the first leaf the point does not cover, or the last one
++	/// for a light state of level 2. Moved down if that segment turns out to
++	/// be pruned as a whole.
++	rangeproof_first_segment: Option<u64>,
 +	/// Light state level: 1 without the kernel history, 2 also without the
 +	/// range proofs from before the state.
 +	light_level: u8,
  
  	default_bitmap_segment_height: u8,
  	default_output_segment_height: u8,
-@@ -81,6 +92,10 @@ impl Desegmenter {
+@@ -81,7 +104,30 @@ impl Desegmenter {
  		archive_header: BlockHeader,
  		genesis: BlockHeader,
  		store: Arc<store::ChainStore>,
@@ -1597,10 +1795,30 @@ index b2e9d5c..2108811 100644
 +		kernel_floor: u64,
 +		light_state: Option<std::path::PathBuf>,
 +		light_level: u8,
++		rangeproof_point: Option<Arc<crate::history_point::RangeProofPoint>>,
++		rangeproof_tail_path: std::path::PathBuf,
++		rangeproof_tail: Arc<std::sync::atomic::AtomicU64>,
  	) -> Desegmenter {
++		let last_rangeproof_segment = (SegmentIdentifier::count_segments_required(
++			archive_header.output_mmr_size,
++			pibd_params::RANGEPROOF_SEGMENT_HEIGHT,
++		) as u64)
++			.saturating_sub(1);
++		// A point that reaches beyond this state says nothing about it.
++		let rangeproof_point =
++			rangeproof_point.filter(|point| point.output_mmr_size <= archive_header.output_mmr_size);
++		let rangeproof_first_segment = match &rangeproof_point {
++			Some(point) => Some(std::cmp::min(
++				point.leaves >> pibd_params::RANGEPROOF_SEGMENT_HEIGHT,
++				last_rangeproof_segment,
++			)),
++			None if light_state.is_some() && light_level >= 2 => Some(last_rangeproof_segment),
++			None => None,
++		};
  		trace!("Creating new desegmenter");
  		let mut retval = Desegmenter {
-@@ -89,9 +104,19 @@ impl Desegmenter {
+ 			txhashset,
+@@ -89,9 +135,23 @@ impl Desegmenter {
  			archive_header,
  			store,
  			genesis,
@@ -1608,6 +1826,10 @@ index b2e9d5c..2108811 100644
 +			kernel_floor,
 +			light_state,
 +			light_level,
++			rangeproof_point,
++			rangeproof_tail_path,
++			rangeproof_tail,
++			rangeproof_first_segment,
  			bitmap_accumulator: BitmapAccumulator::new(),
  			default_bitmap_segment_height: pibd_params::BITMAP_SEGMENT_HEIGHT,
 -			default_output_segment_height: pibd_params::OUTPUT_SEGMENT_HEIGHT,
@@ -1621,7 +1843,7 @@ index b2e9d5c..2108811 100644
  			default_rangeproof_segment_height: pibd_params::RANGEPROOF_SEGMENT_HEIGHT,
  			default_kernel_segment_height: pibd_params::KERNEL_SEGMENT_HEIGHT,
  			segment_apply_batch_size: pibd_params::SEGMENT_APPLY_BATCH_SIZE,
-@@ -103,7 +128,11 @@ impl Desegmenter {
+@@ -103,7 +163,11 @@ impl Desegmenter {
  			bitmap_mmr_leaf_count: 0,
  			bitmap_mmr_size: 0,
  
@@ -1634,7 +1856,7 @@ index b2e9d5c..2108811 100644
  
  			bitmap_cache: None,
  
-@@ -185,7 +214,9 @@ impl Desegmenter {
+@@ -185,7 +249,9 @@ impl Desegmenter {
  			header_pmmr.get_last_covered_header(
  				latest_output_size,
  				local_kernel_mmr_size,
@@ -1645,7 +1867,7 @@ index b2e9d5c..2108811 100644
  				self.store.clone(),
  			)
  		};
-@@ -214,6 +245,16 @@ impl Desegmenter {
+@@ -214,6 +280,16 @@ impl Desegmenter {
  				// All is complete
  				return Ok(true);
  			}
@@ -1662,7 +1884,7 @@ index b2e9d5c..2108811 100644
  		}
  
  		Ok(false)
-@@ -260,8 +301,17 @@ impl Desegmenter {
+@@ -260,8 +336,17 @@ impl Desegmenter {
  			let mut count = 0;
  			let mut current = self.archive_header.clone();
  			let total = current.height;
@@ -1681,7 +1903,7 @@ index b2e9d5c..2108811 100644
  					view.rewind(&current)?;
  					view.validate_root()?;
  					current = batch.get_previous_header(&current)?;
-@@ -312,6 +362,7 @@ impl Desegmenter {
+@@ -312,6 +397,7 @@ impl Desegmenter {
  			let mut header_pmmr = self.header_pmmr.write();
  			let mut txhashset = self.txhashset.write();
  			let mut batch = self.store.batch()?;
@@ -1689,7 +1911,7 @@ index b2e9d5c..2108811 100644
  			txhashset::extending(
  				&mut header_pmmr,
  				&mut txhashset,
-@@ -320,11 +371,38 @@ impl Desegmenter {
+@@ -320,13 +406,54 @@ impl Desegmenter {
  					let extension = &mut ext.extension;
  					extension.rewind(&self.archive_header, batch)?;
  
@@ -1718,7 +1940,21 @@ index b2e9d5c..2108811 100644
  					// Full validation, including rangeproofs and kernel signature verification.
 +					// Light state, level 2: the range proofs from before the
 +					// state are not held, so they are not verified.
-+					let without_rangeproofs = self.light_state.is_some() && self.light_level >= 2;
++					// With a range proof point: the outputs below its leaves
++					// are checked against it, the range proofs from there on
++					// are verified here.
++					let without_rangeproofs = self.rangeproof_point.is_none()
++						&& self.light_state.is_some()
++						&& self.light_level >= 2;
++					let rangeproofs_from = match &self.rangeproof_point {
++						Some(point) => {
++							if !point.unchecked {
++								extension.check_rangeproof_point(point)?;
++							}
++							pmmr::insertion_to_pmmr_index(point.leaves)
++						}
++						None => last_rangeproof_validation_pos,
++					};
 +					if without_rangeproofs {
 +						extension.verify_kernel_signatures(&*status, Some(stop_state.clone()))?;
 +					}
@@ -1727,12 +1963,21 @@ index b2e9d5c..2108811 100644
 -						false,
 +						without_rangeproofs,
  						&*status,
- 						Some(last_rangeproof_validation_pos),
+-						Some(last_rangeproof_validation_pos),
++						Some(rangeproofs_from),
  						None,
-@@ -352,6 +430,12 @@ impl Desegmenter {
+ 						&self.archive_header,
+ 						Some(stop_state.clone()),
+@@ -352,6 +479,18 @@ impl Desegmenter {
  			if stop_state.is_stopped() {
  				return Ok(());
  			}
++			if let Some(point) = &self.rangeproof_point {
++				// The state was built with the point: its old range proofs are not held.
++				std::fs::write(&self.rangeproof_tail_path, point.leaves.to_string())?;
++				self.rangeproof_tail
++					.store(point.leaves, std::sync::atomic::Ordering::Relaxed);
++			}
 +			if let Some(light) = light {
 +				txhashset.set_light_kernels_from(Some(light.kernels_from));
 +				txhashset.set_kernel_seed_sum(Some(
@@ -1742,47 +1987,98 @@ index b2e9d5c..2108811 100644
  
  			debug!("desegmenter_validation: finished validating and rebuilding");
  			status.on_save();
-@@ -958,6 +1042,9 @@ impl Desegmenter {
+@@ -958,24 +1097,58 @@ impl Desegmenter {
  			segments.len(),
  			segments.first().map(|s| s.identifier().idx).unwrap_or(0)
  		);
-+		let last_only = self.light_state.is_some() && self.light_level >= 2;
-+		let mmr_size = self.archive_header.output_mmr_size;
-+		let root = self.archive_header.range_proof_root;
- 		let mut header_pmmr = self.header_pmmr.write();
- 		let mut txhashset = self.txhashset.write();
- 		let mut batch = self.store.batch()?;
-@@ -968,7 +1055,11 @@ impl Desegmenter {
- 			|ext, _batch| {
- 				let extension = &mut ext.extension;
- 				for segment in segments {
+-		let mut header_pmmr = self.header_pmmr.write();
+-		let mut txhashset = self.txhashset.write();
+-		let mut batch = self.store.batch()?;
+-		txhashset::extending(
+-			&mut header_pmmr,
+-			&mut txhashset,
+-			&mut batch,
+-			|ext, _batch| {
+-				let extension = &mut ext.extension;
+-				for segment in segments {
 -					extension.apply_rangeproof_segment(segment)?;
-+					if last_only {
-+						extension.apply_last_rangeproof_segment(segment, mmr_size, root)?;
-+					} else {
-+						extension.apply_rangeproof_segment(segment)?;
+-				}
+-				Ok(())
+-			},
+-		)?;
++		let first_segment = self.rangeproof_first_segment;
++		let first_start = first_segment.map(|idx| self.rangeproof_segment_start(idx));
++		let mmr_size = self.archive_header.output_mmr_size;
++		let mut pruned_as_a_whole = false;
++		{
++			let mut header_pmmr = self.header_pmmr.write();
++			let mut txhashset = self.txhashset.write();
++			let mut batch = self.store.batch()?;
++			txhashset::extending(
++				&mut header_pmmr,
++				&mut txhashset,
++				&mut batch,
++				|ext, _batch| {
++					let extension = &mut ext.extension;
++					for segment in segments {
++						// The first segment of a range proof MMR that does
++						// not start at its first leaf brings the subtrees to
++						// its left with it.
++						if first_segment == Some(segment.identifier().idx)
++							&& segment.identifier().idx > 0
++							&& Some(extension.rangeproof_mmr_size()) <= first_start
++						{
++							if !extension.apply_first_rangeproof_segment(segment, mmr_size)? {
++								pruned_as_a_whole = true;
++								return Ok(());
++							}
++						} else {
++							extension.apply_rangeproof_segment(segment)?;
++						}
 +					}
- 				}
- 				Ok(())
- 			},
-@@ -984,6 +1075,16 @@ impl Desegmenter {
++					Ok(())
++				},
++			)?;
++		}
++		if pruned_as_a_whole {
++			// Nothing was applied: start one segment further left.
++			self.rangeproof_first_segment = first_segment.map(|idx| idx.saturating_sub(1));
++			self.rangeproof_segment_cache.clear();
++		}
+ 		Ok(())
+ 	}
+ 
++	/// Position (from 0) of the first node of a range proof segment.
++	fn rangeproof_segment_start(&self, idx: u64) -> u64 {
++		SegmentIdentifier {
++			height: self.default_rangeproof_segment_height,
++			idx,
++		}
++		.segment_pos_range(self.archive_header.output_mmr_size)
++		.0
++	}
++
+ 	/// Return an identifier for the next segment we need for the rangeproof pmmr
+ 	fn next_required_rangeproof_segment_index(&self) -> Option<u64> {
+ 		let local_rangeproof_mmr_size;
+@@ -984,6 +1157,16 @@ impl Desegmenter {
  			local_rangeproof_mmr_size = txhashset.rangeproof_mmr_size();
  		}
  
-+		// Light state, level 2: the last range proof segment only.
-+		if self.light_state.is_some() && self.light_level >= 2 {
-+			let total = SegmentIdentifier::count_segments_required(
-+				self.archive_header.output_mmr_size,
-+				self.default_rangeproof_segment_height,
-+			) as u64;
-+			return (local_rangeproof_mmr_size != self.archive_header.output_mmr_size)
-+				.then(|| total.saturating_sub(1));
++		// A range proof MMR that does not start at its first leaf (a range
++		// proof point, or a light state of level 2): its first segment, then
++		// the ones after it as usual.
++		// (A new node's range proof MMR is not empty: it holds the genesis output's.)
++		if let Some(first) = self.rangeproof_first_segment {
++			if local_rangeproof_mmr_size <= self.rangeproof_segment_start(first) {
++				return (self.archive_header.output_mmr_size != 0).then(|| first);
++			}
 +		}
 +
  		Self::next_required_segment_index(
  			SegmentType::RangeProof,
  			local_rangeproof_mmr_size,
-@@ -1035,6 +1136,9 @@ impl Desegmenter {
+@@ -1035,6 +1218,9 @@ impl Desegmenter {
  			segments.len(),
  			first_idx
  		);
@@ -1792,7 +2088,7 @@ index b2e9d5c..2108811 100644
  		let mut header_pmmr = self.header_pmmr.write();
  		let mut txhashset = self.txhashset.write();
  		let mut batch = self.store.batch()?;
-@@ -1046,7 +1150,12 @@ impl Desegmenter {
+@@ -1046,7 +1232,12 @@ impl Desegmenter {
  				let extension = &mut ext.extension;
  				for segment in segments {
  					let seg_idx = segment.identifier().idx;
@@ -1806,7 +2102,7 @@ index b2e9d5c..2108811 100644
  						error!(
  							"pibd_desegmenter: failed to apply kernel segment idx {}: {}",
  							seg_idx, e
-@@ -1064,6 +1173,18 @@ impl Desegmenter {
+@@ -1064,6 +1255,18 @@ impl Desegmenter {
  		Ok(())
  	}
  
@@ -1825,7 +2121,7 @@ index b2e9d5c..2108811 100644
  	/// Return an identifier for the next segment we need for the kernel pmmr
  	fn next_required_kernel_segment_index(&self) -> Option<u64> {
  		let local_kernel_mmr_size;
-@@ -1072,6 +1193,13 @@ impl Desegmenter {
+@@ -1072,6 +1275,13 @@ impl Desegmenter {
  			local_kernel_mmr_size = txhashset.kernel_mmr_size();
  		}
  
@@ -1840,7 +2136,7 @@ index b2e9d5c..2108811 100644
  			SegmentType::Kernel,
  			local_kernel_mmr_size,
 diff --git a/chain/src/txhashset/txhashset.rs b/chain/src/txhashset/txhashset.rs
-index 539f79b..083ff05 100644
+index 539f79b..2f68a32 100644
 --- a/chain/src/txhashset/txhashset.rs
 +++ b/chain/src/txhashset/txhashset.rs
 @@ -26,7 +26,7 @@ use crate::core::core::{
@@ -2194,7 +2490,7 @@ index 539f79b..083ff05 100644
  	}
  
  	/// Apply a new block to the current txhashet extension (output, rangeproof, kernel MMRs).
-@@ -1535,6 +1780,193 @@ impl<'a> Extension<'a> {
+@@ -1535,6 +1780,241 @@ impl<'a> Extension<'a> {
  		Ok(())
  	}
  
@@ -2316,22 +2612,32 @@ index 539f79b..083ff05 100644
 +		Ok(())
 +	}
 +
-+	/// Light state, level 2: build the range proof MMR from its last segment
-+	/// alone, as `apply_last_kernel_segment` does for kernels. The range
-+	/// proofs of outputs created before that segment are then not held, and
-+	/// not verified.
-+	pub fn apply_last_rangeproof_segment(
++	/// Size of the range proof MMR as this extension has it.
++	pub fn rangeproof_mmr_size(&self) -> u64 {
++		self.rproof_pmmr.unpruned_size()
++	}
++
++	/// Start the range proof MMR from a segment that is not its first: the
++	/// subtrees to its left go in as their roots, from the segment's proof,
++	/// then the segment itself. The segments after it follow as usual. The
++	/// range proofs of outputs created before that segment are then not held.
++	///
++	/// Used for a light state of level 2 (the last segment) and with a range
++	/// proof point (the segment with the first leaf the point does not
++	/// cover). The segment was checked against the root of the header when
++	/// it came in; the whole MMR is checked against it again at the end.
++	///
++	/// Returns false, with nothing applied, when the segment is pruned as a
++	/// whole: there is then no place to start from in it.
++	pub fn apply_first_rangeproof_segment(
 +		&mut self,
 +		segment: Segment<RangeProof>,
 +		mmr_size: u64,
-+		root: Hash,
-+	) -> Result<(), Error> {
++	) -> Result<bool, Error> {
 +		let (_, last) = segment.identifier().segment_pos_range(mmr_size);
 +		let (_, unpruned_pos) = segment.first_unpruned_parent(mmr_size, Some(&self.bitmap_cache))?;
 +		if unpruned_pos != 1 + last {
-+			return Err(Error::InvalidSegment(
-+				"last range proof segment is pruned as a whole".to_string(),
-+			));
++			return Ok(false);
 +		}
 +		let subtrees = segment.left_subtrees(mmr_size)?;
 +		self.rproof_pmmr
@@ -2344,13 +2650,51 @@ index 539f79b..083ff05 100644
 +				.map_err(Error::TxHashSetErr)?;
 +		}
 +		self.apply_rangeproof_segment(segment)?;
-+		if self.rproof_pmmr.unpruned_size() != mmr_size
-+			|| self.rproof_pmmr.root().map_err(|_| Error::InvalidRoot)? != root
-+		{
-+			return Err(Error::InvalidSegment(
-+				"last range proof segment does not give the range proof MMR of the header"
-+					.to_string(),
-+			));
++		Ok(true)
++	}
++
++	/// With a range proof point: check this state against it, before the
++	/// range proofs from its leaves on are verified.
++	///
++	/// 1. The output MMR starts with the leaves the receipt walked: where
++	///    this node holds the hash of a peak of the receipt's output MMR, it
++	///    is that peak. A peak it does not hold lies under a pruned subtree:
++	///    no unspent output below it.
++	/// 2. Every output held as unspent below the point's leaves is one the
++	///    receipt checked the range proof of.
++	pub fn check_rangeproof_point(
++		&self,
++		point: &crate::history_point::RangeProofPoint,
++	) -> Result<(), Error> {
++		let wrong = |what: String| Error::Other(format!("range proof point: {}", what));
++		if point.output_mmr_size > self.output_pmmr.unpruned_size() {
++			return Err(wrong("it covers more outputs than this state has".to_string()));
++		}
++		let peaks = pmmr::peaks(point.output_mmr_size);
++		if peaks.len() != point.output_peaks.len() {
++			return Err(wrong("wrong number of output peaks".to_string()));
++		}
++		for (pos0, peak) in peaks.iter().zip(&point.output_peaks) {
++			if let Some(hash) = self.output_pmmr.get_from_file(*pos0) {
++				if hash != *peak {
++					return Err(wrong(format!(
++						"the output MMR of this state differs from the receipt's at position {}",
++						pos0
++					)));
++				}
++			}
++		}
++		for pos0 in self.output_pmmr.leaf_pos_iter() {
++			if pos0 >= point.output_mmr_size {
++				break;
++			}
++			let leaf = pmmr::n_leaves(pos0 + 1) - 1;
++			if !point.covers(leaf) {
++				return Err(wrong(format!(
++					"output {} is unspent in this state, and the receipt did not check its range proof",
++					leaf
++				)));
++			}
 +		}
 +		Ok(())
 +	}
@@ -2388,7 +2732,7 @@ index 539f79b..083ff05 100644
  	/// Push kernel onto MMR (hash and data files).
  	fn apply_kernel(&mut self, kernel: &TxKernel) -> Result<u64, Error> {
  		let pos = self.kernel_pmmr.push(kernel).map_err(Error::TxHashSetErr)?;
-@@ -1900,7 +2332,42 @@ impl<'a> Extension<'a> {
+@@ -1900,7 +2380,42 @@ impl<'a> Extension<'a> {
  		)
  	}
  
@@ -2432,7 +2776,7 @@ index 539f79b..083ff05 100644
  		&self,
  		status: &dyn TxHashsetWriteStatus,
  		stop_state: Option<Arc<StopState>>,
-@@ -1911,7 +2378,19 @@ impl<'a> Extension<'a> {
+@@ -1911,7 +2426,19 @@ impl<'a> Extension<'a> {
  		let mut kern_count = 0;
  		let total_kernels = pmmr::n_leaves(self.kernel_pmmr.unpruned_size());
  		let mut tx_kernels: Vec<TxKernel> = Vec::with_capacity(KERNEL_BATCH_SIZE);
@@ -2455,10 +2799,10 @@ index 539f79b..083ff05 100644
  					.kernel_pmmr
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
 new file mode 100644
-index 0000000..35d89e3
+index 0000000..1a705d6
 --- /dev/null
 +++ b/chain/tests/history_point.rs
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,269 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -2694,16 +3038,49 @@ index 0000000..35d89e3
 +		println!("kernel receipt for other kernels refused");
 +	}
 +}
++
++/// A range proof point (GSZKR M6) is verified with its output peaks and its
++/// bitmap; whether it is the state of a header is a separate check. The demo
++/// point is over a made-up tree, so it is the state of no header of a chain.
++#[test]
++fn a_range_proof_point_is_verified_and_is_of_no_other_header() {
++	let Ok(path) = env::var("GRIN_RANGEPROOF_POINT") else {
++		println!("GRIN_RANGEPROOF_POINT is not set: skipped");
++		return;
++	};
++	global::set_local_chain_type(ChainTypes::Mainnet);
++	let bytes = fs::read(path).unwrap();
++	let point = chain::history_point::open_rangeproofs(&bytes).unwrap();
++	let covered = (0..point.leaves).filter(|leaf| point.covers(*leaf)).count();
++	println!(
++		"range proof point: {} leaves, {} with a checked range proof, {} output peaks",
++		point.leaves,
++		covered,
++		point.output_peaks.len()
++	);
++	assert_eq!(point.output_peaks.len() as u32, point.leaves.count_ones());
++	assert!(covered > 0 && !point.covers(point.leaves) && !point.unchecked);
++	assert!(!point.is_of(&genesis::genesis_main().header));
++
++	// One leaf more or less in the bitmap, one byte of the peaks, one of the receipt.
++	for at in [bytes.len() - 3, bytes.len() - point.bitmap.len() - 100, bytes.len() / 2] {
++		let mut bad = bytes.clone();
++		bad[at] ^= 0x10;
++		let error = chain::history_point::open_rangeproofs(&bad)
++			.err()
++			.expect("a changed range proof point was accepted");
++		println!("refused: {}", error);
++	}
++}
 diff --git a/core/src/core/pmmr/segment.rs b/core/src/core/pmmr/segment.rs
-index 40eb935..8092210 100644
+index 40eb935..6e6c115 100644
 --- a/core/src/core/pmmr/segment.rs
 +++ b/core/src/core/pmmr/segment.rs
-@@ -562,6 +562,14 @@ where
+@@ -562,6 +562,13 @@ where
  		hash
  	}
  
-+	/// For the last segment of an MMR that is not pruned (kernels): the roots
-+	/// of the subtrees to the left of it, from its proof. See
++	/// The roots of the subtrees to the left of this segment, from its proof. See
 +	/// `SegmentProof::left_subtrees`. Call `validate` first.
 +	pub fn left_subtrees(&self, mmr_size: u64) -> Result<Vec<(u64, Hash)>, SegmentError> {
 +		let (first, last) = self.segment_pos_range(mmr_size);
@@ -2713,15 +3090,15 @@ index 40eb935..8092210 100644
  	/// Check validity of the segment by calculating its root and validating the merkle proof
  	pub fn validate(
  		&self,
-@@ -775,6 +783,50 @@ impl SegmentProof {
+@@ -775,6 +782,51 @@ impl SegmentProof {
  		Ok(root)
  	}
  
-+	/// For the proof of the last segment of an MMR: the subtrees to the left
-+	/// of the segment that the proof holds the roots of, as (position, hash)
-+	/// in position order. Together with the segment itself they are the whole
-+	/// MMR in pruned form. The walk is the one of `reconstruct_root`; a proof
-+	/// with anything to the right of the segment is not of a last segment.
++	/// The subtrees to the left of a segment that its proof holds the roots
++	/// of, as (position, hash) in position order. Together with the segment
++	/// itself they are the MMR up to the end of the segment, in pruned form
++	/// (for the last segment: the whole MMR). The walk is the one of
++	/// `reconstruct_root`; what the proof holds to the right is passed over.
 +	pub fn left_subtrees(
 +		&self,
 +		last_pos: u64,
@@ -2737,17 +3114,18 @@ index 40eb935..8092210 100644
 +			.filter(|&&(p0, _)| p0 >= segment_unpruned_pos)
 +		{
 +			let hash = iter.next().ok_or(SegmentError::MissingHash(1 + s0))?;
-+			if !pmmr::is_left_sibling(s0) {
-+				return Err(SegmentError::Mismatch);
++			// A sibling to the right is not part of what lies before the segment.
++			if pmmr::is_left_sibling(s0) {
++				subtrees.push((s0, *hash));
 +			}
-+			subtrees.push((s0, *hash));
 +		}
 +		let peak_pos0 = family_branch
 +			.last()
 +			.map(|&(p0, _)| p0)
 +			.unwrap_or(segment_last_pos0);
-+		if pmmr::peaks(last_pos).into_iter().any(|x| x > peak_pos0) {
-+			return Err(SegmentError::Mismatch);
++		// The peaks to the right come as one hash, bagged.
++		if let Some(pos0) = pmmr::peaks(last_pos).into_iter().find(|&x| x > peak_pos0) {
++			iter.next().ok_or(SegmentError::MissingHash(1 + pos0))?;
 +		}
 +		for pos0 in pmmr::peaks(last_pos)
 +			.into_iter()
@@ -3006,10 +3384,10 @@ index d71dc74..b0aa100 100644
  	}
  
 diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
-index c717eca..2703479 100644
+index c717eca..826cc95 100644
 --- a/servers/src/common/types.rs
 +++ b/servers/src/common/types.rs
-@@ -167,6 +167,39 @@ pub struct ServerConfig {
+@@ -167,6 +167,45 @@ pub struct ServerConfig {
  	/// Whether this node is a full archival node or a fast-sync, pruned node
  	pub archive_mode: Option<bool>,
  
@@ -3023,6 +3401,12 @@ index c717eca..2703479 100644
 +	/// `history_point`. Used only together with it.
 +	#[serde(default)]
 +	pub kernel_point: Option<String>,
++
++	/// EXPERIMENTAL. Path of a range proof point file (GSZKR M6): a receipt for
++	/// the range proofs of the outputs unspent at a header of this chain. The
++	/// node then does not download the range proofs from before that header.
++	#[serde(default)]
++	pub rangeproof_point: Option<String>,
 +
 +	/// EXPERIMENTAL. With `kernel_point`: whether to not download the kernels
 +	/// the receipt covers (the kernel MMR then starts from the receipt's peaks
@@ -3049,12 +3433,13 @@ index c717eca..2703479 100644
  	/// Whether to skip the sync timeout on startup
  	/// (To assist testing on solo chains)
  	pub skip_sync_wait: Option<bool>,
-@@ -220,6 +253,11 @@ impl Default for ServerConfig {
+@@ -220,6 +259,12 @@ impl Default for ServerConfig {
  			chain_type: ChainTypes::default(),
  			future_time_limit: default_future_time_limit(),
  			archive_mode: Some(false),
 +			history_point: None,
 +			kernel_point: None,
++			rangeproof_point: None,
 +			skip_proven_kernels: None,
 +			light_state: None,
 +			disable_api: None,
@@ -3062,10 +3447,10 @@ index c717eca..2703479 100644
  			pool_config: pool::PoolConfig::default(),
  			skip_sync_wait: Some(false),
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index 377c06a..7c42136 100644
+index 377c06a..9d867f4 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
-@@ -201,13 +201,27 @@ impl Server {
+@@ -201,15 +201,33 @@ impl Server {
  			});
  		}
  
@@ -3093,8 +3478,14 @@ index 377c06a..7c42136 100644
 +			config.light_state.unwrap_or(0),
  		)?);
  
++		if let Some(bytes) = read_point(&config.rangeproof_point)? {
++			shared_chain.set_rangeproof_point(&bytes)?;
++		}
++
  		pool_adapter.set_chain(shared_chain.clone());
-@@ -311,19 +325,23 @@ impl Server {
+ 
+ 		let net_adapter = Arc::new(NetToChainAdapter::new(
+@@ -311,19 +329,23 @@ impl Server {
  			api::types::MiningStatus::from(&*stats)
  		});
  

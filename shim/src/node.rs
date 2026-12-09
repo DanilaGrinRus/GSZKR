@@ -51,6 +51,10 @@ pub struct NodeSettings {
 	pub history_point: Option<Vec<u8>>,
 	/// A kernel point for the endpoint of the history point, likewise.
 	pub kernel_point: Option<Vec<u8>>,
+	/// A range proof point file (a receipt for the range proofs of the
+	/// outputs unspent at a header): the node then does not download the
+	/// range proofs from before that header.
+	pub rangeproof_point: Option<Vec<u8>>,
 	/// With a kernel point: whether not to download the kernels it covers.
 	/// `None`: the node does so when the receipt allows it.
 	pub skip_proven_kernels: Option<bool>,
@@ -86,6 +90,7 @@ impl NodeSettings {
 			chain_type: ChainTypes::Mainnet,
 			history_point: Some(crate::points::HISTORY_POINT.to_vec()),
 			kernel_point: crate::points::KERNEL_POINT.map(|p| p.to_vec()),
+			rangeproof_point: crate::points::RANGEPROOF_POINT.map(|p| p.to_vec()),
 			skip_proven_kernels: None,
 			state: StateKind::Full,
 			p2p_port: None,
@@ -109,6 +114,10 @@ impl NodeSettings {
 		self.history_point = have.headers.then(|| crate::points::HISTORY_POINT.to_vec());
 		self.kernel_point = match have.kernels {
 			true => crate::points::KERNEL_POINT.map(|p| p.to_vec()),
+			false => None,
+		};
+		self.rangeproof_point = match have.range_proofs {
+			true => crate::points::RANGEPROOF_POINT.map(|p| p.to_vec()),
 			false => None,
 		};
 		Ok((have, notes))
@@ -172,9 +181,6 @@ impl Receipts {
 		if self.range_proofs && crate::points::RANGEPROOF_POINT.is_none() {
 			have.range_proofs = false;
 			notes.push("no range proof receipt in this build");
-		} else if self.range_proofs {
-			have.range_proofs = false;
-			notes.push("the node does not read the range proof receipt yet");
 		}
 		(have, notes)
 	}
@@ -460,6 +466,7 @@ impl EmbeddedNode {
 		};
 		config.history_point = point_file("history.gsz", &settings.history_point)?;
 		config.kernel_point = point_file("kernels.gskpoint", &settings.kernel_point)?;
+		config.rangeproof_point = point_file("rangeproofs.gsrpt", &settings.rangeproof_point)?;
 		config.skip_proven_kernels = settings.skip_proven_kernels;
 		config.light_state = Some(settings.state.level());
 		match &settings.api_http_addr {

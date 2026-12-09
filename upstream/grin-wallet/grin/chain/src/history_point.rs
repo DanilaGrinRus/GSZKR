@@ -109,6 +109,85 @@ pub struct KernelPoint {
 	pub peaks: Vec<Hash>,
 }
 
+/// What a verified range proof point says (a third, independent receipt).
+/// The range proof program walked the output MMR up to `leaves` leaves and
+/// checked the range proof of every output that was unspent there; the header
+/// with that `output_mmr_size` names the roots the walk arrived at.
+///
+/// What a node does with it, when it downloads a state at a later header:
+///
+/// * it does not download the range proofs of outputs below `leaves`;
+/// * it checks that its own output MMR starts with the same leaves
+///   (`output_peaks`), and that every output it holds as unspent below
+///   `leaves` is one the receipt checked (`bitmap`);
+/// * the range proofs of the outputs from `leaves` on it downloads and
+///   verifies itself.
+#[derive(Clone, Debug)]
+pub struct RangeProofPoint {
+	/// Leaves of the output MMR the receipt covers, from the first.
+	pub leaves: u64,
+	/// The header fields the receipt stands for.
+	pub output_mmr_size: u64,
+	/// `output_root` of that header (version 3 or later).
+	pub output_root: Hash,
+	/// `range_proof_root` of that header.
+	pub range_proof_root: Hash,
+	/// Peaks of the output MMR at `leaves`, left to right.
+	pub output_peaks: Vec<Hash>,
+	/// Bit `i` (highest bit of byte `i / 8` first): leaf `i` was unspent, and
+	/// its range proof was checked.
+	pub bitmap: Vec<u8>,
+	/// Hash of the point file, for the marker.
+	pub digest: Hash,
+	/// Never set for a point that came from a file: a test build's stand-in
+	/// (feature `rp-selftest`), with no receipt behind it to check against.
+	pub unchecked: bool,
+}
+
+impl RangeProofPoint {
+	/// Whether leaf `leaf` (from 0) is an output whose range proof the receipt checked.
+	pub fn covers(&self, leaf: u64) -> bool {
+		leaf < self.leaves && self.bitmap[(leaf / 8) as usize] & (0x80 >> (leaf % 8)) != 0
+	}
+
+	/// Whether this is the state of that header.
+	pub fn is_of(&self, header: &BlockHeader) -> bool {
+		header.version >= crate::core::core::HeaderVersion(3)
+			&& header.output_mmr_size == self.output_mmr_size
+			&& header.output_root == self.output_root
+			&& header.range_proof_root == self.range_proof_root
+	}
+}
+
+/// Without the `history-point` feature a range proof point cannot be verified.
+#[cfg(not(feature = "history-point"))]
+pub fn open_rangeproofs(_bytes: &[u8]) -> Result<RangeProofPoint, Error> {
+	Err(Error::Other(
+		"a range proof point was given, but this node was built without the history-point feature"
+			.to_string(),
+	))
+}
+
+/// Verify a range proof point file: the receipt from the pinned program,
+/// from the first leaf, with the output peaks and the bitmap it commits to
+/// (`grin-rangeproof-verify`). Whether it is the state of a header of this
+/// chain is for the caller to check (`RangeProofPoint::is_of`).
+#[cfg(feature = "history-point")]
+pub fn open_rangeproofs(bytes: &[u8]) -> Result<RangeProofPoint, Error> {
+	let point = grin_rangeproof_verify::open_point(bytes)
+		.map_err(|e| Error::Other(format!("range proof point: {}", e)))?;
+	Ok(RangeProofPoint {
+		leaves: point.outputs.leaves(),
+		output_mmr_size: point.outputs.output_mmr_size(),
+		output_root: Hash::from_vec(&point.outputs.output_root()),
+		range_proof_root: Hash::from_vec(&point.outputs.range_proof_root()),
+		output_peaks: point.output_peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
+		bitmap: point.bitmap,
+		digest: Hash::from_vec(blake2::blake2b::blake2b(32, &[], bytes).as_bytes()),
+		unchecked: false,
+	})
+}
+
 /// What a node that started from a point keeps about it, in the marker file.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Marker {

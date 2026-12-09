@@ -233,3 +233,37 @@ fn a_node_starts_from_a_history_point() {
 		println!("kernel receipt for other kernels refused");
 	}
 }
+
+/// A range proof point (GSZKR M6) is verified with its output peaks and its
+/// bitmap; whether it is the state of a header is a separate check. The demo
+/// point is over a made-up tree, so it is the state of no header of a chain.
+#[test]
+fn a_range_proof_point_is_verified_and_is_of_no_other_header() {
+	let Ok(path) = env::var("GRIN_RANGEPROOF_POINT") else {
+		println!("GRIN_RANGEPROOF_POINT is not set: skipped");
+		return;
+	};
+	global::set_local_chain_type(ChainTypes::Mainnet);
+	let bytes = fs::read(path).unwrap();
+	let point = chain::history_point::open_rangeproofs(&bytes).unwrap();
+	let covered = (0..point.leaves).filter(|leaf| point.covers(*leaf)).count();
+	println!(
+		"range proof point: {} leaves, {} with a checked range proof, {} output peaks",
+		point.leaves,
+		covered,
+		point.output_peaks.len()
+	);
+	assert_eq!(point.output_peaks.len() as u32, point.leaves.count_ones());
+	assert!(covered > 0 && !point.covers(point.leaves) && !point.unchecked);
+	assert!(!point.is_of(&genesis::genesis_main().header));
+
+	// One leaf more or less in the bitmap, one byte of the peaks, one of the receipt.
+	for at in [bytes.len() - 3, bytes.len() - point.bitmap.len() - 100, bytes.len() / 2] {
+		let mut bad = bytes.clone();
+		bad[at] ^= 0x10;
+		let error = chain::history_point::open_rangeproofs(&bad)
+			.err()
+			.expect("a changed range proof point was accepted");
+		println!("refused: {}", error);
+	}
+}

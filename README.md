@@ -20,7 +20,7 @@ These are files, not forks or submodules: everything needed to build is here.
 | `upstream/grin-wallet/grin/` | the Grin node with `patches/node.patch` applied | `mimblewimble/grin`, `staging`, commit `b8904f9` |
 | `upstream/grin-wallet/grin/store/heed`, `.../tor/arti` | the node's two submodules, as files | commits in `grin/SUBMODULES.txt` |
 | `shim/` | this project's own code: the layer between the wallet and the node | new |
-| `zk-verify/` | verifiers of the header receipt and of the kernel receipt | `main`: `M4-verifier`, `M5-kernel-proof` |
+| `zk-verify/` | verifiers of the header receipt, the kernel receipt and the range proof receipt | `main`: `M4-verifier`, `M5-kernel-proof`, `M6-rangeproof-proof` |
 | `patches/node.patch` | every change made to the node, as one patch | new |
 | `points/history.gsz` | the Mainnet history point, height 4 134 220 (250 KB) | `main` |
 
@@ -84,7 +84,7 @@ download and a check of the node's own.
 | `"all"` (default) | header receipt | kernel receipt | range proof receipt |
 
 The receipts are files in `points/`, built into the programs: `history.gsz`,
-`kernels.gskpoint`, `rangeproofs.gsrpoint`. A receipt that is asked for and is not in the
+`kernels.gskpoint`, `rangeproofs.gsrpt`. A receipt that is asked for and is not in the
 build is left out: the node does that part itself, as `state` says, and prints what it
 uses at start, for example
 
@@ -100,7 +100,17 @@ Where this stands:
   the node's own tests behind it (a receipt for other kernels is refused; a kernel MMR
   starts from a receipt's peaks), never a real sync; a kernel receipt without the header receipt is not yet: with a kernel
   receipt in the build, `"kernels"` is refused at start;
-* the range proof receipt is not read by the node yet: `"all"` leaves it out and says so.
+* the range proof receipt is read by the node (`points/rangeproofs.gsrpt`: the receipt
+  with the output peaks and the bitmap of unspent outputs it commits to, about 1.4 MB
+  for Mainnet). With it the node does not download the range proofs of outputs created
+  before the receipt's header; it checks that its output MMR starts with the leaves the
+  receipt walked and that every output it holds as unspent from before that header is
+  one the receipt checked; the range proofs of later outputs it downloads and verifies.
+  Behind this: the node's test on the demo point (verified; refused with a bit of the
+  bitmap, a byte of the peaks or of the receipt changed), and a Mainnet sync of a test
+  build that acts as if a point ended 5 000 leaves before the state (the tail of the
+  range proofs downloaded in several segments and verified). The two checks against a
+  receipt have never run on a real chain: there is no receipt to run them with.
 
 The setting is read when a node folder is first filled. A folder that already holds a
 chain keeps the way it was started.

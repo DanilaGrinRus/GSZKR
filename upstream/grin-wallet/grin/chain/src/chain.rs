@@ -171,6 +171,13 @@ pub struct Chain {
 	/// `init_with_history_point`): 0 for a full state, 1 without the kernel
 	/// history, 2 also without the range proofs from before the state.
 	light_level: AtomicU8,
+	/// The range proof point given to this node, once verified and found to
+	/// be the state of a header of this chain (`set_rangeproof_point`).
+	rangeproof_point: RwLock<Option<Arc<history_point::RangeProofPoint>>>,
+	/// Above zero when the state on disk was built with a range proof point:
+	/// the number of leaves the point covers. The range proofs of the
+	/// outputs below it are not held.
+	rangeproof_tail: Arc<AtomicU64>,
 	/// Range proofs of old outputs, held while a wallet searches for its
 	/// outputs (see `old_rangeproofs`).
 	old_rangeproofs: RwLock<Option<crate::old_rangeproofs::OldRangeProofs>>,
@@ -397,6 +404,12 @@ impl Chain {
 			batch.commit()?;
 		}
 
+		// Set when the state on disk was built with a range proof point.
+		let rangeproof_tail =
+			fs::read_to_string(Path::new(&db_root).join("header").join("rangeproof_tail"))
+				.ok()
+				.and_then(|t| t.trim().parse::<u64>().ok())
+				.unwrap_or(0);
 		let chain = Chain {
 			db_root,
 			store,
@@ -413,6 +426,8 @@ impl Chain {
 			header_floor: AtomicU64::new(header_floor),
 			kernel_seed,
 			light_level: AtomicU8::new(light_level),
+			rangeproof_point: RwLock::new(None),
+			rangeproof_tail: Arc::new(AtomicU64::new(rangeproof_tail)),
 			old_rangeproofs: RwLock::new(None),
 			outputs_page_provider: RwLock::new(None),
 		};
@@ -1206,7 +1221,89 @@ impl Chain {
 			(self.light_level() > 0)
 				.then(|| Path::new(&self.db_root).join("header").join("light_state")),
 			self.light_level(),
+			self.rangeproof_point_for(&header),
+			Path::new(&self.db_root).join("header").join("rangeproof_tail"),
+			self.rangeproof_tail.clone(),
 		))
+	}
+
+	/// Give this node a range proof point (GSZKR M6): see
+	/// `history_point::RangeProofPoint` for what it then does when it
+	/// downloads a state. The point is verified here. It also has to be the
+	/// state of a header of this chain: the header with its `output_mmr_size`
+	/// is looked up among the headers held; a point that was found so once is
+	/// remembered by its hash, for when that header is below the node's floor.
+	pub fn set_rangeproof_point(&self, bytes: &[u8]) -> Result<(), Error> {
+		use crate::util::ToHex;
+		let point = history_point::open_rangeproofs(bytes)?;
+		let marker = Path::new(&self.db_root).join("header").join("rangeproof_point");
+		let known = fs::read_to_string(&marker)
+			.map(|text| text.trim() == point.digest.to_hex())
+			.unwrap_or(false);
+		if !known {
+			// output_mmr_size only grows with the height: bisect for the header.
+			let (mut low, mut high) = (self.header_floor(), self.header_head()?.height);
+			while low < high {
+				let middle = low + (high - low) / 2;
+				if self.get_header_by_height(middle)?.output_mmr_size < point.output_mmr_size {
+					low = middle + 1;
+				} else {
+					high = middle;
+				}
+			}
+			let header = self.get_header_by_height(low)?;
+			if !point.is_of(&header) {
+				return Err(Error::Other(format!(
+					"range proof point: its state ({} leaves) is not the one of a header this node holds (looked at height {})",
+					point.leaves, header.height
+				)));
+			}
+			fs::write(&marker, point.digest.to_hex())?;
+			info!(
+				"range proof point: {} leaves, the state of the header at height {}",
+				point.leaves, header.height
+			);
+		}
+		*self.rangeproof_point.write() = Some(Arc::new(point));
+		Ok(())
+	}
+
+	#[cfg(not(feature = "rp-selftest"))]
+	fn rangeproof_point_for(&self, _state: &BlockHeader) -> Option<Arc<history_point::RangeProofPoint>> {
+		self.rangeproof_point.read().clone()
+	}
+
+	/// Test builds only (feature `rp-selftest`): with GRIN_RP_SELFTEST_LEAVES=n
+	/// in the environment and no real point, the state download behaves as if
+	/// a range proof point ended n leaves before the state. Its checks
+	/// against a receipt are left out (there is none); what is exercised is
+	/// the download of the range proofs from that leaf on, and their
+	/// verification.
+	#[cfg(feature = "rp-selftest")]
+	fn rangeproof_point_for(&self, state: &BlockHeader) -> Option<Arc<history_point::RangeProofPoint>> {
+		use crate::core::core::pmmr;
+		if let Some(point) = self.rangeproof_point.read().clone() {
+			return Some(point);
+		}
+		let back: u64 = std::env::var("GRIN_RP_SELFTEST_LEAVES").ok()?.parse().ok()?;
+		let leaves = pmmr::n_leaves(state.output_mmr_size).saturating_sub(back);
+		warn!("rp-selftest: acting as if a range proof point covered {} leaves", leaves);
+		Some(Arc::new(history_point::RangeProofPoint {
+			leaves,
+			output_mmr_size: pmmr::insertion_to_pmmr_index(leaves),
+			output_root: Hash::default(),
+			range_proof_root: Hash::default(),
+			output_peaks: vec![],
+			bitmap: vec![],
+			digest: Hash::default(),
+			unchecked: true,
+		}))
+	}
+
+	/// Whether this node's state lacks the range proofs of old outputs: a
+	/// light state of level 2 or 3, or a state built with a range proof point.
+	pub fn old_rangeproofs_absent(&self) -> bool {
+		self.light_level() >= 2 || self.rangeproof_tail.load(Ordering::Relaxed) > 0
 	}
 
 	/// The kind of state this node holds: 0 full, 1 without the kernel
@@ -1974,7 +2071,7 @@ impl Chain {
 		max_count: u64,
 		max_pmmr_index: Option<u64>,
 	) -> Result<(u64, u64, Vec<Output>), Error> {
-		if self.light_level() >= 2 {
+		if self.old_rangeproofs_absent() {
 			let provider = self.outputs_page_provider.read().clone();
 			return match provider {
 				Some(provider) => provider(start_index, max_count, max_pmmr_index),

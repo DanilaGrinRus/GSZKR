@@ -53,6 +53,18 @@ pub struct Desegmenter {
 	/// Light state: where to record it. With this set the kernel history is
 	/// not downloaded; the kernel MMR is built from its last segment.
 	light_state: Option<std::path::PathBuf>,
+	/// A range proof point: the range proofs below its leaves are not
+	/// downloaded; those from there on are, and are verified.
+	rangeproof_point: Option<Arc<crate::history_point::RangeProofPoint>>,
+	/// Where it is recorded that the state was built with that point, and the
+	/// chain's own copy of the record.
+	rangeproof_tail_path: std::path::PathBuf,
+	rangeproof_tail: Arc<std::sync::atomic::AtomicU64>,
+	/// The first range proof segment to download, when not all of them are:
+	/// the one with the first leaf the point does not cover, or the last one
+	/// for a light state of level 2. Moved down if that segment turns out to
+	/// be pruned as a whole.
+	rangeproof_first_segment: Option<u64>,
 	/// Light state level: 1 without the kernel history, 2 also without the
 	/// range proofs from before the state.
 	light_level: u8,
@@ -96,7 +108,26 @@ impl Desegmenter {
 		kernel_floor: u64,
 		light_state: Option<std::path::PathBuf>,
 		light_level: u8,
+		rangeproof_point: Option<Arc<crate::history_point::RangeProofPoint>>,
+		rangeproof_tail_path: std::path::PathBuf,
+		rangeproof_tail: Arc<std::sync::atomic::AtomicU64>,
 	) -> Desegmenter {
+		let last_rangeproof_segment = (SegmentIdentifier::count_segments_required(
+			archive_header.output_mmr_size,
+			pibd_params::RANGEPROOF_SEGMENT_HEIGHT,
+		) as u64)
+			.saturating_sub(1);
+		// A point that reaches beyond this state says nothing about it.
+		let rangeproof_point =
+			rangeproof_point.filter(|point| point.output_mmr_size <= archive_header.output_mmr_size);
+		let rangeproof_first_segment = match &rangeproof_point {
+			Some(point) => Some(std::cmp::min(
+				point.leaves >> pibd_params::RANGEPROOF_SEGMENT_HEIGHT,
+				last_rangeproof_segment,
+			)),
+			None if light_state.is_some() && light_level >= 2 => Some(last_rangeproof_segment),
+			None => None,
+		};
 		trace!("Creating new desegmenter");
 		let mut retval = Desegmenter {
 			txhashset,
@@ -108,6 +139,10 @@ impl Desegmenter {
 			kernel_floor,
 			light_state,
 			light_level,
+			rangeproof_point,
+			rangeproof_tail_path,
+			rangeproof_tail,
+			rangeproof_first_segment,
 			bitmap_accumulator: BitmapAccumulator::new(),
 			default_bitmap_segment_height: pibd_params::BITMAP_SEGMENT_HEIGHT,
 			// Level 3: peers serve output segments up to height 15 (32768
@@ -396,7 +431,21 @@ impl Desegmenter {
 					// Full validation, including rangeproofs and kernel signature verification.
 					// Light state, level 2: the range proofs from before the
 					// state are not held, so they are not verified.
-					let without_rangeproofs = self.light_state.is_some() && self.light_level >= 2;
+					// With a range proof point: the outputs below its leaves
+					// are checked against it, the range proofs from there on
+					// are verified here.
+					let without_rangeproofs = self.rangeproof_point.is_none()
+						&& self.light_state.is_some()
+						&& self.light_level >= 2;
+					let rangeproofs_from = match &self.rangeproof_point {
+						Some(point) => {
+							if !point.unchecked {
+								extension.check_rangeproof_point(point)?;
+							}
+							pmmr::insertion_to_pmmr_index(point.leaves)
+						}
+						None => last_rangeproof_validation_pos,
+					};
 					if without_rangeproofs {
 						extension.verify_kernel_signatures(&*status, Some(stop_state.clone()))?;
 					}
@@ -404,7 +453,7 @@ impl Desegmenter {
 						&self.genesis,
 						without_rangeproofs,
 						&*status,
-						Some(last_rangeproof_validation_pos),
+						Some(rangeproofs_from),
 						None,
 						&self.archive_header,
 						Some(stop_state.clone()),
@@ -429,6 +478,12 @@ impl Desegmenter {
 
 			if stop_state.is_stopped() {
 				return Ok(());
+			}
+			if let Some(point) = &self.rangeproof_point {
+				// The state was built with the point: its old range proofs are not held.
+				std::fs::write(&self.rangeproof_tail_path, point.leaves.to_string())?;
+				self.rangeproof_tail
+					.store(point.leaves, std::sync::atomic::Ordering::Relaxed);
 			}
 			if let Some(light) = light {
 				txhashset.set_light_kernels_from(Some(light.kernels_from));
@@ -1042,29 +1097,56 @@ impl Desegmenter {
 			segments.len(),
 			segments.first().map(|s| s.identifier().idx).unwrap_or(0)
 		);
-		let last_only = self.light_state.is_some() && self.light_level >= 2;
+		let first_segment = self.rangeproof_first_segment;
+		let first_start = first_segment.map(|idx| self.rangeproof_segment_start(idx));
 		let mmr_size = self.archive_header.output_mmr_size;
-		let root = self.archive_header.range_proof_root;
-		let mut header_pmmr = self.header_pmmr.write();
-		let mut txhashset = self.txhashset.write();
-		let mut batch = self.store.batch()?;
-		txhashset::extending(
-			&mut header_pmmr,
-			&mut txhashset,
-			&mut batch,
-			|ext, _batch| {
-				let extension = &mut ext.extension;
-				for segment in segments {
-					if last_only {
-						extension.apply_last_rangeproof_segment(segment, mmr_size, root)?;
-					} else {
-						extension.apply_rangeproof_segment(segment)?;
+		let mut pruned_as_a_whole = false;
+		{
+			let mut header_pmmr = self.header_pmmr.write();
+			let mut txhashset = self.txhashset.write();
+			let mut batch = self.store.batch()?;
+			txhashset::extending(
+				&mut header_pmmr,
+				&mut txhashset,
+				&mut batch,
+				|ext, _batch| {
+					let extension = &mut ext.extension;
+					for segment in segments {
+						// The first segment of a range proof MMR that does
+						// not start at its first leaf brings the subtrees to
+						// its left with it.
+						if first_segment == Some(segment.identifier().idx)
+							&& segment.identifier().idx > 0
+							&& Some(extension.rangeproof_mmr_size()) <= first_start
+						{
+							if !extension.apply_first_rangeproof_segment(segment, mmr_size)? {
+								pruned_as_a_whole = true;
+								return Ok(());
+							}
+						} else {
+							extension.apply_rangeproof_segment(segment)?;
+						}
 					}
-				}
-				Ok(())
-			},
-		)?;
+					Ok(())
+				},
+			)?;
+		}
+		if pruned_as_a_whole {
+			// Nothing was applied: start one segment further left.
+			self.rangeproof_first_segment = first_segment.map(|idx| idx.saturating_sub(1));
+			self.rangeproof_segment_cache.clear();
+		}
 		Ok(())
+	}
+
+	/// Position (from 0) of the first node of a range proof segment.
+	fn rangeproof_segment_start(&self, idx: u64) -> u64 {
+		SegmentIdentifier {
+			height: self.default_rangeproof_segment_height,
+			idx,
+		}
+		.segment_pos_range(self.archive_header.output_mmr_size)
+		.0
 	}
 
 	/// Return an identifier for the next segment we need for the rangeproof pmmr
@@ -1075,14 +1157,14 @@ impl Desegmenter {
 			local_rangeproof_mmr_size = txhashset.rangeproof_mmr_size();
 		}
 
-		// Light state, level 2: the last range proof segment only.
-		if self.light_state.is_some() && self.light_level >= 2 {
-			let total = SegmentIdentifier::count_segments_required(
-				self.archive_header.output_mmr_size,
-				self.default_rangeproof_segment_height,
-			) as u64;
-			return (local_rangeproof_mmr_size != self.archive_header.output_mmr_size)
-				.then(|| total.saturating_sub(1));
+		// A range proof MMR that does not start at its first leaf (a range
+		// proof point, or a light state of level 2): its first segment, then
+		// the ones after it as usual.
+		// (A new node's range proof MMR is not empty: it holds the genesis output's.)
+		if let Some(first) = self.rangeproof_first_segment {
+			if local_rangeproof_mmr_size <= self.rangeproof_segment_start(first) {
+				return (self.archive_header.output_mmr_size != 0).then(|| first);
+			}
 		}
 
 		Self::next_required_segment_index(

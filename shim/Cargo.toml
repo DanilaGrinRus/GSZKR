@@ -45,4 +45,8 @@ grin_chain = { path = "../upstream/grin-wallet/grin/chain", features = ["history
 grin_servers = { path = "../upstream/grin-wallet/grin/servers" }
 grin_p2p = { path = "../upstream/grin-wallet/grin/p2p" }
 
+[features]
+# Test builds only: see Chain::rangeproof_point_for in the node.
+rp-selftest = ["grin_chain/rp-selftest"]
+
 [workspace]

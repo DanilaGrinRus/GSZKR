@@ -1898,22 +1898,32 @@ impl<'a> Extension<'a> {
 		Ok(())
 	}
 
-	/// Light state, level 2: build the range proof MMR from its last segment
-	/// alone, as `apply_last_kernel_segment` does for kernels. The range
-	/// proofs of outputs created before that segment are then not held, and
-	/// not verified.
-	pub fn apply_last_rangeproof_segment(
+	/// Size of the range proof MMR as this extension has it.
+	pub fn rangeproof_mmr_size(&self) -> u64 {
+		self.rproof_pmmr.unpruned_size()
+	}
+
+	/// Start the range proof MMR from a segment that is not its first: the
+	/// subtrees to its left go in as their roots, from the segment's proof,
+	/// then the segment itself. The segments after it follow as usual. The
+	/// range proofs of outputs created before that segment are then not held.
+	///
+	/// Used for a light state of level 2 (the last segment) and with a range
+	/// proof point (the segment with the first leaf the point does not
+	/// cover). The segment was checked against the root of the header when
+	/// it came in; the whole MMR is checked against it again at the end.
+	///
+	/// Returns false, with nothing applied, when the segment is pruned as a
+	/// whole: there is then no place to start from in it.
+	pub fn apply_first_rangeproof_segment(
 		&mut self,
 		segment: Segment<RangeProof>,
 		mmr_size: u64,
-		root: Hash,
-	) -> Result<(), Error> {
+	) -> Result<bool, Error> {
 		let (_, last) = segment.identifier().segment_pos_range(mmr_size);
 		let (_, unpruned_pos) = segment.first_unpruned_parent(mmr_size, Some(&self.bitmap_cache))?;
 		if unpruned_pos != 1 + last {
-			return Err(Error::InvalidSegment(
-				"last range proof segment is pruned as a whole".to_string(),
-			));
+			return Ok(false);
 		}
 		let subtrees = segment.left_subtrees(mmr_size)?;
 		self.rproof_pmmr
@@ -1926,13 +1936,51 @@ impl<'a> Extension<'a> {
 				.map_err(Error::TxHashSetErr)?;
 		}
 		self.apply_rangeproof_segment(segment)?;
-		if self.rproof_pmmr.unpruned_size() != mmr_size
-			|| self.rproof_pmmr.root().map_err(|_| Error::InvalidRoot)? != root
-		{
-			return Err(Error::InvalidSegment(
-				"last range proof segment does not give the range proof MMR of the header"
-					.to_string(),
-			));
+		Ok(true)
+	}
+
+	/// With a range proof point: check this state against it, before the
+	/// range proofs from its leaves on are verified.
+	///
+	/// 1. The output MMR starts with the leaves the receipt walked: where
+	///    this node holds the hash of a peak of the receipt's output MMR, it
+	///    is that peak. A peak it does not hold lies under a pruned subtree:
+	///    no unspent output below it.
+	/// 2. Every output held as unspent below the point's leaves is one the
+	///    receipt checked the range proof of.
+	pub fn check_rangeproof_point(
+		&self,
+		point: &crate::history_point::RangeProofPoint,
+	) -> Result<(), Error> {
+		let wrong = |what: String| Error::Other(format!("range proof point: {}", what));
+		if point.output_mmr_size > self.output_pmmr.unpruned_size() {
+			return Err(wrong("it covers more outputs than this state has".to_string()));
+		}
+		let peaks = pmmr::peaks(point.output_mmr_size);
+		if peaks.len() != point.output_peaks.len() {
+			return Err(wrong("wrong number of output peaks".to_string()));
+		}
+		for (pos0, peak) in peaks.iter().zip(&point.output_peaks) {
+			if let Some(hash) = self.output_pmmr.get_from_file(*pos0) {
+				if hash != *peak {
+					return Err(wrong(format!(
+						"the output MMR of this state differs from the receipt's at position {}",
+						pos0
+					)));
+				}
+			}
+		}
+		for pos0 in self.output_pmmr.leaf_pos_iter() {
+			if pos0 >= point.output_mmr_size {
+				break;
+			}
+			let leaf = pmmr::n_leaves(pos0 + 1) - 1;
+			if !point.covers(leaf) {
+				return Err(wrong(format!(
+					"output {} is unspent in this state, and the receipt did not check its range proof",
+					leaf
+				)));
+			}
 		}
 		Ok(())
 	}

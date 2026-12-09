@@ -32,9 +32,12 @@ grin_util = { path = "../util", version = "5.5.2" }
 blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
 grin-history-verify = { path = "../../../../zk-verify/history-verify", default-features = false, optional = true }
 grin-kernel-verify = { path = "../../../../zk-verify/kernel-verify", optional = true }
+grin-rangeproof-verify = { path = "../../../../zk-verify/rangeproof-verify", optional = true }
 
 [features]
-history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:blake2"]
+# Test builds only: see Chain::rangeproof_point_for.
+rp-selftest = []
+history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:grin-rangeproof-verify", "dep:blake2"]
 
 [dev-dependencies]
 env_logger = "0.7"

@@ -562,8 +562,7 @@ where
 		hash
 	}
 
-	/// For the last segment of an MMR that is not pruned (kernels): the roots
-	/// of the subtrees to the left of it, from its proof. See
+	/// The roots of the subtrees to the left of this segment, from its proof. See
 	/// `SegmentProof::left_subtrees`. Call `validate` first.
 	pub fn left_subtrees(&self, mmr_size: u64) -> Result<Vec<(u64, Hash)>, SegmentError> {
 		let (first, last) = self.segment_pos_range(mmr_size);
@@ -783,11 +782,11 @@ impl SegmentProof {
 		Ok(root)
 	}
 
-	/// For the proof of the last segment of an MMR: the subtrees to the left
-	/// of the segment that the proof holds the roots of, as (position, hash)
-	/// in position order. Together with the segment itself they are the whole
-	/// MMR in pruned form. The walk is the one of `reconstruct_root`; a proof
-	/// with anything to the right of the segment is not of a last segment.
+	/// The subtrees to the left of a segment that its proof holds the roots
+	/// of, as (position, hash) in position order. Together with the segment
+	/// itself they are the MMR up to the end of the segment, in pruned form
+	/// (for the last segment: the whole MMR). The walk is the one of
+	/// `reconstruct_root`; what the proof holds to the right is passed over.
 	pub fn left_subtrees(
 		&self,
 		last_pos: u64,
@@ -803,17 +802,18 @@ impl SegmentProof {
 			.filter(|&&(p0, _)| p0 >= segment_unpruned_pos)
 		{
 			let hash = iter.next().ok_or(SegmentError::MissingHash(1 + s0))?;
-			if !pmmr::is_left_sibling(s0) {
-				return Err(SegmentError::Mismatch);
+			// A sibling to the right is not part of what lies before the segment.
+			if pmmr::is_left_sibling(s0) {
+				subtrees.push((s0, *hash));
 			}
-			subtrees.push((s0, *hash));
 		}
 		let peak_pos0 = family_branch
 			.last()
 			.map(|&(p0, _)| p0)
 			.unwrap_or(segment_last_pos0);
-		if pmmr::peaks(last_pos).into_iter().any(|x| x > peak_pos0) {
-			return Err(SegmentError::Mismatch);
+		// The peaks to the right come as one hash, bagged.
+		if let Some(pos0) = pmmr::peaks(last_pos).into_iter().find(|&x| x > peak_pos0) {
+			iter.next().ok_or(SegmentError::MissingHash(1 + pos0))?;
 		}
 		for pos0 in pmmr::peaks(last_pos)
 			.into_iter()
