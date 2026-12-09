@@ -1,0 +1,44 @@
+[package]
+name = "grin-batch-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+extension = []
+history = []
+
+[[bin]]
+name = "extension_batch"
+path = "src/bin/extension_batch.rs"
+required-features = ["extension"]
+
+[[bin]]
+name = "extension_join"
+path = "src/bin/extension_join.rs"
+required-features = ["extension"]
+
+[[bin]]
+name = "extension_rejoin"
+path = "src/bin/extension_rejoin.rs"
+required-features = ["extension"]
+
+[[bin]]
+name = "extension_roll"
+path = "src/bin/extension_roll.rs"
+required-features = ["extension"]
+
+[[bin]]
+name = "history_join"
+path = "src/bin/history_join.rs"
+required-features = ["history"]
+
+[dependencies]
+blake2 = { version = "=0.10.6", default-features = false }
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std"] }
+
+[workspace]
+
+[profile.release]
+lto = true
+opt-level = 3

@@ -1,0 +1,7 @@
+{
+  "workers": [
+    {"name": "gpu-01", "host": "203.0.113.10", "user": "root", "port": 22, "gpu": 0},
+    {"name": "gpu-02", "host": "203.0.113.10", "user": "root", "port": 22, "gpu": 1},
+    {"name": "gpu-03", "host": "203.0.113.11", "user": "root", "port": 2222, "gpu": 0}
+  ]
+}

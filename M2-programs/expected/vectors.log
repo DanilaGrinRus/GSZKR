@@ -1,0 +1,41 @@
+PASS  hf0-mid                          131040..131047  v1-c29,v1-c31          cycles 18010792
+PASS  hf0-last                         261824..261831  v1-c29,v1-c31          cycles 15621421
+PASS  hf1-boundary                     262076..262083  v1-c29,v1-c31,v2-c29,v2-c31 cycles 15214332
+PASS  hf1-boundary.bad-height          rejected: height
+PASS  hf1-boundary.bad-version         rejected: version
+PASS  hf1-boundary.bad-mmr-growth      rejected: outputs > prior_outputs
+PASS  hf1-boundary.bad-total-work      rejected: difficulty
+PASS  hf1-boundary.bad-proof-bytes     rejected: insufficient work
+PASS  hf1-boundary.bad-field-under-pow rejected: proof of work
+PASS  hf1-boundary.bad-edge-bits       rejected: edge bits
+PASS  hf1-boundary.bad-ctx-parent-hash rejected: parent hash
+PASS  hf1-boundary.bad-ctx-previous-root rejected: previous MMR root
+PASS  hf1-boundary.bad-ctx-timestamp   rejected: timestamp
+PASS  hf1-boundary.bad-secondary-scaling rejected: secondary scaling
+PASS  hf1-mid                          393120..393127  v2-c29,v2-c31          cycles 15144582
+PASS  hf1-c32                          430108..430115  v2-c29,v2-c31,v2-c32   cycles 13611811
+PASS  hf1-last                         523904..523911  v2-c29,v2-c31          cycles 15082191
+PASS  hf2-boundary                     524156..524163  v2-c29,v2-c31,v3-c31   cycles 13649467
+PASS  hf2-mid                          655200..655207  v3-c29,v3-c31,v3-c32   cycles 12854971
+PASS  hf2-last                         785984..785991  v3-c29,v3-c32          cycles 11481294
+PASS  hf3-boundary                     786236..786243  v3-c29,v3-c32,v4-c32   cycles 12135810
+PASS  hf3-c31                          786375..786382  v4-c31,v4-c32          cycles 11691219
+PASS  hf3-mid                          917280..917287  v4-c29,v4-c32          cycles 13338295
+PASS  hf3-last                         1048064..1048071  v4-c32                 cycles 11913041
+PASS  hf4-boundary                     1048316..1048323  v4-c32,v5-c32          cycles 12096352
+PASS  hf4-early                        1056512..1056519  v5-c32                 cycles 8558537
+PASS  hf4-mid                          2581920..2581927  v5-c32                 cycles 9840441
+PASS  hf4-mid.bad-height               rejected: height
+PASS  hf4-mid.bad-version              rejected: version
+PASS  hf4-mid.bad-mmr-growth           rejected: outputs > prior_outputs
+PASS  hf4-mid.bad-total-work           rejected: difficulty
+PASS  hf4-mid.bad-proof-bytes          rejected: insufficient work
+PASS  hf4-mid.bad-field-under-pow      rejected: proof of work
+PASS  hf4-mid.bad-edge-bits            rejected: edge bits
+PASS  hf4-mid.bad-ctx-parent-hash      rejected: parent hash
+PASS  hf4-mid.bad-ctx-previous-root    rejected: previous MMR root
+PASS  hf4-mid.bad-ctx-timestamp        rejected: timestamp
+PASS  hf4-mid.bad-secondary-pow        rejected: secondary PoW after HF4
+PASS  genesis                          1..8  v1-c29                 cycles 9295317
+PASS  genesis.bad-genesis              rejected: wrong Mainnet genesis
+ALL PASS

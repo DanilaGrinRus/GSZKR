@@ -1,0 +1,17 @@
+== 2026-12-08T01:49:05Z  extension by 64 headers
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+risc0-r0vm 3.1.0
+bundle matches SHA256SUMS (batch.elf, join.elf, extend, r0vm)
+213.239.217.14: ConnectionRefusedError: [Errno 111] Connection refused
+217.173.235.116: OSError: peer closed connection
+176.9.86.219: TimeoutError: timed out
+195.201.2.51: saved 64 headers after 4134220
+point: height 4134220, context reproduces the endpoint
+1 leaf run(s), 64 headers, new endpoint 4134284: see <stand>/m3-extend/run-20261208-084905/plan/plan.sh
+prove_s=94.832 segments=22 user_cycles=21357001 total_cycles=23068672 receipt_bytes=223690
+prove_s=2.471 segments=1 user_cycles=19814 total_cycles=65536 receipt_bytes=223754
+Mainnet header history verified from genesis to 4134284
+proving and joining took 98 s
+NEW POINT GrinSight-Mainnet-4134284.gspoint: height 4134284, hash 00096cb04c7edbd83968fecafa5a362a65713e1a8c5f12bd9026fb8a269cbfc9
+  250350 bytes, receipt 223754 bytes, sha256 d40ef62e4d1efd2ceebdc2d3d01efecc0615fd1e82ea3f2330de8f79c8d12c88
+DONE: <stand>/m3-extend/run-20261208-084905

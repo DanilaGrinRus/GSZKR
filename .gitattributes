@@ -1,0 +1,2 @@
+# Files whose bytes are hashed or compared: never convert line endings.
+* -text
