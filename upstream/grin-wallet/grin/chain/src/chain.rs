@@ -1289,6 +1289,60 @@ impl Chain {
 		self.txhashset.read().rangeproof_at(pos0)
 	}
 
+	/// Write what a range proof receipt (GSZKR M6) is made from: the header
+	/// at the head of the chain and the walk of `TxHashSet::range_proof_walk`
+	/// at that header.
+	///
+	/// `GRINRPD1 | height u64 | header hash 32 | header version u16 |
+	/// output_mmr_size u64 | output_root 32 | range_proof_root 32 | items`,
+	/// an item being `0 | features u8 | commitment 33 | proof 675` or
+	/// `1 | height u8 | output hash 32 | range proof hash 32`.
+	/// Returns (header height, unspent outputs, spent subtrees).
+	pub fn range_proof_dump<W: std::io::Write>(&self, out: &mut W) -> Result<(u64, u64, u64), Error> {
+		use crate::txhashset::RangeProofWalkItem;
+		let io = |e: std::io::Error| Error::Other(format!("range proof dump: {}", e));
+		// Blocks are applied under the write lock, so the head stays where it is.
+		let txhashset = self.txhashset.read();
+		let header = self.head_header()?;
+		if header.output_mmr_size != txhashset.output_mmr_size() {
+			return Err(Error::Other("the state is not at the head of the chain".into()));
+		}
+		out.write_all(b"GRINRPD1").map_err(io)?;
+		out.write_all(&header.height.to_be_bytes()).map_err(io)?;
+		out.write_all(header.hash().as_bytes()).map_err(io)?;
+		out.write_all(&header.version.0.to_be_bytes()).map_err(io)?;
+		out.write_all(&header.output_mmr_size.to_be_bytes())
+			.map_err(io)?;
+		out.write_all(header.output_root.as_bytes()).map_err(io)?;
+		out.write_all(header.range_proof_root.as_bytes())
+			.map_err(io)?;
+		let (unspent, subtrees) = txhashset.range_proof_walk(|item| {
+			match item {
+				RangeProofWalkItem::Unspent(output, proof) => {
+					if proof.plen != 675 {
+						return Err(Error::Other(format!(
+							"a range proof of {} bytes: {:?}",
+							proof.plen, output.commit
+						)));
+					}
+					out.write_all(&[0, output.features as u8]).map_err(io)?;
+					out.write_all(&output.commit.0).map_err(io)?;
+					out.write_all(&proof.proof[..675]).map_err(io)
+				}
+				RangeProofWalkItem::Spent {
+					height,
+					output_hash,
+					proof_hash,
+				} => {
+					out.write_all(&[1, height]).map_err(io)?;
+					out.write_all(output_hash.as_bytes()).map_err(io)?;
+					out.write_all(proof_hash.as_bytes()).map_err(io)
+				}
+			}
+		})?;
+		Ok((header.height, unspent, subtrees))
+	}
+
 	/// Unspent outputs from an MMR index on, with their positions (from 0).
 	/// As `unspent_outputs_by_pmmr_index`, without the range proofs.
 	pub fn unspent_output_ids_by_pmmr_index(

@@ -262,6 +262,22 @@ pub struct TxHashSet {
 	light_kernels_from: Option<u64>,
 }
 
+/// What `TxHashSet::range_proof_walk` hands out.
+pub enum RangeProofWalkItem {
+	/// An unspent output and its range proof.
+	Unspent(OutputIdentifier, RangeProof),
+	/// 2^height leaves with no unspent output among them, as the hashes of
+	/// their subtree in the output MMR and in the range proof MMR.
+	Spent {
+		/// Height of the subtree: 0 for a single leaf.
+		height: u8,
+		/// Hash of the subtree's root in the output MMR.
+		output_hash: Hash,
+		/// Hash of the subtree's root in the range proof MMR.
+		proof_hash: Hash,
+	},
+}
+
 impl TxHashSet {
 	/// Tell the txhashset that its kernel MMR holds no kernels below this
 	/// position (light state: the kernel history was not downloaded).
@@ -535,6 +551,64 @@ impl TxHashSet {
 			pos0 += 1;
 		}
 		(pos0, found)
+	}
+
+	/// Walk the output MMR and the range proof MMR together, leaf by leaf,
+	/// for a range proof receipt (GSZKR M6). `item` gets, in the order of
+	/// the leaves, either an unspent output with its range proof, or a
+	/// subtree with no unspent output in it as its height and its two
+	/// hashes. The subtrees are the largest there are, so a tree with few
+	/// unspent outputs gives few items. Returns (unspent, subtrees).
+	///
+	/// Needs every unspent output's range proof in the local state: not for
+	/// a state without the old range proofs.
+	pub fn range_proof_walk<F>(&self, mut item: F) -> Result<(u64, u64), Error>
+	where
+		F: FnMut(RangeProofWalkItem) -> Result<(), Error>,
+	{
+		let size = self.output_pmmr_h.size;
+		if self.rproof_pmmr_h.size != size {
+			return Err(Error::Other("output and range proof MMR sizes differ".into()));
+		}
+		let outputs = &self.output_pmmr_h.backend;
+		let proofs = &self.rproof_pmmr_h.backend;
+		let unspent: Vec<u64> = outputs.leaf_pos_iter().filter(|pos0| *pos0 < size).collect();
+		if unspent.windows(2).any(|pair| pair[0] >= pair[1]) {
+			return Err(Error::Other("leaf set not in order".into()));
+		}
+		let missing = |what: &str, pos0: u64| Error::Other(format!("no {} at position {}", what, pos0));
+		let (mut n_unspent, mut n_subtrees) = (0, 0);
+		// peaks left to right; a subtree is taken apart only while it has unspent leaves
+		let mut todo: Vec<u64> = pmmr::peaks(size).into_iter().rev().collect();
+		while let Some(pos0) = todo.pop() {
+			let height = pmmr::bintree_postorder_height(pos0);
+			let first = unspent.partition_point(|leaf| *leaf < pmmr::bintree_leftmost(pos0));
+			let any_unspent = unspent.get(first).map_or(false, |leaf| *leaf <= pos0);
+			if !any_unspent {
+				item(RangeProofWalkItem::Spent {
+					height: height as u8,
+					output_hash: outputs
+						.get_from_file(pos0)
+						.ok_or_else(|| missing("output hash", pos0))?,
+					proof_hash: proofs
+						.get_from_file(pos0)
+						.ok_or_else(|| missing("range proof hash", pos0))?,
+				})?;
+				n_subtrees += 1;
+			} else if height == 0 {
+				item(RangeProofWalkItem::Unspent(
+					outputs.get_data(pos0).ok_or_else(|| missing("output", pos0))?,
+					proofs
+						.get_data(pos0)
+						.ok_or_else(|| missing("range proof", pos0))?,
+				))?;
+				n_unspent += 1;
+			} else {
+				todo.push(pos0 - 1);
+				todo.push(pos0 - (1 << height));
+			}
+		}
+		Ok((n_unspent, n_subtrees))
 	}
 
 	/// size of output mmr

@@ -132,7 +132,54 @@ api_http_addr = "127.0.0.1:3413"   # только gszkr-node
 skip_proven_kernels = false     # при встроенной точке ядер: всё равно скачать старые ядра
 ```
 
-`gszkr-node [--dir ПАПКА] [--wallet-dir ПАПКА | --no-anchor] [--pass ПАРОЛЬ]`
+`gszkr-node [--dir ПАПКА] [--wallet-dir ПАПКА | --no-anchor] [--pass ПАРОЛЬ] [--dump-range-proofs ФАЙЛ]`
+
+## Команды
+
+Скрипты (Linux; у `.ps1` те же параметры: `-Dir`, `-State`, `-Embedded`, `-Recover`):
+
+```
+./build.sh                                   # обе программы в shim/target/release
+./init-wallet.sh [-d ПАПКА] [-s full|light|minimal|gszk] [-e] [-r]
+./run-node.sh [-d ПАПКА]                     # нода этого кошелька; Ctrl+C останавливает
+GSZKR_PASSWORD=... ./init-wallet.sh ...      # без вопроса о пароле (так же для run-node.sh)
+```
+
+Кошелёк: все команды `grin-wallet` с теми же параметрами.
+
+```
+W="shim/target/release/gszkr-wallet --top_level_dir $HOME/gszkr-wallet"
+$W help                                      # полный список
+$W info                                      # баланс
+$W address                                   # Slatepack-адрес этого кошелька
+$W send -d <адрес> <сумма>                   # затем receive / finalize на двух сторонах
+$W receive   $W finalize   $W invoice   $W pay   $W cancel -i <id>
+$W txs       $W outputs
+$W scan [--start_height N]                   # поиск выходов этого кошелька в цепи
+$W listen    $W owner_api                    # остаются запущенными; нода внутри кошелька тоже
+$W init [-r]                                 # новый кошелёк / из фразы восстановления (это делает init-wallet.sh)
+```
+
+Нода отдельной программой:
+
+```
+N=shim/target/release/gszkr-node
+$N --dir <папка ноды> --wallet-dir <папка кошелька>      # спросит пароль кошелька (якорь)
+$N --dir <папка ноды> --wallet-dir <папка кошелька> --pass <пароль>
+$N --dir <папка ноды> --no-anchor                        # без якоря: хранятся все заголовки от точки
+$N --dir <папка ноды> --no-anchor --dump-range-proofs <файл>
+        # состояние "full" или "light": после синхронизации записать непотраченные выходы с их range proofs
+        # и потраченные поддеревья на вершине цепи (вход квитанции range proofs, M6 в main) и остановиться
+```
+
+Собрать это дерево заново из двух исходных репозиториев (для этого и лежит `patches/node.patch`):
+
+```
+git clone https://github.com/mimblewimble/grin-wallet && git -C grin-wallet checkout bd63ebbcaa009414189401605b9d609520d67381
+git clone --recursive https://github.com/mimblewimble/grin grin-wallet/grin && git -C grin-wallet/grin checkout b8904f956b9f93711180f1a1ba10a3003382cb72
+git -C grin-wallet/grin submodule update --init --recursive
+git -C grin-wallet/grin apply /путь/к/patches/node.patch
+```
 
 ## Как строить свой кошелёк
 

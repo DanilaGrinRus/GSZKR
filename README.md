@@ -135,7 +135,54 @@ api_http_addr = "127.0.0.1:3413"   # gszkr-node only
 skip_proven_kernels = false     # with a built-in kernel point: download the old kernels anyway
 ```
 
-`gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]`
+`gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD] [--dump-range-proofs FILE]`
+
+## Commands
+
+Scripts (Linux; the `.ps1` files take the same options as `-Dir`, `-State`, `-Embedded`, `-Recover`):
+
+```
+./build.sh                                   # both programs into shim/target/release
+./init-wallet.sh [-d DIR] [-s full|light|minimal|gszk] [-e] [-r]
+./run-node.sh [-d DIR]                       # the node of that wallet; Ctrl+C stops it
+GSZKR_PASSWORD=... ./init-wallet.sh ...      # unattended: no password prompt (also for run-node.sh)
+```
+
+The wallet: every command of `grin-wallet`, with the same options.
+
+```
+W="shim/target/release/gszkr-wallet --top_level_dir $HOME/gszkr-wallet"
+$W help                                      # the full list
+$W info                                      # balance
+$W address                                   # this wallet's Slatepack address
+$W send -d <address> <amount>                # then receive / finalize on the two sides
+$W receive   $W finalize   $W invoice   $W pay   $W cancel -i <id>
+$W txs       $W outputs
+$W scan [--start_height N]                   # look for this wallet's outputs on the chain
+$W listen    $W owner_api                    # stay up; with the node inside, it stays up too
+$W init [-r]                                 # new wallet / from a recovery phrase (init-wallet.sh does this)
+```
+
+The node as its own program:
+
+```
+N=shim/target/release/gszkr-node
+$N --dir <node folder> --wallet-dir <wallet folder>      # asks for the wallet password (anchor)
+$N --dir <node folder> --wallet-dir <wallet folder> --pass <password>
+$N --dir <node folder> --no-anchor                       # no anchor: every header from the point is kept
+$N --dir <node folder> --no-anchor --dump-range-proofs <file>
+        # state "full" or "light": once synced, write the unspent outputs with their range proofs and
+        # the spent subtrees at the head of the chain (input of the range proof receipt, M6 on main), and stop
+```
+
+Assemble this tree again from the two upstream repositories (what `patches/node.patch` is for):
+
+```
+git clone https://github.com/mimblewimble/grin-wallet && git -C grin-wallet checkout bd63ebbcaa009414189401605b9d609520d67381
+git clone --recursive https://github.com/mimblewimble/grin grin-wallet/grin && git -C grin-wallet/grin checkout b8904f956b9f93711180f1a1ba10a3003382cb72
+git -C grin-wallet/grin submodule update --init --recursive
+git -C grin-wallet/grin apply /path/to/patches/node.patch
+```
 
 ## Building your own wallet on it
 

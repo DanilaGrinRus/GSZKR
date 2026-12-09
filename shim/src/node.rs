@@ -438,6 +438,25 @@ impl EmbeddedNode {
 		}
 	}
 
+	/// Write to `path` what a range proof receipt (M6) is made from: the
+	/// header at the head of the chain and, in the order of the output MMR,
+	/// every unspent output with its range proof and every spent subtree as
+	/// its two hashes. Returns (header height, unspent outputs, subtrees).
+	/// For a node in the `Full` or `Light` state: the others do not hold
+	/// the old range proofs.
+	pub fn range_proof_dump(&self, path: &std::path::Path) -> Result<(u64, u64, u64), String> {
+		use std::io::Write;
+		let file = std::fs::File::create(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+		let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+		let done = self
+			.server
+			.chain
+			.range_proof_dump(&mut out)
+			.map_err(|e| e.to_string())?;
+		out.flush().map_err(|e| format!("{}: {}", path.display(), e))?;
+		Ok(done)
+	}
+
 	/// A node client for the wallet. It stays usable while the node runs.
 	pub fn client(&self) -> EmbeddedNodeClient {
 		EmbeddedNodeClient {

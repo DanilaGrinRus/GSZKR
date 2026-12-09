@@ -28,6 +28,11 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   gszk`, `info` answered in 5 min 52 s with the node inside the wallet.
   `run-node.sh` refuses a folder with no wallet and a wallet that runs its own node.
 
+* `gszkr-node --dump-range-proofs` on a freshly synced node in state `light`, Mainnet
+  height 4 142 393: 353 349 unspent outputs and 1 070 230 spent subtrees written in
+  2.9 s (322 MB); the three roots a model computes from the file are the ones of
+  that header (`M6-rangeproof-proof/model/check-dump.py` on `main`).
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans
