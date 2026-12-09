@@ -140,6 +140,8 @@ Real data from a node (the node is the one of the `wallet-base` branch, state `f
 python3 model/extract-from-node.py <node>/chain_data 48 vectors/mainnet-48.vector    # 48 real pairs, each checked
 (cd model && python3 pack.py ../vectors/mainnet-48.vector ../vectors/mainnet-48)      # input + journal for measure.sh
 gszkr-node --dir <node folder> --no-anchor --dump-range-proofs rangeproofs.dump       # the whole walk, once synced
+gszkr-node --dir <node folder> --no-anchor --dump-receipts <folder>                   # state "full": this dump and the
+        # kernel dump (M5) at one header with an even number of kernels, the same endpoint for both receipts
 python3 model/check-dump.py rangeproofs.dump 16     # its three roots against the header; 16 proofs by the model
 ```
 

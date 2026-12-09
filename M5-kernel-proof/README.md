@@ -44,6 +44,7 @@ job. One kernel costs about as much as 1.5 current headers (a header is about 24
 |---|---|
 | `model/kernel_model.py` | the rules in Python, with plain secp256k1 arithmetic |
 | `model/make-vectors.py`, `split.py`, `plan-demo.py` | inputs and expected journals, including negative cases, splits and the demo plan |
+| `model/check-dump.py`, `run-receipt.py` | a node's kernel dump against its header; a receipt from a dump, in steps that can be resumed |
 | `vectors/` | `genesis` (the real Mainnet genesis kernel), `mixed` (48 kernels of all four kinds), `bench-1024`, 11 inputs that must be refused |
 | `Source/kernel-core` | the same rules in Rust, no zkVM in it; `cargo test` compares it with the Python journals |
 | `Source/guest` | the leaf program `kernel_batch`: reads an input, calls `kernel-core`, commits the journal |
@@ -75,18 +76,53 @@ The verifier accepts a receipt only if it starts at the empty state, so that it 
 - In the zkVM the leaf program commits the journals the Python model computed, on all three vectors, and stops on
   all 11 negative inputs. The join program commits the planned journals. Every receipt above was verified.
 
+- **Real kernels from a node.** A node of the `wallet-base` branch, synced to Mainnet height 4 142 541, wrote all
+  6 479 170 kernels (739 MB). The model builds the kernel MMR over them and arrives at the header's
+  `kernel_mmr_size` and `kernel_root`; 8 signatures spread over the dump pass the model. The first four batches of
+  8 kernels were proved and joined by `model/run-receipt.py` (stopped after two, continued): 385 000 to 396 000
+  cycles and 1.7 to 1.9 s a kernel, the same as the generated ones; the joined receipt verifies.
+
 ## What is not
 
-- Only one real kernel was used, the genesis one. The other vectors are generated here and signed with throwaway
-  keys; they cost the program the same work but are not on any chain.
-- No receipt for the real kernel history. That is a cluster job (see the estimate) and reading 6.4 million kernels
-  out of a node.
+- The vectors and the demo use one real kernel, the genesis one; the others are generated here and signed with
+  throwaway keys. From a real node's dump only the first 32 kernels were proved (see below).
+- No receipt for the real kernel history. That is a cluster job (see the estimate).
 - No independent review. The signature rule follows `secp256k1_aggsig_verify_single` of secp256k1-zkp as
   `TxKernel::verify` calls it; a reviewer should compare `Source/kernel-core/src/lib.rs` with it.
 - The image IDs are not reproducible builds yet: unlike `M2-programs`, there is no path remapping here.
 - Nothing has been done to lower the cycle count. A known place: three field square roots per kernel (reading the
   excess as a point, and two "is this y a square" tests). The host can supply the roots as hints, and the program
   then checks each with one multiplication.
+
+## A receipt from a node's kernels
+
+The node is the one of the `wallet-base` branch, in state `full`:
+
+```
+gszkr-node --dir <node folder> --no-anchor --dump-kernels kernels.dump       # all kernels at the head, once synced
+gszkr-node --dir <node folder> --no-anchor --dump-receipts <folder>          # kernels.dump and rangeproofs.dump at
+        # one header with an even number of kernels: the same endpoint for this receipt and the range proof one (M6)
+python3 model/check-dump.py kernels.dump 8        # its MMR root against the header; 8 signatures by the model
+```
+
+A node can start its kernel MMR from a receipt only at an even number of kernels, which is why `--dump-receipts`
+waits for such a block.
+
+The receipt, in steps that can be stopped and resumed (`model/run-receipt.py`): it proves every batch, joins the
+receipts pairwise into one, and leaves a folder for each finished step; the same command line continues after a
+stop. At the end of a whole run it writes the kernel point file `kernels.gskpoint`.
+
+```
+export RISC0_SERVER_PATH=/path/to/r0vm-with-cuda
+cd model
+python3 run-receipt.py ../kernels.dump ../build/run --plan-only                  # how many batches and joins
+python3 run-receipt.py ../kernels.dump ../build/run --batch 8 --count 4          # a test: the first 4 batches of 8
+python3 run-receipt.py ../kernels.dump ../build/run                              # everything (months on one card)
+python3 run-receipt.py ../kernels.dump ../build/run --first 3000 --count 500     # one machine's share
+```
+
+The state at the start of a batch depends on every kernel before it; the first run that needs it computes it on
+the CPU and keeps it in `build/run/plan/`.
 
 ## Measure
 
