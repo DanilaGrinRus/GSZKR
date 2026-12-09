@@ -158,6 +158,11 @@ fn real_main() -> i32 {
 			return 1;
 		}
 	}
+	if chain_type == global::ChainTypes::Testnet {
+		// The receipts of this build are of Mainnet.
+		node_settings.for_testnet();
+		eprintln!("node: Testnet: no receipts, an ordinary node from genesis");
+	}
 	node_settings.chain_type = global::get_chain_type();
 	node_settings.anchor_key = match seed::anchor_key(&wallet_data, &password) {
 		Ok(key) => Some(key),

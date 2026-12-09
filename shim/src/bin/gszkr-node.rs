@@ -21,6 +21,7 @@
 //!
 //!   gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]
 //!              [--dump-range-proofs FILE | --dump-kernels FILE | --dump-receipts DIR]
+//!              [--testnet]
 //!
 //!   --dir         node folder (default ~/.gszkr/node); settings in DIR/gszkr.toml
 //!   --wallet-dir  the wallet whose seed signs the node's anchor record
@@ -30,6 +31,8 @@
 //!   --pass        the wallet password (otherwise asked for)
 //!   --dump-range-proofs  once synced, write what a range proof receipt (M6)
 //!                 is made from to FILE, and stop; for state "full" or "light"
+//!   --testnet     Testnet instead of Mainnet: no receipts (they are of Mainnet), an
+//!                 ordinary node from genesis; HTTP API on 127.0.0.1:13413
 //!   --dump-kernels  once synced, write what a kernel receipt (M5) is made from
 //!                 to FILE, and stop; for state "full"
 //!   --dump-receipts  once synced, wait for a block that leaves an even number
@@ -72,6 +75,7 @@ fn run() -> Result<(), String> {
 	let mut anchor = true;
 	let mut password: Option<String> = None;
 	let mut dump: Option<PathBuf> = None;
+	let mut testnet = false;
 	let mut dump_kernels: Option<PathBuf> = None;
 	let mut dump_receipts: Option<PathBuf> = None;
 	let mut args = std::env::args().skip(1);
@@ -82,6 +86,7 @@ fn run() -> Result<(), String> {
 			"--wallet-dir" => wallet_dir = PathBuf::from(value("--wallet-dir")?),
 			"--pass" => password = Some(value("--pass")?),
 			"--no-anchor" => anchor = false,
+			"--testnet" => testnet = true,
 			"--dump-range-proofs" => dump = Some(PathBuf::from(value("--dump-range-proofs")?)),
 			"--dump-kernels" => dump_kernels = Some(PathBuf::from(value("--dump-kernels")?)),
 			"--dump-receipts" => dump_receipts = Some(PathBuf::from(value("--dump-receipts")?)),
@@ -97,7 +102,16 @@ fn run() -> Result<(), String> {
 
 	let settings = Settings::load(&dir)?;
 	let mut node_settings = settings.node_settings(&dir);
-	let (used, notes) = node_settings.set_receipts(settings.receipts())?;
+	let (mut used, mut notes) = node_settings.set_receipts(settings.receipts())?;
+	if testnet {
+		node_settings.for_testnet();
+		used = gszkr_shim::Receipts {
+			headers: false,
+			kernels: false,
+			range_proofs: false,
+		};
+		notes = vec!["Testnet: the receipts of this build are of Mainnet"];
+	}
 	if node_settings.history_point.is_none() {
 		// From genesis the node holds every header: there is nothing to anchor.
 		anchor = false;
@@ -107,7 +121,9 @@ fn run() -> Result<(), String> {
 		None => dir.clone(),
 	};
 	node_settings.api_http_addr =
-		Some(settings.api_http_addr.clone().unwrap_or_else(|| "127.0.0.1:3413".to_string()));
+		Some(settings.api_http_addr.clone().unwrap_or_else(|| {
+			if testnet { "127.0.0.1:13413" } else { "127.0.0.1:3413" }.to_string()
+		}));
 
 	// The anchor record is signed with a key from the wallet seed, so that
 	// nothing but this wallet's owner can write one.
@@ -143,7 +159,7 @@ fn run() -> Result<(), String> {
 		}),
 		None,
 	);
-	global::init_global_chain_type(global::ChainTypes::Mainnet);
+	global::init_global_chain_type(node_settings.chain_type);
 
 	let stop = Arc::new(AtomicBool::new(false));
 	{

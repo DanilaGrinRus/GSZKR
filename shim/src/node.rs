@@ -100,6 +100,16 @@ impl NodeSettings {
 		}
 	}
 
+	/// Run on Testnet. The receipts built into the program are of Mainnet, so
+	/// none is used: an ordinary node, from genesis, with Testnet's ports.
+	pub fn for_testnet(&mut self) {
+		self.chain_type = ChainTypes::Testnet;
+		self.history_point = None;
+		self.kernel_point = None;
+		self.rangeproof_point = None;
+		self.p2p_port.get_or_insert(13414);
+	}
+
 	/// Rely on these receipts only, as far as the program has them. Returns
 	/// what the node will use and a note for each receipt left out.
 	///

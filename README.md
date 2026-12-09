@@ -56,8 +56,8 @@ shim\target\release\gszkr-wallet.exe --top_level_dir $env:USERPROFILE\gszkr-wall
 
 Needed on Debian/Ubuntu: `build-essential cmake git clang llvm pkg-config
 libssl-dev libsqlite3-dev libncurses5-dev libncursesw5-dev zlib1g-dev` and Rust
-(`rustup`). On Windows: Rust with the MSVC toolchain, LLVM, CMake, Visual Studio
-Build Tools with C++.
+(`rustup`). On Windows: Rust with the MSVC toolchain, Visual Studio Build Tools with
+C++ and CMake, and a `libclang.dll` (LLVM's installer, or any `clang` in PATH).
 
 ## Node and wallet: two programs or one
 
@@ -221,6 +221,8 @@ $N --dir <node folder> --no-anchor                       # no anchor: every head
 $N --dir <node folder> --no-anchor --dump-range-proofs <file>
         # state "full" or "light": once synced, write the unspent outputs with their range proofs and
         # the spent subtrees at the head of the chain (input of the range proof receipt, M6 on main), and stop
+$N --dir <node folder> --no-anchor --testnet            # Testnet: no receipts, an ordinary node from genesis;
+        # HTTP API on 127.0.0.1:13413, where a wallet started with --testnet looks for it
 $N --dir <node folder> --no-anchor --dump-kernels <file>
         # state "full": once synced, write every kernel at the head of the chain (input of the kernel receipt, M5)
 $N --dir <node folder> --no-anchor --dump-receipts <folder>

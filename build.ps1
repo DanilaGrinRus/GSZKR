@@ -13,8 +13,13 @@ $missing = @()
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { $missing += 'cargo' }
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) { $missing += 'cmake' }
 if (-not $env:LIBCLANG_PATH) {
-    $llvm = Join-Path $env:ProgramFiles 'LLVM\bin'
-    if (Test-Path (Join-Path $llvm 'libclang.dll')) { $env:LIBCLANG_PATH = $llvm } else { $missing += 'LLVM (libclang)' }
+    # libclang.dll: LLVM's own installer, the clang in PATH, or the one of Visual Studio
+    $places = @((Join-Path $env:ProgramFiles 'LLVM\bin'))
+    $clang = Get-Command clang -ErrorAction SilentlyContinue
+    if ($clang) { $places += (Split-Path -Parent $clang.Source) }
+    $places += Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Tools\Llvm\x64\bin" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+    $found = $places | Where-Object { Test-Path (Join-Path $_ 'libclang.dll') } | Select-Object -First 1
+    if ($found) { $env:LIBCLANG_PATH = $found } else { $missing += 'LLVM (libclang)' }
 }
 if ($missing.Count -gt 0) {
     Write-Host "Not found: $($missing -join ', ')"

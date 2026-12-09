@@ -19,5 +19,7 @@ if ((Test-Path $Own) -and (Select-String -Path $Own -Pattern '^embedded_node\s*=
 }
 $Node = Join-Path $Dir 'node'
 New-Item -ItemType Directory -Force -Path $Node | Out-Null
-& $Bin --dir $Node --wallet-dir $Dir
+# For unattended runs the password can be given in $env:GSZKR_PASSWORD.
+$Pass = @(); if ($env:GSZKR_PASSWORD) { $Pass = @('--pass', $env:GSZKR_PASSWORD) }
+& $Bin --dir $Node --wallet-dir $Dir @Pass
 exit $LASTEXITCODE

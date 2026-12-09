@@ -56,8 +56,8 @@ shim\target\release\gszkr-wallet.exe --top_level_dir $env:USERPROFILE\gszkr-wall
 
 Для Debian/Ubuntu нужны: `build-essential cmake git clang llvm pkg-config
 libssl-dev libsqlite3-dev libncurses5-dev libncursesw5-dev zlib1g-dev` и Rust
-(`rustup`). Для Windows: Rust с набором MSVC, LLVM, CMake, Visual Studio Build
-Tools с C++.
+(`rustup`). Для Windows: Rust с набором MSVC, Visual Studio Build Tools с C++ и
+CMake, и `libclang.dll` (установщик LLVM или любой `clang` в PATH).
 
 ## Нода и кошелёк: две программы или одна
 
@@ -218,6 +218,8 @@ $N --dir <папка ноды> --no-anchor                        # без як�
 $N --dir <папка ноды> --no-anchor --dump-range-proofs <файл>
         # состояние "full" или "light": после синхронизации записать непотраченные выходы с их range proofs
         # и потраченные поддеревья на вершине цепи (вход квитанции range proofs, M6 в main) и остановиться
+$N --dir <папка ноды> --no-anchor --testnet             # тестовая сеть: без квитанций, обычная нода с генезиса;
+        # HTTP API на 127.0.0.1:13413, там её ищет кошелёк, запущенный с --testnet
 $N --dir <папка ноды> --no-anchor --dump-kernels <файл>
         # состояние "full": после синхронизации записать все ядра на вершине цепи (вход квитанции ядер, M5)
 $N --dir <папка ноды> --no-anchor --dump-receipts <папка>

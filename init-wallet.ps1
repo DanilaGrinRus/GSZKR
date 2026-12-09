@@ -24,7 +24,9 @@ if (-not (Test-Path $Bin)) { Write-Host "Not built yet. Run: $Here\build.ps1"; e
 $Config = Join-Path $Dir 'grin-wallet.toml'
 if (Test-Path $Config) { Write-Host "There is a wallet in $Dir already."; exit 1 }
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-if ($Recover) { & $Bin --top_level_dir $Dir init -r } else { & $Bin --top_level_dir $Dir init }
+# For unattended runs the password can be given in $env:GSZKR_PASSWORD.
+$Pass = @(); if ($env:GSZKR_PASSWORD) { $Pass = @('-p', $env:GSZKR_PASSWORD) }
+if ($Recover) { & $Bin @Pass --top_level_dir $Dir init -r } else { & $Bin @Pass --top_level_dir $Dir init }
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Config)) { Write-Host "init did not leave $Config"; exit 1 }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 Write-Host ''

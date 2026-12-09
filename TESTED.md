@@ -55,12 +55,19 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   unspent outputs with 1 070 277 spent subtrees. A model arrives at that header's
   `kernel_root`, `output_root` and `range_proof_root` from the two files.
 
+* Windows, native (Rust MSVC, Visual Studio Build Tools 2022, libclang from the clang
+  in PATH): `build.ps1` from a clone of the branch, 2 min 22 s with the crates already
+  downloaded; `init-wallet.ps1 -State gszk`; the node synced to Mainnet in 5 min 44 s
+  (184 MB) and set its anchor; `gszkr-wallet.exe info` answered over HTTP. The first try
+  failed at linking (`sqlite3.lib`): the Windows build now compiles the SQLite that
+  comes with the crate.
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans
   above walked the outputs of an empty wallet.
-* The Windows scripts and a native Windows build. The `.ps1` files mirror the
-  `.sh` ones and have not been executed.
+* On Windows: `run-node.ps1` itself (the node was started directly), the node inside
+  the wallet, a scan.
 * A build with a kernel point or a range proof point: there is none for Mainnet. So the
   node's two checks of its state against a range proof receipt (output peaks, bitmap)
   never ran on a real chain. No sync was ever made with a kernel receipt, with or without the header receipt.
