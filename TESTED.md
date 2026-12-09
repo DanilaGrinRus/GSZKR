@@ -22,6 +22,12 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
 * Node and wallet as two programs over HTTP, `gszk`: node synced in 4 min 22 s,
   165 MB; `info` answered; the same scan took 3 min 44 s.
 
+* The three scripts, from a clean clone of commit `2811901`: `build.sh` (1 min 22 s
+  with the crates already downloaded); `init-wallet.sh -s gszk` and `run-node.sh`,
+  node synced in 3 min 58 s and `info` answered over HTTP; `init-wallet.sh -e -s
+  gszk`, `info` answered in 5 min 52 s with the node inside the wallet.
+  `run-node.sh` refuses a folder with no wallet and a wallet that runs its own node.
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans
