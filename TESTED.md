@@ -62,10 +62,19 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   failed at linking (`sqlite3.lib`): the Windows build now compiles the SQLite that
   comes with the crate.
 
+* A wallet with coins, on Testnet (10 December 2026, Linux, node and wallet as two
+  programs over HTTP, `gszkr-node --testnet`, state `gszk`, no receipts): the node synced
+  from genesis in 25 min (3 373 480 headers, 3.3 GB) and restarted in 40 s; three
+  wallets restored from recovery phrases (`init -r`) and scanned (2.5 min the first, 3 s
+  the next two); one held 2.3535 test coins. `send` 0.25 to the address of another,
+  `receive`, `finalize`: the transaction was posted and, three blocks later, the sender
+  showed 2.0805 in total and the receiver 0.25.
+
 ## Not run
 
-* A wallet with coins: no send, receive or restore of real outputs. The scans
-  above walked the outputs of an empty wallet.
+* Coins on Mainnet: no send or receive there; the Mainnet scans above walked the outputs
+  of empty wallets. With coins the wallet was tried on Testnet only, where the node runs
+  without a history point.
 * On Windows: `run-node.ps1` itself (the node was started directly), the node inside
   the wallet, a scan.
 * A build with a kernel point or a range proof point: there is none for Mainnet. So the
@@ -73,7 +82,6 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   never ran on a real chain. No sync was ever made with a kernel receipt, with or without the header receipt.
 * Long runs (days), reorgs deeper than a few blocks, a node offline for longer
   than the anchor depth.
-* Testnet.
 
 ## Known
 
