@@ -68,6 +68,9 @@ and the order of the `gszk` state download, which was written anew in the node p
 
 ## Build and try
 
+A Windows build is in the [releases](https://github.com/DanilaGrinRus/GSZKR/releases): unpack, double-click
+`GSZKR Mainnet (English).cmd`. Its launchers and read-me are in `windows-ready/`. To build it yourself:
+
 Linux (or WSL 2):
 
 ```

@@ -1,7 +1,7 @@
 # What was run
 
-All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
-2026. Test wallets were new and empty. Each line is one run unless said.
+All on one PC (16 cores, RTX 4070), WSL 2 (Debian) unless Windows is named, Grin Mainnet
+unless Testnet is named, 9 and 10 December 2026. Test wallets were new and empty. Each line is one run unless said.
 
 ## Run and passed
 
