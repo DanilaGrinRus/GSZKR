@@ -1,0 +1,32 @@
+// The points this build is made with are part of the program: the history
+// point `../points/history.gsz` (required) and, if it is there, a kernel
+// point `../points/kernels.gskpoint` for the same endpoint. A wallet built
+// from this crate takes its points from here and from nowhere else.
+use std::env;
+use std::fs;
+use std::path::Path;
+
+fn main() {
+	let points = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../points");
+	let history = points.join("history.gsz");
+	let kernels = points.join("kernels.gskpoint");
+	println!("cargo:rerun-if-changed={}", history.display());
+	println!("cargo:rerun-if-changed={}", kernels.display());
+	if !history.exists() {
+		panic!("no history point at {}", history.display());
+	}
+	let mut code = format!(
+		"/// The history point this build was made with.\npub const HISTORY_POINT: &[u8] = include_bytes!({:?});\n",
+		history.canonicalize().unwrap()
+	);
+	code.push_str("/// The kernel point this build was made with, if any.\n");
+	if kernels.exists() {
+		code.push_str(&format!(
+			"pub const KERNEL_POINT: Option<&[u8]> = Some(include_bytes!({:?}));\n",
+			kernels.canonicalize().unwrap()
+		));
+	} else {
+		code.push_str("pub const KERNEL_POINT: Option<&[u8]> = None;\n");
+	}
+	fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("points.rs"), code).unwrap();
+}

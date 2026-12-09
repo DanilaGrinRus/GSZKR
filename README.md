@@ -1,0 +1,178 @@
+# GSZKR wallet base
+
+A base to build a Grin wallet on: the stock `grin-wallet` and a Grin node that
+starts its header chain from a ZK history point (grin-rfcs#96) instead of
+genesis. The node then downloads the state from the network and validates it
+itself. From an empty disk to a working wallet takes 5 to 35 minutes and 165 MB
+to 1.8 GB, depending on the mode chosen.
+
+Russian version: `README.ru.md`. What was run and what was not: `TESTED.md`.
+The proof programs, the point generators and the standalone node patches are on
+the `main` branch of this repository.
+
+## What is in this branch
+
+These are files, not forks or submodules: everything needed to build is here.
+
+| Path | What | From |
+|---|---|---|
+| `upstream/grin-wallet/` | `grin-wallet`, not one file changed | `mimblewimble/grin-wallet`, `staging`, commit `bd63ebb` |
+| `upstream/grin-wallet/grin/` | the Grin node with `patches/node.patch` applied | `mimblewimble/grin`, `staging`, commit `b8904f9` |
+| `upstream/grin-wallet/grin/store/heed`, `.../tor/arti` | the node's two submodules, as files | commits in `grin/SUBMODULES.txt` |
+| `shim/` | this project's own code: the layer between the wallet and the node | new |
+| `zk-verify/` | verifiers of the header receipt and of the kernel receipt | `main`: `M4-verifier`, `M5-kernel-proof` |
+| `patches/node.patch` | every change made to the node, as one patch | new |
+| `points/history.gsz` | the Mainnet history point, height 4 134 220 (250 KB) | `main` |
+
+The wallet's files are untouched. Everything this project adds on the wallet
+side lives in `shim/`, which builds two programs:
+
+* `gszkr-wallet` - the commands of `grin-wallet`, unchanged;
+* `gszkr-node` - the patched node as its own program, with the usual HTTP API
+  for the wallet on `127.0.0.1:3413`.
+
+The points are compiled into both programs from `points/` at build time. There
+is no setting that takes a point from a file or from the network.
+
+## Build and try
+
+Linux (or WSL 2):
+
+```
+./build.sh
+./init-wallet.sh -s gszk            # new wallet in ~/gszkr-wallet
+./run-node.sh                       # leave it running
+shim/target/release/gszkr-wallet --top_level_dir ~/gszkr-wallet info    # another terminal
+```
+
+Windows (PowerShell):
+
+```
+.\build.ps1
+.\init-wallet.ps1 -State gszk
+.\run-node.ps1
+shim\target\release\gszkr-wallet.exe --top_level_dir $env:USERPROFILE\gszkr-wallet info
+```
+
+Needed on Debian/Ubuntu: `build-essential cmake git clang llvm pkg-config
+libssl-dev libsqlite3-dev libncurses5-dev libncursesw5-dev zlib1g-dev` and Rust
+(`rustup`). On Windows: Rust with the MSVC toolchain, LLVM, CMake, Visual Studio
+Build Tools with C++.
+
+## Node and wallet: two programs or one
+
+Two programs, over HTTP (the default, as upstream). `gszkr-node` runs and
+syncs; `gszkr-wallet` talks to it at `check_node_api_http_addr` from
+`grin-wallet.toml`, as it would to any Grin node.
+
+One program. With `embedded_node = true` in `gszkr.toml` next to
+`grin-wallet.toml` (`init-wallet.sh -e`), every wallet command starts the node
+inside the wallet process, waits until it is synced and then runs. No HTTP
+between the two. A wallet that stays up (`listen`, `owner_api`) keeps the node
+running.
+
+## State modes
+
+`state` in `gszkr.toml` says how much of the chain state the node downloads.
+All modes take the headers from the built-in point and validate every block
+after the state in full.
+
+| `state` | Not downloaded | Start to ready | On disk | Restart |
+|---|---|---|---|---|
+| `full` (default) | nothing: a full node's fast sync | 28-35 min | 1.8 GB | 9-32 s |
+| `light` | kernel history | 19 min 46 s | 694 MB | 11 s |
+| `minimal` | kernel history, old range proofs | 12-14 min | 167 MB | 7 s |
+| `gszk` | same as `minimal`, fetched in larger segments | 4 min 52 s | 168 MB | 9 s |
+
+Mainnet, 9 December 2026, one PC (16 cores), one or two runs per mode.
+
+What a mode gives up:
+
+* `full` checks what a stock node checks after a fast sync: every range proof
+  of the unspent outputs, every kernel signature, the kernel sum.
+* `light` does not download the kernels from before the state. Their
+  signatures and the kernel sum are therefore not checked by this node; it
+  relies on the proof of work above the state for them. The kernel MMR root in
+  the header is still matched.
+* `minimal` and `gszk` also do not download the range proofs of outputs older
+  than the last segment. The output set and its root are matched against the
+  header; that the old outputs hold valid range proofs rests on proof of work.
+  When a wallet scan reaches such outputs, the node fetches their range proofs
+  from peers for the scan and does not keep them.
+
+A kernel receipt and a range-proof receipt (`M5`, `M6` on `main`) are the way
+to get the checks back without the download. Neither exists for Mainnet yet:
+both need weeks of GPU time.
+
+## The anchor
+
+Once synced, the node keeps moving its own starting point forward: it verifies
+the headers from the point on, and sets an anchor 2880 blocks (about two days)
+below the head. Headers below the anchor are dropped; the header folder stays
+under half a megabyte.
+
+The anchor record is signed with a key derived from the wallet seed, so only
+the owner of the wallet can write one. If the record is missing or does not
+verify, the node drops its data and builds everything again from the built-in
+point. It never takes an anchor from anywhere else. A wrong wallet password
+touches nothing.
+
+`gszkr-node --no-anchor` runs without an anchor and keeps every header from
+the point.
+
+## Settings
+
+`gszkr.toml`, all optional. For `gszkr-node` it lies in the node folder; for a
+wallet with the node inside, next to `grin-wallet.toml`.
+
+```toml
+embedded_node = true            # gszkr-wallet only: node inside the wallet
+state = "full"                  # "full", "light", "minimal" or "gszk"
+node_dir = "embedded_node"      # where the node keeps its data
+anchor_depth = 2880             # blocks below the head
+p2p_port = 3414
+api_http_addr = "127.0.0.1:3413"   # gszkr-node only
+skip_proven_kernels = false     # with a built-in kernel point: download the old kernels anyway
+```
+
+`gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]`
+
+## Building your own wallet on it
+
+`shim` is a library as well (`gszkr_shim`):
+
+```rust
+use gszkr_shim::node::{EmbeddedNode, NodeSettings, StateKind};
+
+let mut settings = NodeSettings::new("my_wallet/node");
+settings.state = StateKind::Gszk;
+settings.anchor_key = Some(gszkr_shim::seed::anchor_key(wallet_data_dir, password)?);
+let node = EmbeddedNode::start(settings)?;          // verifies the point, starts syncing
+node.wait_synced(|status| println!("{}", status), || false);
+let client = node.client();                         // implements libwallet::NodeClient
+// give `client` to the wallet where an HTTPNodeClient would go
+node.update_anchor()?;
+node.stop();
+```
+
+`node.status()` gives the sync state, the two heights and the peer count for a
+progress display. Changes for your wallet go into `shim/`; the upstream files
+stay as they are, so a newer `grin-wallet` can be dropped in.
+
+## What a wallet sees differently
+
+A node that started from a point holds no headers below it (and, with an
+anchor, none below the anchor). For the wallet this means:
+
+* an unspent output created below that height is reported at the lowest held
+  height, not at its real one, which this node does not know. A restore finds
+  the output and its value; only the height shown is a floor;
+* a kernel from below it is reported the same way: "at or before";
+* in `light`, `minimal` and `gszk`, kernels from before the state are not
+  held, so a lookup of such a kernel finds nothing.
+
+Transactions made after the state are not affected.
+
+## License
+
+Apache License 2.0, as the two upstream projects (`upstream/grin-wallet/LICENSE`).

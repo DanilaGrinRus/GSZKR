@@ -1,0 +1,166 @@
+// Copyright 2026 The Grin Developers
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! The node as its own program.
+//!
+//! A Grin node that starts from the history point built into this program and
+//! serves the usual HTTP APIs, so that a wallet (the stock `grin-wallet`, or
+//! `gszkr-wallet`) uses it as it uses any Grin node: over
+//! `check_node_api_http_addr`.
+//!
+//!   gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]
+//!
+//!   --dir         node folder (default ~/.gszkr/node); settings in DIR/gszkr.toml
+//!   --wallet-dir  the wallet whose seed signs the node's anchor record
+//!                 (default ~/.grin/main); its password is asked for
+//!   --no-anchor   keep no anchor: the node holds every header from the point
+//!                 on, and its data is not checked against a record at start
+//!   --pass        the wallet password (otherwise asked for)
+//!
+//! Stop with Ctrl+C.
+
+use grin_core::global;
+use grin_util::init_logger;
+use grin_util::logger::LoggingConfig;
+use gszkr_shim::settings::Settings;
+use gszkr_shim::{seed, EmbeddedNode};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn home() -> PathBuf {
+	std::env::var_os("HOME")
+		.or_else(|| std::env::var_os("USERPROFILE"))
+		.map(PathBuf::from)
+		.unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn main() {
+	std::process::exit(match run() {
+		Ok(()) => 0,
+		Err(e) => {
+			eprintln!("gszkr-node: {}", e);
+			1
+		}
+	});
+}
+
+fn run() -> Result<(), String> {
+	let mut dir = home().join(".gszkr").join("node");
+	let mut wallet_dir = home().join(".grin").join("main");
+	let mut anchor = true;
+	let mut password: Option<String> = None;
+	let mut args = std::env::args().skip(1);
+	while let Some(arg) = args.next() {
+		let mut value = |name: &str| args.next().ok_or(format!("{} needs a value", name));
+		match arg.as_str() {
+			"--dir" => dir = PathBuf::from(value("--dir")?),
+			"--wallet-dir" => wallet_dir = PathBuf::from(value("--wallet-dir")?),
+			"--pass" => password = Some(value("--pass")?),
+			"--no-anchor" => anchor = false,
+			other => {
+				return Err(format!(
+					"unknown argument {} (see the top of src/bin/gszkr-node.rs)",
+					other
+				))
+			}
+		}
+	}
+	std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+
+	let settings = Settings::load(&dir)?;
+	let mut node_settings = settings.node_settings(&dir);
+	node_settings.dir = match &settings.node_dir {
+		Some(sub) => dir.join(sub),
+		None => dir.clone(),
+	};
+	node_settings.api_http_addr =
+		Some(settings.api_http_addr.clone().unwrap_or_else(|| "127.0.0.1:3413".to_string()));
+
+	// The anchor record is signed with a key from the wallet seed, so that
+	// nothing but this wallet's owner can write one.
+	if anchor {
+		let mut wallet_data = wallet_dir.clone();
+		if !wallet_data.join(seed::SEED_FILE).exists() {
+			wallet_data.push("wallet_data");
+		}
+		if !wallet_data.join(seed::SEED_FILE).exists() {
+			return Err(format!(
+				"no wallet seed in {} (give --wallet-dir, or --no-anchor to run without an anchor)",
+				wallet_dir.display()
+			));
+		}
+		let password = match password {
+			Some(p) => p,
+			None => {
+				print!("Wallet password (for the node's anchor record): ");
+				let _ = std::io::stdout().flush();
+				rpassword::read_password().map_err(|e| format!("password: {}", e))?
+			}
+		};
+		node_settings.anchor_key = Some(seed::anchor_key(&wallet_data, &password)?);
+	}
+
+	init_logger(
+		Some(LoggingConfig {
+			log_to_stdout: false,
+			log_to_file: true,
+			log_file_path: dir.join("gszkr-node.log").to_string_lossy().into_owned(),
+			log_file_append: true,
+			..LoggingConfig::default()
+		}),
+		None,
+	);
+	global::init_global_chain_type(global::ChainTypes::Mainnet);
+
+	let stop = Arc::new(AtomicBool::new(false));
+	{
+		let stop = stop.clone();
+		ctrlc::set_handler(move || stop.store(true, Ordering::SeqCst))
+			.map_err(|e| format!("signal handler: {}", e))?;
+	}
+
+	println!("node folder: {}", node_settings.dir.display());
+	println!("HTTP API:    {}", node_settings.api_http_addr.as_deref().unwrap_or(""));
+	println!("log:         {}", dir.join("gszkr-node.log").display());
+	let node = EmbeddedNode::start(node_settings)?;
+
+	let mut last_line = String::new();
+	let mut last_anchor = Instant::now();
+	let mut first_sync = true;
+	while !stop.load(Ordering::SeqCst) {
+		let status = node.status();
+		let line = status.to_string();
+		if line != last_line {
+			println!("{}", line);
+			last_line = line;
+		}
+		// Move the anchor once synced, then every ten minutes.
+		if anchor && status.is_synced() && (first_sync || last_anchor.elapsed() > Duration::from_secs(600)) {
+			first_sync = false;
+			last_anchor = Instant::now();
+			match node.update_anchor() {
+				Ok(Some(height)) => println!("anchor set at height {}", height),
+				Ok(None) => {}
+				Err(e) => println!("anchor not moved: {}", e),
+			}
+		}
+		std::thread::sleep(Duration::from_secs(2));
+	}
+	println!("stopping");
+	node.stop();
+	Ok(())
+}

@@ -1,0 +1,41 @@
+# What was run
+
+All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
+2026. Test wallets were new and empty. Each line is one run unless said.
+
+## Run and passed
+
+* Build of `gszkr-wallet` and `gszkr-node` on Linux.
+* `upstream/grin-wallet` compared with a fresh export of commit `bd63ebb`: no
+  difference.
+* Node tests in `grin/chain/tests/history_point.rs` (start from a point, kernel
+  MMR from peaks, anchor moves, a kernel receipt for other kernels is refused).
+* Sync from an empty disk to an answered `info`, node inside the wallet:
+  `full` (two runs, 28 min 12 s and 35 min 14 s), `light` (19 min 46 s),
+  `minimal` (two runs, 12 min 26 s and 13 min 33 s), `gszk` (4 min 52 s).
+* Restart of a synced wallet in each mode: 7 to 32 s.
+* Anchor: set at 4 138 560 with the head near 4 142 000; header folder 428 KB
+  afterwards. Wrong password: nothing changed. Anchor record changed by hand:
+  data dropped and built again from the point.
+* `scan --start_height` 20 000 blocks below the head, with range proofs fetched
+  on demand: `gszk` 18 min, `minimal` 30 min; state size unchanged after it.
+* Node and wallet as two programs over HTTP, `gszk`: node synced in 4 min 22 s,
+  165 MB; `info` answered; the same scan took 3 min 44 s.
+
+## Not run
+
+* A wallet with coins: no send, receive or restore of real outputs. The scans
+  above walked the outputs of an empty wallet.
+* The Windows scripts and a native Windows build. The `.ps1` files mirror the
+  `.sh` ones and have not been executed.
+* A build with a kernel point: there is no kernel receipt for Mainnet.
+* Long runs (days), reorgs deeper than a few blocks, a node offline for longer
+  than the anchor depth.
+* Testnet.
+
+## Known
+
+* `connected_peers: failed to get peers lock` appears in the log at shutdown.
+  The command had already finished; the cause was not looked into.
+* The scan over HTTP was about five times faster than with the node inside the
+  wallet. One run each; the reason is not known yet.

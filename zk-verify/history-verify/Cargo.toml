@@ -1,0 +1,22 @@
+[package]
+name = "grin-history-verify"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Standalone verifier of the ZK history proof of the Grin header chain (grin-rfcs#96)"
+publish = false
+
+[lib]
+name = "grin_history_verify"
+
+[features]
+default = []
+
+[dependencies]
+bincode = "=1.3.3"
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std", "disable-dev-mode"] }
+
+[target.'cfg(windows)'.dependencies]
+risc0-zkvm-platform = { version = "=2.2.3", default-features = false, features = ["export-syscalls"] }
+
+[workspace]

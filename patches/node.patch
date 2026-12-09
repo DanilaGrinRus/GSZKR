@@ -1,0 +1,3035 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index d8def1e..e43e842 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -52,4 +52,8 @@ built = { version = "0.8.0", features = ["git2"]}
+ 
+ [dev-dependencies]
+ grin_chain = { path = "./chain", version = "5.5.2" }
+-grin_store = { path = "./store", version = "5.5.2" }
+\ No newline at end of file
++grin_store = { path = "./store", version = "5.5.2" }
++
++[features]
++# Start the header chain from a ZK history point (grin-rfcs#96); see doc/history_point.md.
++history-point = ["grin_servers/history-point"]
+diff --git a/chain/Cargo.toml b/chain/Cargo.toml
+index e4c7221..137132e 100644
+--- a/chain/Cargo.toml
++++ b/chain/Cargo.toml
+@@ -27,6 +27,15 @@ grin_keychain = { path = "../keychain", version = "5.5.2" }
+ grin_store = { path = "../store", version = "5.5.2" }
+ grin_util = { path = "../util", version = "5.5.2" }
+ 
++# Start the header chain from a ZK history point (grin-rfcs#96). Off by default:
++# the receipt verifier brings in risc0-zkvm.
++blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
++grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
++grin-kernel-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", optional = true }
++
++[features]
++history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:blake2"]
++
+ [dev-dependencies]
+ env_logger = "0.7"
+ fs2 = "0.4"
+diff --git a/chain/src/chain.rs b/chain/src/chain.rs
+index e31e129..13b8b1a 100644
+--- a/chain/src/chain.rs
++++ b/chain/src/chain.rs
+@@ -18,12 +18,15 @@
+ use crate::core::core::merkle_proof::MerkleProof;
+ use crate::core::core::{
+ 	Block, BlockHeader, BlockSums, Committed, Inputs, KernelFeatures, Output, OutputIdentifier,
+-	Transaction, TxKernel,
++	Segment, Transaction, TxKernel,
+ };
+ use crate::core::global;
+ use crate::core::pow;
+ use crate::core::ser::ProtocolVersion;
+ use crate::error::Error;
++use crate::core::core::pmmr::{self, ReadablePMMR, ReadonlyPMMR};
++use crate::history_point;
++use croaring::Bitmap;
+ use crate::pipe;
+ use crate::store;
+ use crate::txhashset;
+@@ -42,7 +45,7 @@ use grin_store::Error::NotFoundErr;
+ use std::collections::HashMap;
+ use std::fs::{self, File};
+ use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
+ use std::sync::{mpsc, Arc};
+ use std::time::{Duration, Instant};
+ 
+@@ -157,8 +160,30 @@ pub struct Chain {
+ 	denylist: Arc<RwLock<Vec<Hash>>>,
+ 	archive_mode: bool,
+ 	genesis: Block,
++	/// Height of the lowest header held: 0, or the first context header of
++	/// the history point this node started from. It moves up when the node
++	/// sets its own anchor (`advance_header_floor`).
++	header_floor: AtomicU64,
++	/// The kernel receipt the kernel MMR was started from, if it was, and the
++	/// height of its endpoint. The kernel MMR cannot be rewound below that.
++	kernel_seed: Option<(history_point::KernelPoint, u64)>,
++	/// Light state: the kernel history is not downloaded (see
++	/// `init_with_history_point`): 0 for a full state, 1 without the kernel
++	/// history, 2 also without the range proofs from before the state.
++	light_level: AtomicU8,
++	/// Range proofs of old outputs, held while a wallet searches for its
++	/// outputs (see `old_rangeproofs`).
++	old_rangeproofs: RwLock<Option<crate::old_rangeproofs::OldRangeProofs>>,
++	/// See `set_outputs_page_provider`.
++	outputs_page_provider: RwLock<Option<Arc<OutputsPageProvider>>>,
+ }
+ 
++/// What answers `unspent_outputs_by_pmmr_index` for a node that does not hold
++/// the old range proofs: (start index, max count, max index) to (last index
++/// retrieved, highest index, outputs with their range proofs).
++pub type OutputsPageProvider =
++	dyn Fn(u64, u64, Option<u64>) -> Result<(u64, u64, Vec<Output>), Error> + Send + Sync;
++
+ impl Chain {
+ 	/// Initializes the blockchain and returns a new Chain instance. Does a
+ 	/// check on the current chain head to make sure it exists and creates one
+@@ -170,21 +195,199 @@ impl Chain {
+ 		pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
+ 		archive_mode: bool,
+ 		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
++	) -> Result<Chain, Error> {
++		Chain::init_with_history_point(
++			db_root,
++			adapter,
++			genesis,
++			pow_verifier,
++			archive_mode,
++			db_migration_prog_tx,
++			None,
++			None,
++			None,
++			0,
++		)
++	}
++
++	/// As `init`, but a node with no headers yet may start its header chain
++	/// from a ZK history point (grin-rfcs#96) and not from genesis. The point
++	/// is verified here; a point that fails is an error, never a silent
++	/// fallback. A node that already has headers ignores `history_point`.
++	///
++	/// `kernel_point` is a kernel receipt for the same endpoint. It is used
++	/// only together with a history point, and it too has to verify.
++	///
++	/// The kernels the receipt covers are then not downloaded at all, when
++	/// that is possible (the receipt ends at an even number of kernels): the
++	/// kernel MMR starts from the receipt's peaks and the kernel sum from its
++	/// sum. `skip_proven_kernels` forces that on or off. EXPERIMENTAL: this
++	/// part compiles and its mechanism is tested, but it has never run
++	/// against the network.
++	///
++	/// `light_state` is for a node that has no state yet: it then does not
++	/// download the kernel history at all. The kernel MMR is built from its
++	/// last segment, whose proof binds it to the kernel root in the header,
++	/// and the sum of the old kernels is taken from the UTXO set instead of
++	/// being checked against it. Such a node does not verify for itself that
++	/// no coins were created in the history it did not see; it relies on the
++	/// proof of work for that. Blocks after the state are validated in full.
++	/// That is level 1. At level 2 the node also does not download, or verify,
++	/// the range proofs of outputs created before its state; those are fetched
++	/// when asked for (`old_rangeproofs_open`). 0 is a full state. A node
++	/// that already has a state keeps the kind it has.
++	pub fn init_with_history_point(
++		db_root: String,
++		adapter: Arc<dyn ChainAdapter + Send + Sync>,
++		genesis: Block,
++		pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
++		archive_mode: bool,
++		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
++		history_point: Option<&[u8]>,
++		kernel_point: Option<&[u8]>,
++		skip_proven_kernels: Option<bool>,
++		light_state: u8,
+ 	) -> Result<Chain, Error> {
+ 		let store = Arc::new(store::ChainStore::new(&db_root, db_migration_prog_tx)?);
+ 
++		// The lowest header this node holds. Above zero only for a node that
++		// started from a history point; the marker file records it.
++		let marker_path = Path::new(&db_root).join("header").join("history_point");
++		let mut marker = history_point::read_marker(&marker_path)?;
++		let seed = match history_point {
++			Some(bytes) if marker.is_none() && store.header_head().is_err() => {
++				let mut point = history_point::open(bytes, &genesis.header, pow_verifier)?;
++				if let Some(bytes) = kernel_point {
++					point.kernels = Some(history_point::open_kernels(bytes, point.tip())?);
++				}
++				Some(point)
++			}
++			_ => None,
++		};
++		// What the node skips follows from what it was given. A history
++		// point alone: the headers. A kernel receipt with it: also the
++		// signatures of the kernels it covers, and, when the receipt ends at an
++		// even number of kernels (a kernel MMR can start only there), those
++		// kernels themselves. `skip_proven_kernels` overrides the last choice.
++		let seed_kernels = match seed.as_ref().and_then(|p| p.kernels.as_ref()) {
++			Some(kernels) => skip_proven_kernels.unwrap_or(kernels.kernels % 2 == 0),
++			None => false,
++		};
++		let kernels_seeded = seed_kernels || marker.and_then(|m| m.seeded).is_some();
++
++		// Light state is a property of the state on disk. A node with no state
++		// yet takes it from the setting; a kernel receipt makes it pointless.
++		let light_path = Path::new(&db_root).join("header").join("light_state");
++		let light_pending = Path::new(&db_root).join("header").join("light_state_pending");
++		let light_record = history_point::read_light_state(&light_path)?;
++		let no_state = store.head().map(|h| h.height == 0).unwrap_or(true);
++		let pending_level = fs::read_to_string(&light_pending)
++			.ok()
++			.and_then(|t| t.trim().parse::<u8>().ok());
++		let light_level = match (kernels_seeded, light_record, pending_level) {
++			(true, _, _) => 0,
++			(_, Some(record), _) => record.level,
++			(_, None, Some(level)) => level,
++			(_, None, None) if no_state => std::cmp::min(light_state, 3),
++			_ => 0,
++		};
++		let light_state = light_level > 0;
++		if light_state && light_record.is_none() {
++			// Recorded at once, so that a restart during the state download
++			// opens the same kind of kernel MMR.
++			fs::create_dir_all(Path::new(&db_root).join("header"))?;
++			fs::write(&light_pending, light_level.to_string())?;
++		}
++		let kernels_seeded = kernels_seeded || light_state;
++
+ 		// open the txhashset, creating a new one if necessary
+-		let mut txhashset = txhashset::TxHashSet::open(db_root.clone(), store.clone(), None)?;
++		let mut txhashset =
++			txhashset::TxHashSet::open_with(db_root.clone(), store.clone(), None, kernels_seeded)?;
+ 
++		// A header MMR that starts from peaks holds them as pruned subtrees.
+ 		let mut header_pmmr = PMMRHandle::new(
+ 			Path::new(&db_root).join("header").join("header_head"),
+-			false,
++			marker.is_some() || seed.is_some(),
+ 			ProtocolVersion(1),
+ 			None,
+ 		)?;
+ 
++		let seed_path = Path::new(&db_root).join("header").join("kernel_seed");
++		let mut fresh_kernel_seed = false;
++		if let Some(point) = seed {
++			history_point::seed(&store, &mut header_pmmr, &point)?;
++			let record = history_point::Marker {
++				first: point.first,
++				kernels: point.kernels.as_ref().map(|k| (k.kernels, k.root)),
++				seeded: seed_kernels.then(|| point.tip().height),
++			};
++			if let (true, Some(kernels)) = (seed_kernels, &point.kernels) {
++				history_point::write_kernel_seed(&seed_path, kernels)?;
++				fresh_kernel_seed = true;
++			}
++			history_point::write_marker(&marker_path, &record)?;
++			marker = Some(record);
++			info!(
++				"init: header chain starts from the history point at height {}; headers below {} are not held",
++				point.tip().height,
++				point.first
++			);
++			if let Some(kernels) = &point.kernels {
++				info!(
++					"init: the signatures of the first {} kernels are covered by a kernel receipt",
++					kernels.kernels
++				);
++			}
++		}
++		let header_floor = marker.map(|m| m.first).unwrap_or(0);
++		// The kernel receipt, if the node started with one: the txhashset will
++		// not verify those signatures again.
++		txhashset.set_proven_kernels(marker.and_then(|m| m.kernels));
++
++		// The kernel receipt the kernel MMR starts from, if it does.
++		let kernel_seed = match marker {
++			Some(history_point::Marker {
++				kernels: Some((count, root)),
++				seeded: Some(height),
++				..
++			}) => Some((
++				history_point::read_kernel_seed(&seed_path, count, root)?,
++				height,
++			)),
++			_ => None,
++		};
++		if let Some((point, _)) = &kernel_seed {
++			txhashset.set_kernel_seed_sum(Some(Commitment::from_vec(point.sum.to_vec())));
++		}
++
++		if let Some(light) = light_record.filter(|_| light_state) {
++			txhashset.set_light_kernels_from(Some(light.kernels_from));
++			txhashset.set_kernel_seed_sum(Some(Commitment::from_vec(light.sum.to_vec())));
++		}
++		if light_state {
++			info!(
++				"init: light state, level {}: the kernel history is not held{}",
++				light_level,
++				if light_level >= 2 { ", nor the old range proofs" } else { "" }
++			);
++		}
++
+ 		setup_head(&genesis, &store, &mut header_pmmr, &mut txhashset, false)?;
+ 
++		// setup_head leaves a fresh kernel MMR with the genesis kernel only.
++		if let Some((point, _)) = &kernel_seed {
++			if fresh_kernel_seed
++				|| txhashset.kernel_mmr_size()
++					< crate::core::core::pmmr::insertion_to_pmmr_index(point.kernels)
++			{
++				seed_kernel_mmr(&store, &mut header_pmmr, &mut txhashset, point)?;
++				info!(
++					"init: the kernel MMR starts from a kernel receipt; the first {} kernels are not held",
++					point.kernels
++				);
++			}
++		}
++
+ 		// Initialize the output_pos index based on UTXO set
+ 		// and NRD kernel_pos index based recent kernel history.
+ 		{
+@@ -207,6 +410,11 @@ impl Chain {
+ 			denylist: Arc::new(RwLock::new(vec![])),
+ 			archive_mode,
+ 			genesis,
++			header_floor: AtomicU64::new(header_floor),
++			kernel_seed,
++			light_level: AtomicU8::new(light_level),
++			old_rangeproofs: RwLock::new(None),
++			outputs_page_provider: RwLock::new(None),
+ 		};
+ 
+ 		chain.log_heads()?;
+@@ -292,6 +500,21 @@ impl Chain {
+ 			true,
+ 		)?;
+ 
++		// In a light state the range proof and kernel MMRs begin with pruned
++		// subtrees, which the rewind above does not undo.
++		if self.light_level() > 0 {
++			let mut batch = self.store.batch()?;
++			txhashset::extending(&mut header_pmmr, &mut txhashset, &mut batch, |ext, _| {
++				ext.extension.clear_light_mmrs(&self.genesis)
++			})?;
++			batch.commit()?;
++		}
++
++		// The reset took the kernel MMR back to genesis as well.
++		if let Some((point, _)) = &self.kernel_seed {
++			seed_kernel_mmr(&self.store, &mut header_pmmr, &mut txhashset, point)?;
++		}
++
+ 		Ok(())
+ 	}
+ 
+@@ -957,6 +1180,15 @@ impl Chain {
+ 	/// PIBD segments of the three PMMR trees + Bitmap PMMR
+ 	/// header should be the same header as selected for the txhashset.zip archive
+ 	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
++		// The state is downloaded as of `header`. A kernel MMR that already
++		// starts later than that cannot be taken back to it.
++		if header.height < self.kernel_floor() {
++			return Err(Error::Other(format!(
++				"the kernel receipt ends at height {}, above the archive header at {}",
++				self.kernel_floor(),
++				header.height
++			)));
++		}
+ 		debug!(
+ 			"init_desegmenter: initializing new desegmenter for {} at {}",
+ 			header.hash(),
+@@ -969,9 +1201,282 @@ impl Chain {
+ 			header.clone(),
+ 			self.genesis.header.clone(),
+ 			self.store.clone(),
++			self.header_floor(),
++			self.kernel_floor(),
++			(self.light_level() > 0)
++				.then(|| Path::new(&self.db_root).join("header").join("light_state")),
++			self.light_level(),
+ 		))
+ 	}
+ 
++	/// The kind of state this node holds: 0 full, 1 without the kernel
++	/// history, 2 also without the range proofs from before the state (they
++	/// are fetched on request, `old_rangeproofs_open`), 3 as 2 with the state
++	/// downloaded in larger pieces.
++	pub fn light_level(&self) -> u8 {
++		self.light_level.load(Ordering::Relaxed)
++	}
++
++	/// A node at light level 2 or 3 does not hold the range proofs of outputs
++	/// created before its state, so it cannot list unspent outputs with their
++	/// proofs (what a wallet asks for when it looks for its outputs) from its
++	/// own files. The program that runs the node gives it the means to: a
++	/// function that fetches the missing proofs from peers (see
++	/// `old_rangeproofs`). The node's API then answers as a full node does.
++	pub fn set_outputs_page_provider(&self, provider: Box<OutputsPageProvider>) {
++		*self.outputs_page_provider.write() = Some(Arc::from(provider));
++	}
++
++	/// Begin, or go on with, a search that needs the range proofs of old
++	/// outputs. Returns the header whose range proof segments are to be asked
++	/// of peers: the one they serve the state at now. If that header has moved
++	/// since the search began, what was held is dropped and it starts over.
++	pub fn old_rangeproofs_open(&self) -> Result<BlockHeader, Error> {
++		let header = self.txhashset_archive_header()?;
++		if let Some(held) = self.old_rangeproofs.read().as_ref() {
++			if held.header() == &header {
++				return Ok(header);
++			}
++		}
++		// The outputs unspent at that header, as peers see them.
++		let bitmap = {
++			let mut header_pmmr = self.header_pmmr.write();
++			let mut txhashset = self.txhashset.write();
++			txhashset::extending_readonly(&mut header_pmmr, &mut txhashset, |ext, batch| {
++				ext.extension.rewind(&header, batch)?;
++				Ok(ext.extension.bitmap_accumulator())
++			})?
++			.as_bitmap()?
++		};
++		*self.old_rangeproofs.write() = Some(crate::old_rangeproofs::OldRangeProofs::new(
++			header.clone(),
++			bitmap,
++		));
++		Ok(header)
++	}
++
++	/// End the search: let go of everything held for it.
++	pub fn old_rangeproofs_close(&self) {
++		*self.old_rangeproofs.write() = None;
++	}
++
++	/// Access to what is held for the search, if one is open.
++	pub fn old_rangeproofs<T>(
++		&self,
++		f: impl FnOnce(&mut crate::old_rangeproofs::OldRangeProofs) -> T,
++	) -> Option<T> {
++		self.old_rangeproofs.write().as_mut().map(f)
++	}
++
++	/// A range proof segment from a peer: is it one for the search? If so it
++	/// is checked and kept here and goes no further.
++	pub fn old_rangeproofs_accept(&self, hash: Hash, segment: &Segment<RangeProof>) -> bool {
++		match self.old_rangeproofs.write().as_mut() {
++			Some(held) => match held.accept(hash, segment) {
++				Ok(taken) => taken,
++				Err(e) => {
++					debug!("old range proofs: segment refused: {}", e);
++					true
++				}
++			},
++			None => false,
++		}
++	}
++
++	/// The range proof at this position of the range proof MMR, if this node
++	/// holds it in its own state.
++	pub fn local_rangeproof(&self, pos0: u64) -> Option<RangeProof> {
++		self.txhashset.read().rangeproof_at(pos0)
++	}
++
++	/// Unspent outputs from an MMR index on, with their positions (from 0).
++	/// As `unspent_outputs_by_pmmr_index`, without the range proofs.
++	pub fn unspent_output_ids_by_pmmr_index(
++		&self,
++		start_index: u64,
++		max_count: u64,
++		max_pmmr_index: Option<u64>,
++	) -> (u64, u64, Vec<(u64, OutputIdentifier)>) {
++		let txhashset = self.txhashset.read();
++		let highest = max_pmmr_index.unwrap_or_else(|| txhashset.output_mmr_size());
++		let (last, outputs) = txhashset.outputs_with_pos(start_index, max_count, max_pmmr_index);
++		(last, highest, outputs)
++	}
++
++	/// Height of the lowest header this node holds: 0 for a node that synced
++	/// from genesis, the floor of the history point or of the node's own
++	/// anchor otherwise.
++	pub fn header_floor(&self) -> u64 {
++		self.header_floor.load(Ordering::Relaxed)
++	}
++
++	/// Where the node could set its own anchor: the highest even height that
++	/// is at least `depth` blocks below the validated chain head and not above
++	/// the header the state would be served from. `None` if that is not above
++	/// the current floor, or if the node did not start from a history point.
++	pub fn header_anchor_candidate(&self, depth: u64) -> Option<u64> {
++		let floor = self.header_floor();
++		let head = self.head().ok()?;
++		if floor == 0 || head.height == 0 {
++			return None;
++		}
++		let archive = self.txhashset_archive_header().ok()?;
++		let height = std::cmp::min(head.height.saturating_sub(depth), archive.height);
++		let height = height - height % 2;
++		(height > floor).then_some(height)
++	}
++
++	/// Set the node's own anchor: fold the headers below `new_floor` into the
++	/// peaks of the header MMR and drop them. The node has validated every one
++	/// of them itself; after this it holds headers from `new_floor` on, exactly
++	/// as after a start from a history point at that height.
++	///
++	/// There is no way back below an anchor, so the caller chooses a height the
++	/// chain will not be reorganized below (see `header_anchor_candidate`).
++	pub fn advance_header_floor(&self, new_floor: u64) -> Result<(), Error> {
++		let floor = self.header_floor();
++		if floor == 0 {
++			return Err(Error::Other(
++				"only a node started from a history point can set an anchor".to_string(),
++			));
++		}
++		if new_floor <= floor {
++			return Ok(());
++		}
++		// As at the start from a point: the header MMR is cut at an even
++		// number of leaves.
++		if new_floor % 2 == 1 {
++			return Err(Error::Other("an anchor needs an even height".to_string()));
++		}
++		let archive = self.txhashset_archive_header()?;
++		if self.head()?.height == 0 || new_floor > archive.height {
++			return Err(Error::Other(format!(
++				"an anchor at {} would be above the state archive header at {}",
++				new_floor, archive.height
++			)));
++		}
++		self.fold_headers_below(new_floor)
++	}
++
++	/// The mechanism of `advance_header_floor`, without its checks of the
++	/// height against the chain state. Not for use outside tests.
++	#[doc(hidden)]
++	pub fn fold_headers_below(&self, new_floor: u64) -> Result<(), Error> {
++		let floor = self.header_floor();
++		if floor == 0 || new_floor <= floor || new_floor % 2 == 1 {
++			return Err(Error::Other("fold_headers_below: bad height".to_string()));
++		}
++		let marker_path = Path::new(&self.db_root).join("header").join("history_point");
++		let mut marker = history_point::read_marker(&marker_path)?
++			.ok_or_else(|| Error::Other("no history_point marker".to_string()))?;
++
++		let mut header_pmmr = self.header_pmmr.write();
++		let mut batch = self.store.batch()?;
++		// Headers to drop from the store. The one just below the new floor
++		// stays (by hash): the floor header's parent, as with a point.
++		let mut hashes = vec![];
++		for height in floor..new_floor - 1 {
++			hashes.push(header_pmmr.get_header_hash_by_height(height)?);
++		}
++		if let Ok(first) = header_pmmr
++			.get_header_hash_by_height(floor)
++			.and_then(|h| batch.get_block_header(&h).map_err(Error::from))
++		{
++			hashes.push(first.prev_hash);
++		}
++		txhashset::header_extending(&mut header_pmmr, &mut batch, |ext, _| {
++			ext.prune_range(floor, new_floor)
++		})?;
++		for hash in &hashes {
++			let _ = batch.delete_block_header(hash);
++		}
++		batch.commit()?;
++		header_pmmr
++			.backend
++			.check_compact(pmmr::insertion_to_pmmr_index(new_floor), &Bitmap::new())
++			.map_err(|e| Error::Other(format!("header MMR compaction: {}", e)))?;
++
++		marker.first = new_floor;
++		history_point::write_marker(&marker_path, &marker)?;
++		self.header_floor.store(new_floor, Ordering::Relaxed);
++		info!(
++			"anchor: headers below {} are folded into the header MMR peaks ({} dropped)",
++			new_floor,
++			hashes.len()
++		);
++		Ok(())
++	}
++
++	/// Check the headers this node holds against each other, from the floor to
++	/// the header head: the pruned part of the header MMR bags to the
++	/// `prev_root` of the floor header, every header is the child of the one
++	/// before it, and every header has a valid proof of work.
++	///
++	/// Returns the floor and the hash of the floor header. A program that
++	/// keeps its own authenticated record of those two (an anchor) can tell
++	/// with this that the header chain on disk is the one it validated.
++	pub fn verify_held_headers(&self) -> Result<(u64, Hash), Error> {
++		use crate::core::ser::PMMRIndexHashable;
++
++		let floor = self.header_floor();
++		let head = self.header_head()?;
++		let header_pmmr = self.header_pmmr.read();
++		let at = |height: u64| -> Result<BlockHeader, Error> {
++			let hash = header_pmmr.get_header_hash_by_height(height)?;
++			let header = self.get_block_header(&hash)?;
++			if header.height != height {
++				return Err(Error::Other(format!("header at {} has another height", height)));
++			}
++			Ok(header)
++		};
++		let first = at(floor)?;
++		if floor > 0 {
++			let size = pmmr::insertion_to_pmmr_index(floor);
++			let readonly = ReadonlyPMMR::at(&header_pmmr.backend, size);
++			let mut bagged: Option<Hash> = None;
++			for pos0 in pmmr::peaks(size).into_iter().rev() {
++				let peak = readonly
++					.get_from_file(pos0)
++					.ok_or_else(|| Error::Other("header MMR peak missing".to_string()))?;
++				bagged = Some(match bagged {
++					None => peak,
++					Some(right) => (peak, right).hash_with_index(size),
++				});
++			}
++			if bagged != Some(first.prev_root) {
++				return Err(Error::Other(
++					"header MMR peaks do not match the floor header".to_string(),
++				));
++			}
++		}
++		let mut prev = first.clone();
++		(self.pow_verifier)(&prev)
++			.map_err(|e| Error::Other(format!("header at {}: {}", prev.height, e)))?;
++		for height in floor + 1..=head.height {
++			let header = at(height)?;
++			if header.prev_hash != prev.hash() {
++				return Err(Error::Other(format!("header at {} is not linked", height)));
++			}
++			(self.pow_verifier)(&header)
++				.map_err(|e| Error::Other(format!("header at {}: {}", height, e)))?;
++			prev = header;
++		}
++		Ok((floor, first.hash()))
++	}
++
++	/// Height below which the kernel MMR cannot be rewound: the endpoint of
++	/// the kernel receipt it was started from, or 0.
++	fn kernel_floor(&self) -> u64 {
++		if self.light_level() > 0 {
++			// The kernel MMR starts at the header the state was taken at.
++			let path = Path::new(&self.db_root).join("header").join("light_state");
++			if let Ok(Some(light)) = history_point::read_light_state(&path) {
++				return light.height;
++			}
++		}
++		self.kernel_seed.as_ref().map(|(_, h)| *h).unwrap_or(0)
++	}
++
+ 	/// To support the ability to download the txhashset from multiple peers in parallel,
+ 	/// the peers must all agree on the exact binary representation of the txhashset.
+ 	/// This means compacting and rewinding to the exact same header.
+@@ -1018,8 +1523,12 @@ impl Chain {
+ 
+ 		let mut count = 0;
+ 		let mut current = header.clone();
++		// A node that started from a history point holds no headers below its
++		// floor, so the kernel root can be checked for every header above it only.
++		// Below the floor the kernel MMR is bound by the root in the floor header.
++		let floor = std::cmp::max(self.header_floor(), self.kernel_floor());
+ 		txhashset::rewindable_kernel_view(txhashset, |view, batch| {
+-			while current.height > 0 {
++			while current.height > floor {
+ 				view.rewind(&current)?;
+ 				view.validate_root()?;
+ 				current = batch.get_previous_header(&current)?;
+@@ -1290,7 +1799,8 @@ impl Chain {
+ 			return Ok(());
+ 		}
+ 
+-		let tail_hash = header_pmmr.get_header_hash_by_height(head.height - horizon)?;
++		let tail_height = std::cmp::max(head.height - horizon, self.header_floor());
++		let tail_hash = header_pmmr.get_header_hash_by_height(tail_height)?;
+ 		let tail = batch.get_block_header(&tail_hash)?;
+ 
+ 		// Remove old blocks (including short-lived fork blocks) which height < tail.height
+@@ -1353,8 +1863,12 @@ impl Chain {
+ 		{
+ 			let head_header = batch.head_header()?;
+ 			let current_height = head_header.height;
+-			let horizon_height =
+-				current_height.saturating_sub(global::cut_through_horizon().into());
++			// Not below the lowest header held (a node started from a history
++			// point, or one that set its own anchor).
++			let horizon_height = std::cmp::max(
++				current_height.saturating_sub(global::cut_through_horizon().into()),
++				self.header_floor(),
++			);
+ 			let horizon_hash = header_pmmr.get_header_hash_by_height(horizon_height)?;
+ 			let horizon_header = batch.get_block_header(&horizon_hash)?;
+ 
+@@ -1406,6 +1920,15 @@ impl Chain {
+ 		max_count: u64,
+ 		max_pmmr_index: Option<u64>,
+ 	) -> Result<(u64, u64, Vec<Output>), Error> {
++		if self.light_level() >= 2 {
++			let provider = self.outputs_page_provider.read().clone();
++			return match provider {
++				Some(provider) => provider(start_index, max_count, max_pmmr_index),
++				None => Err(Error::Other(
++					"this node does not hold the range proofs of old outputs".to_string(),
++				)),
++			};
++		}
+ 		let txhashset = self.txhashset.read();
+ 		let last_index = match max_pmmr_index {
+ 			Some(i) => i,
+@@ -1436,8 +1959,13 @@ impl Chain {
+ 			Some(h) => h,
+ 			None => self.head_header()?.height,
+ 		};
++		// A node started from a history point holds no headers below its
++		// floor. A range that starts there is widened to start at the first
++		// output: a wallet scanning it sees more outputs, never fewer.
++		let floor = self.header_floor();
++		let end_block_height = std::cmp::max(end_block_height, floor);
+ 		// Return headers at the given heights
+-		let start_mmr_size = if start_block_height == 0 {
++		let start_mmr_size = if start_block_height == 0 || start_block_height <= floor {
+ 			0
+ 		} else {
+ 			self.get_header_by_height(start_block_height - 1)?
+@@ -1562,9 +2090,15 @@ impl Chain {
+ 				if h > head.height {
+ 					return Ok(None);
+ 				}
+-				let header = self.get_header_by_height(h)?;
+-				let prev_header = self.get_previous_header(&header)?;
+-				Some(prev_header.kernel_mmr_size + 1)
++				if h <= self.header_floor() {
++					// No headers below the floor of a history point: search
++					// from the first kernel held.
++					None
++				} else {
++					let header = self.get_header_by_height(h)?;
++					let prev_header = self.get_previous_header(&header)?;
++					Some(prev_header.kernel_mmr_size + 1)
++				}
+ 			}
+ 			None => None,
+ 		};
+@@ -1574,6 +2108,8 @@ impl Chain {
+ 				if h > head.height {
+ 					None
+ 				} else {
++					// Not below the floor of a history point (no headers there).
++					let h = std::cmp::max(h, self.header_floor());
+ 					let header = self.get_header_by_height(h)?;
+ 					Some(header.kernel_mmr_size)
+ 				}
+@@ -1609,6 +2145,19 @@ impl Chain {
+ 			None => self.head()?.height,
+ 		};
+ 
++		// A node started from a history point holds no headers below its
++		// floor. A kernel from before it is reported at the floor: "at or
++		// before this height" is all such a node knows.
++		let floor = self.header_floor();
++		if floor > 0 {
++			let hash = header_pmmr.get_header_hash_by_height(floor)?;
++			let floor_header = self.get_block_header(&hash)?;
++			if kernel_mmr_index <= floor_header.kernel_mmr_size || max <= floor {
++				return Ok(floor_header);
++			}
++			min = std::cmp::max(min, floor);
++		}
++
+ 		loop {
+ 			let search_height = max - (max - min) / 2;
+ 			let hash = header_pmmr.get_header_hash_by_height(search_height)?;
+@@ -1640,6 +2189,16 @@ impl Chain {
+ 			return Err(Error::Other("not on current chain".to_string()));
+ 		}
+ 
++		// A node started from a history point holds no header MMR leaf for
++		// genesis. Its whole header chain descends from genesis by the proof.
++		if x.height == 0 && self.header_floor() > 0 {
++			return if x.hash() == self.genesis.hash() {
++				Ok(())
++			} else {
++				Err(Error::Other("not on current chain".to_string()))
++			};
++		}
++
+ 		if x.hash() == self.get_header_hash_by_height(x.height)? {
+ 			Ok(())
+ 		} else {
+@@ -1856,3 +2415,19 @@ fn setup_head(
+ 	batch.commit()?;
+ 	Ok(())
+ }
++
++/// Start the kernel MMR from the peaks of a verified kernel receipt.
++fn seed_kernel_mmr(
++	store: &store::ChainStore,
++	header_pmmr: &mut txhashset::PMMRHandle<BlockHeader>,
++	txhashset: &mut txhashset::TxHashSet,
++	point: &history_point::KernelPoint,
++) -> Result<(), Error> {
++	let mut batch = store.batch()?;
++	txhashset::extending(header_pmmr, txhashset, &mut batch, |ext, _| {
++		ext.extension
++			.seed_kernel_peaks(point.kernels, &point.peaks, point.root)
++	})?;
++	batch.commit()?;
++	Ok(())
++}
+diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
+new file mode 100644
+index 0000000..154a689
+--- /dev/null
++++ b/chain/src/history_point.rs
+@@ -0,0 +1,557 @@
++// Copyright 2026 The Grin Developers
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//! Starting the header chain from a ZK history point (grin-rfcs#96).
++//!
++//! A point file holds a receipt and a context. The receipt proves that the
++//! pinned header program checked every Mainnet header from genesis to an
++//! endpoint, and commits to the endpoint: its height, hash, total work, the
++//! root of the header MMR and a hash of the context. The context is the peaks
++//! of the header MMR before the last 62 headers, and those 62 headers.
++//!
++//! With that a node can skip the header download from genesis:
++//!
++//! 1. the receipt is verified (`grin-history-verify`, no Grin code in it);
++//! 2. the context is checked against the endpoint, here, with this node's own
++//!    types: the headers are linked, each has a valid proof of work, the last
++//!    one is the endpoint, and the context hash is the committed one;
++//! 3. the header MMR is started from the peaks, the 62 headers are applied and
++//!    saved, and the MMR root must be the committed one;
++//! 4. header sync goes on from the endpoint as usual. Every later header is
++//!    validated by the unchanged pipeline; the 62 headers give it the previous
++//!    header and the difficulty window.
++//!
++//! What the node then does not have is the headers below the first context
++//! header. See `Chain::validate_kernel_history` and the notes in
++//! `doc/history_point.md` for what that touches.
++//!
++//! A kernel receipt (`KernelPoint`, `open_kernels`) may come with the point: a
++//! second, independent receipt about the kernels up to the same endpoint.
++
++use crate::core::core::hash::Hash;
++use crate::core::core::BlockHeader;
++use crate::core::pow;
++use crate::error::Error;
++use crate::store::ChainStore;
++use crate::txhashset::{self, PMMRHandle};
++use crate::types::Tip;
++use crate::util::ToHex;
++use std::fs;
++use std::path::Path;
++
++/// Headers in the context of a point (fewer only below height 61).
++pub const CONTEXT_HEADERS: usize = 62;
++
++/// A history point that passed every check of `open`.
++pub struct HistoryPoint {
++	/// Height of the lowest header the node will hold in its header MMR.
++	/// Always even: see `HeaderExtension::seed_peaks`.
++	pub first: u64,
++	/// Peaks of the header MMR before the header at `first`.
++	pub peaks: Vec<Hash>,
++	/// The context headers from `first` on, the endpoint last.
++	pub headers: Vec<BlockHeader>,
++	/// The context header below `first`, when the context starts at an odd
++	/// height. It is saved, so that it can be found by hash as the parent of
++	/// the header at `first`, but it is under a pruned peak of the header MMR.
++	pub below: Option<BlockHeader>,
++	/// Root of the header MMR after the endpoint, as the receipt commits it.
++	pub root: Hash,
++	/// The kernel receipt that came with the point, once `open_kernels`
++	/// verified it against the endpoint header.
++	pub kernels: Option<KernelPoint>,
++}
++
++impl HistoryPoint {
++	/// The endpoint header.
++	pub fn tip(&self) -> &BlockHeader {
++		self.headers.last().expect("a point has at least one header")
++	}
++}
++
++/// What a verified kernel receipt says (a second, independent receipt). The
++/// kernel program checks the signature of every kernel in the order of the
++/// kernel MMR and adds up the excesses. Its journal names:
++///
++/// * `kernels`: how many kernels it covers, from the first,
++/// * `root`: the root of the kernel MMR over exactly those kernels,
++/// * `sum`: the sum of their excesses.
++///
++/// `kernels` and `root` have to be `kernel_mmr_size` and `kernel_root` of the
++/// endpoint header, which the header receipt covers: `open_kernels` checks it.
++/// What a node does with it:
++///
++/// * it does not verify the signatures of those kernels again
++///   (`Extension::verify_kernel_signatures`), after checking that its own
++///   kernel MMR starts with exactly those kernels;
++/// * with `skip_proven_kernels`: the kernel sum starts from `sum` and the
++///   kernel MMR from `peaks`; those kernels are never downloaded.
++#[derive(Clone, Debug)]
++pub struct KernelPoint {
++	/// Number of kernels covered.
++	pub kernels: u64,
++	/// Root of the kernel MMR over those kernels.
++	pub root: Hash,
++	/// Sum of their excesses, as a compressed curve point (02/03 | x).
++	pub sum: [u8; 33],
++	/// Peaks of the kernel MMR over those kernels.
++	pub peaks: Vec<Hash>,
++}
++
++/// What a node that started from a point keeps about it, in the marker file.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Marker {
++	/// Height of the lowest header held.
++	pub first: u64,
++	/// Kernels covered by a kernel receipt, with the MMR root over them.
++	pub kernels: Option<(u64, Hash)>,
++	/// Set when the kernel MMR itself was started from the receipt, so that
++	/// those kernels are not held: the height of the receipt's endpoint.
++	pub seeded: Option<u64>,
++}
++
++/// What a node that started from a point recorded, if it did.
++/// The file is three lines at most: the floor, then `kernels <count> <root>`,
++/// then `seeded <height>`.
++pub fn read_marker(marker: &Path) -> Result<Option<Marker>, Error> {
++	let unreadable = || Error::Other("unreadable history_point marker".to_string());
++	let text = match fs::read_to_string(marker) {
++		Ok(text) => text,
++		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
++		Err(e) => return Err(Error::Other(format!("history_point marker: {}", e))),
++	};
++	let mut lines = text.lines();
++	let first = lines
++		.next()
++		.and_then(|line| line.trim().parse().ok())
++		.ok_or_else(unreadable)?;
++	let kernels = match lines.next() {
++		None => None,
++		Some(line) => {
++			let mut words = line.split_whitespace();
++			let (Some("kernels"), Some(count), Some(root), None) =
++				(words.next(), words.next(), words.next(), words.next())
++			else {
++				return Err(unreadable());
++			};
++			let count = count.parse().map_err(|_| unreadable())?;
++			let root = Hash::from_hex(root).map_err(|_| unreadable())?;
++			Some((count, root))
++		}
++	};
++	let seeded = match lines.next() {
++		None => None,
++		Some(line) => {
++			let mut words = line.split_whitespace();
++			let (Some("seeded"), Some(height), None) = (words.next(), words.next(), words.next())
++			else {
++				return Err(unreadable());
++			};
++			Some(height.parse().map_err(|_| unreadable())?)
++		}
++	};
++	if lines.next().is_some() || (seeded.is_some() && kernels.is_none()) {
++		return Err(unreadable());
++	}
++	Ok(Some(Marker {
++		first,
++		kernels,
++		seeded,
++	}))
++}
++
++/// Record what the node started from.
++pub fn write_marker(marker: &Path, record: &Marker) -> Result<(), Error> {
++	let mut text = format!("{}\n", record.first);
++	if let Some((count, root)) = record.kernels {
++		text.push_str(&format!("kernels {} {}\n", count, root.to_hex()));
++		if let Some(height) = record.seeded {
++			text.push_str(&format!("seeded {}\n", height));
++		}
++	}
++	fs::write(marker, text).map_err(|e| Error::Other(format!("history_point marker: {}", e)))
++}
++
++/// What a node in light state keeps about it (file `light_state` next to the
++/// history point marker): the height it took the state at, the first position
++/// of the kernel MMR that holds a kernel, and what the excesses of the absent
++/// kernels were taken to sum to, and the level (1 or 2).
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct LightState {
++	/// Height of the header the state was taken at.
++	pub height: u64,
++	/// First position of the kernel MMR with a kernel in it.
++	pub kernels_from: u64,
++	/// Assumed sum of the excesses of the kernels that are not held.
++	pub sum: [u8; 33],
++	/// 1: no kernel history. 2: also no range proofs from before the state.
++	/// 3: as 2, downloaded in larger pieces, old range proofs on request.
++	pub level: u8,
++}
++
++/// Read the light state record, if there is one.
++pub fn read_light_state(path: &Path) -> Result<Option<LightState>, Error> {
++	let unreadable = || Error::Other("unreadable light_state".to_string());
++	let text = match fs::read_to_string(path) {
++		Ok(text) => text,
++		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
++		Err(e) => return Err(Error::Other(format!("light_state: {}", e))),
++	};
++	let words: Vec<&str> = text.split_whitespace().collect();
++	let [height, kernels_from, sum, level] = words[..] else {
++		return Err(unreadable());
++	};
++	let sum: [u8; 33] = crate::util::from_hex(sum)
++		.ok()
++		.and_then(|b| b.try_into().ok())
++		.ok_or_else(unreadable)?;
++	Ok(Some(LightState {
++		height: height.parse().map_err(|_| unreadable())?,
++		kernels_from: kernels_from.parse().map_err(|_| unreadable())?,
++		sum,
++		level: level.parse().ok().filter(|l| (1..=3).contains(l)).ok_or_else(unreadable)?,
++	}))
++}
++
++/// Write the light state record.
++pub fn write_light_state(path: &Path, state: &LightState) -> Result<(), Error> {
++	let text = format!(
++		"{} {} {} {}\n",
++		state.height,
++		state.kernels_from,
++		state.sum.to_hex(),
++		state.level
++	);
++	fs::write(path, text).map_err(|e| Error::Other(format!("light_state: {}", e)))
++}
++
++/// Root of an MMR with this many leaves and these peaks.
++pub fn bag_peaks(leaves: u64, peaks: &[Hash]) -> Option<Hash> {
++	use crate::core::core::pmmr;
++	use crate::core::ser::PMMRIndexHashable;
++
++	let size = pmmr::insertion_to_pmmr_index(leaves);
++	if pmmr::peaks(size).len() != peaks.len() {
++		return None;
++	}
++	let mut bagged: Option<Hash> = None;
++	for peak in peaks.iter().rev() {
++		bagged = Some(match bagged {
++			None => *peak,
++			Some(right) => (*peak, right).hash_with_index(size),
++		});
++	}
++	bagged
++}
++
++/// Keep what a kernel MMR started from a receipt needs to be started again
++/// (PIBD resets the txhashset when it fails): the sum, then the peaks.
++pub fn write_kernel_seed(path: &Path, point: &KernelPoint) -> Result<(), Error> {
++	let mut text = format!("{}\n", point.sum.to_hex());
++	for peak in &point.peaks {
++		text.push_str(&format!("{}\n", peak.to_hex()));
++	}
++	fs::write(path, text).map_err(|e| Error::Other(format!("kernel_seed: {}", e)))
++}
++
++/// Read the file `write_kernel_seed` wrote. The peaks must bag to the root the
++/// marker holds, which is the root the verified receipt named.
++pub fn read_kernel_seed(path: &Path, kernels: u64, root: Hash) -> Result<KernelPoint, Error> {
++	let unreadable = || Error::Other("unreadable kernel_seed".to_string());
++	let text = fs::read_to_string(path).map_err(|e| Error::Other(format!("kernel_seed: {}", e)))?;
++	let mut lines = text.lines();
++	let sum_bytes = lines
++		.next()
++		.and_then(|line| crate::util::from_hex(line.trim()).ok())
++		.ok_or_else(unreadable)?;
++	let sum: [u8; 33] = sum_bytes.try_into().map_err(|_| unreadable())?;
++	let mut peaks = vec![];
++	for line in lines {
++		peaks.push(Hash::from_hex(line.trim()).map_err(|_| unreadable())?);
++	}
++	if bag_peaks(kernels, &peaks) != Some(root) {
++		return Err(Error::Other(
++			"kernel_seed: the peaks are not those of the kernel receipt".to_string(),
++		));
++	}
++	Ok(KernelPoint {
++		kernels,
++		root,
++		sum,
++		peaks,
++	})
++}
++
++/// Verify a kernel point file against the endpoint header of a history point.
++#[cfg(not(feature = "history-point"))]
++pub fn open_kernels(_bytes: &[u8], _endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
++	Err(Error::Other(
++		"a kernel point was given, but this node was built without the history-point feature"
++			.to_string(),
++	))
++}
++
++/// Verify a kernel point file against the endpoint header of a history point.
++///
++/// The receipt must come from the pinned kernel program and start at the first
++/// kernel (`grin-kernel-verify`). It must end exactly where the endpoint
++/// header says the kernel MMR ends, with the root that header names.
++#[cfg(feature = "history-point")]
++pub fn open_kernels(bytes: &[u8], endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
++	use crate::core::core::pmmr;
++
++	let point = grin_kernel_verify::open_point(bytes)
++		.map_err(|e| Error::Other(format!("kernel point: {}", e)))?;
++	let kernels = point.kernels.kernels();
++	let root = Hash::from_vec(&point.kernels.root());
++	if kernels != pmmr::n_leaves(endpoint.kernel_mmr_size) || root != endpoint.kernel_root {
++		return Err(Error::Other(format!(
++			"kernel point: the receipt covers {} kernels with root {}, the endpoint header at {} names {} with root {}",
++			kernels,
++			root,
++			endpoint.height,
++			pmmr::n_leaves(endpoint.kernel_mmr_size),
++			endpoint.kernel_root
++		)));
++	}
++	Ok(KernelPoint {
++		kernels,
++		root,
++		sum: point.kernels.sum(),
++		peaks: point.peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
++	})
++}
++
++/// Start an empty header MMR from the point and save its headers.
++/// The MMR root after the endpoint must be the one the receipt commits to;
++/// nothing is written otherwise.
++pub fn seed(
++	store: &ChainStore,
++	header_pmmr: &mut PMMRHandle<BlockHeader>,
++	point: &HistoryPoint,
++) -> Result<(), Error> {
++	let mut batch = store.batch()?;
++	txhashset::header_extending(header_pmmr, &mut batch, |ext, batch| {
++		ext.seed_peaks(point.first, &point.peaks)?;
++		if let Some(header) = &point.below {
++			batch.save_block_header(header)?;
++		}
++		for header in &point.headers {
++			batch.save_block_header(header)?;
++			ext.apply_header(header)?;
++		}
++		if ext.root()? != point.root {
++			return Err(Error::Other(
++				"history point: the header MMR root differs from the receipt".to_string(),
++			));
++		}
++		Ok(())
++	})?;
++	batch.save_header_head(&Tip::from_header(point.tip()))?;
++	batch.commit()?;
++	Ok(())
++}
++
++/// Verify a point file and return what the node needs from it.
++#[cfg(not(feature = "history-point"))]
++pub fn open(
++	_bytes: &[u8],
++	_genesis: &BlockHeader,
++	_pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
++) -> Result<HistoryPoint, Error> {
++	Err(Error::Other(
++		"a history point was given, but this node was built without the history-point feature"
++			.to_string(),
++	))
++}
++
++/// Verify a point file and return what the node needs from it.
++#[cfg(feature = "history-point")]
++pub fn open(
++	bytes: &[u8],
++	genesis: &BlockHeader,
++	pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
++) -> Result<HistoryPoint, Error> {
++	use crate::core::core::hash::Hashed;
++	use crate::core::ser::{self, ProtocolVersion};
++	use blake2::blake2b::Blake2b;
++
++	fn bad(what: &str) -> Error {
++		Error::Other(format!("history point: {}", what))
++	}
++	fn take<'a>(bytes: &mut &'a [u8], size: usize) -> Result<&'a [u8], Error> {
++		if bytes.len() < size {
++			return Err(bad("the file is cut short"));
++		}
++		let (value, rest) = bytes.split_at(size);
++		*bytes = rest;
++		Ok(value)
++	}
++
++	// GRINPT1\0 | length u32 | receipt container | context
++	let mut rest = bytes;
++	if take(&mut rest, 8)? != b"GRINPT1\0" {
++		return Err(bad("not a point file"));
++	}
++	let mut length = [0u8; 4];
++	length.copy_from_slice(take(&mut rest, 4)?);
++	let container = take(&mut rest, u32::from_be_bytes(length) as usize)?;
++
++	// 1. The receipt: pinned image, pinned genesis, succinct proof.
++	let endpoint = grin_history_verify::verify(container)
++		.map_err(|e| bad(&format!("the receipt does not verify: {}", e)))?;
++
++	// 2. The context: GRINCTX1 | peaks u8 | headers u8 | peaks | [length u16 | header]
++	if take(&mut rest, 8)? != b"GRINCTX1" {
++		return Err(bad("no context"));
++	}
++	let counts = take(&mut rest, 2)?;
++	let (peak_count, header_count) = (counts[0] as usize, counts[1] as usize);
++	let size = endpoint.height().saturating_add(1);
++	if header_count == 0 || header_count as u64 != size.min(CONTEXT_HEADERS as u64) {
++		return Err(bad("wrong number of context headers"));
++	}
++	let first = size - header_count as u64;
++	if first == 0 {
++		// Below height 61 a node may as well sync from genesis.
++		return Err(bad("the endpoint is too close to genesis to start from"));
++	}
++	let peaks: Vec<Hash> = take(&mut rest, 32 * peak_count)?
++		.chunks(32)
++		.map(Hash::from_vec)
++		.collect();
++
++	let mut headers: Vec<BlockHeader> = Vec::with_capacity(header_count);
++	let mut tip_bytes: &[u8] = &[];
++	for _ in 0..header_count {
++		let mut length = [0u8; 2];
++		length.copy_from_slice(take(&mut rest, 2)?);
++		let raw = take(&mut rest, u16::from_be_bytes(length) as usize)?;
++		let header: BlockHeader = ser::deserialize_default(&mut &raw[..])
++			.map_err(|_| bad("a context header does not parse"))?;
++		// Only the canonical bytes: the context hash below is over what was read.
++		if ser::ser_vec(&header, ProtocolVersion::local()).ok().as_deref() != Some(raw) {
++			return Err(bad("a context header is not in canonical form"));
++		}
++		if let Some(previous) = headers.last() {
++			if header.height != previous.height + 1 || header.prev_hash != previous.hash() {
++				return Err(bad("the context headers are not linked"));
++			}
++		} else if header.height != first {
++			return Err(bad("the context starts at the wrong height"));
++		}
++		// A header hash covers only the proof of work; the proof of work binds
++		// the rest of the header. So every context header has to pass it.
++		pow_verifier(&header).map_err(|_| bad("a context header has no valid proof of work"))?;
++		headers.push(header);
++		tip_bytes = raw;
++	}
++	if !rest.is_empty() {
++		return Err(bad("bytes after the context"));
++	}
++
++	let tip = headers.last().expect("at least one header");
++	if tip.height != endpoint.height()
++		|| tip.hash().as_bytes()[..] != endpoint.header_hash()[..]
++		|| tip.total_difficulty().to_num() != endpoint.total_work()
++	{
++		return Err(bad("the context does not end at the endpoint of the receipt"));
++	}
++	// The pinned program proves Mainnet history only.
++	if genesis.hash() != crate::core::genesis::genesis_main().hash() {
++		return Err(bad("the receipt is for Mainnet, this node is on another chain"));
++	}
++
++	// The context hash of grin-rfcs#96: the endpoint header, then for every
++	// header after the first its timestamp, its own work, its secondary
++	// scaling and whether its proof is secondary, then the MMR peaks after
++	// the endpoint (computed here from the peaks before the context).
++	let mut rows = Blake2b::new(32);
++	rows.update(b"GRIN history checkpoint v1");
++	rows.update(tip_bytes);
++	let mut previous = 0u64;
++	for (index, header) in headers.iter().enumerate() {
++		let total = header.total_difficulty().to_num();
++		if index > 0 {
++			let timestamp = u64::try_from(header.timestamp.timestamp())
++				.map_err(|_| bad("a context header has a time before 1970"))?;
++			let work = total
++				.checked_sub(previous)
++				.ok_or_else(|| bad("the total work goes down in the context"))?;
++			rows.update(&timestamp.to_be_bytes());
++			rows.update(&work.to_be_bytes());
++			rows.update(&header.pow.secondary_scaling.to_be_bytes());
++			rows.update(&[u8::from(header.pow.is_secondary())]);
++		}
++		previous = total;
++	}
++	let after = peaks_after(first, &peaks, &headers)?;
++	for peak in &after {
++		rows.update(peak.as_bytes());
++	}
++	if rows.finalize().as_bytes()[..] != endpoint.context_commitment()[..] {
++		return Err(bad("the context is not the one the receipt commits to"));
++	}
++
++	// The header MMR can be started at an even number of leaves only. A
++	// context that starts at an odd height has its first header folded into
++	// the peaks; the node then holds one header fewer in its MMR.
++	let (first, peaks, below) = if first % 2 == 1 {
++		let folded = peaks_after(first, &peaks, &headers[..1])?;
++		(first + 1, folded, Some(headers.remove(0)))
++	} else {
++		(first, peaks, None)
++	};
++	if headers.is_empty() {
++		return Err(bad("the context is too short"));
++	}
++
++	Ok(HistoryPoint {
++		first,
++		peaks,
++		headers,
++		below,
++		root: Hash::from_vec(&endpoint.header_root()),
++		kernels: None,
++	})
++}
++
++/// The peaks of the header MMR after the context headers, from the peaks
++/// before them: the plain MMR append, in memory.
++#[cfg(feature = "history-point")]
++fn peaks_after(first: u64, before: &[Hash], headers: &[BlockHeader]) -> Result<Vec<Hash>, Error> {
++	use crate::core::core::pmmr;
++	use crate::core::ser::PMMRIndexHashable;
++
++	if before.len() != first.count_ones() as usize {
++		return Err(Error::Other(
++			"history point: wrong number of header MMR peaks".to_string(),
++		));
++	}
++	let mut peaks = before.to_vec();
++	for header in headers {
++		let leaves = header.height;
++		let mut pos = pmmr::insertion_to_pmmr_index(leaves);
++		let mut node = header.hash_with_index(pos);
++		let mut pending = leaves;
++		while pending & 1 == 1 {
++			pos += 1;
++			let left = peaks.pop().expect("a peak for every set bit");
++			node = (left, node).hash_with_index(pos);
++			pending >>= 1;
++		}
++		peaks.push(node);
++	}
++	Ok(peaks)
++}
+diff --git a/chain/src/lib.rs b/chain/src/lib.rs
+index ffa6c0f..ea3a914 100644
+--- a/chain/src/lib.rs
++++ b/chain/src/lib.rs
+@@ -37,6 +37,8 @@ use grin_util as util;
+ 
+ mod chain;
+ mod error;
++pub mod history_point;
++pub mod old_rangeproofs;
+ pub mod linked_list;
+ pub mod pibd_params;
+ pub mod pihd_params;
+diff --git a/chain/src/old_rangeproofs.rs b/chain/src/old_rangeproofs.rs
+new file mode 100644
+index 0000000..6860689
+--- /dev/null
++++ b/chain/src/old_rangeproofs.rs
+@@ -0,0 +1,130 @@
++// Copyright 2026 The Grin Developers
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//! Range proofs of old outputs, fetched when asked for.
++//!
++//! A node whose state was taken without the range proofs of the outputs that
++//! existed before it (light state, levels 2 and 3) cannot give a wallet those
++//! proofs, and a wallet restored from a seed needs them to find its outputs.
++//! They are then fetched for the time of the search: segments of the range
++//! proof MMR at the header peers serve the state at now, each checked against
++//! the range proof root in that header with the bitmap of the outputs unspent
++//! at it. Nothing is written to disk, and what has been read is let go.
++
++use crate::core::core::hash::Hash;
++use crate::core::core::pmmr;
++use crate::core::core::{BlockHeader, Segment, SegmentIdentifier};
++use crate::error::Error;
++use crate::util::secp::pedersen::RangeProof;
++use croaring::Bitmap;
++use std::collections::{HashMap, HashSet};
++
++/// Height of the segments asked for (2048 leaves).
++pub const SEGMENT_HEIGHT: u8 = crate::pibd_params::RANGEPROOF_SEGMENT_HEIGHT;
++
++/// The proofs held for one search.
++pub struct OldRangeProofs {
++	header: BlockHeader,
++	bitmap: Bitmap,
++	wanted: HashSet<u64>,
++	done: HashSet<u64>,
++	proofs: HashMap<u64, RangeProof>,
++}
++
++impl OldRangeProofs {
++	/// For segments at `header`, with the bitmap of the outputs unspent at it.
++	pub fn new(header: BlockHeader, bitmap: Bitmap) -> OldRangeProofs {
++		OldRangeProofs {
++			header,
++			bitmap,
++			wanted: HashSet::new(),
++			done: HashSet::new(),
++			proofs: HashMap::new(),
++		}
++	}
++
++	/// The header the segments are asked at.
++	pub fn header(&self) -> &BlockHeader {
++		&self.header
++	}
++
++	/// The segment that holds the leaf at this position of the MMR.
++	pub fn segment_of(pos0: u64) -> u64 {
++		pmmr::n_leaves(pos0 + 1).saturating_sub(1) >> SEGMENT_HEIGHT
++	}
++
++	/// Whether a leaf at this position is covered by the header at all (an
++	/// output created after it is not, and its proof is in the node's own state).
++	pub fn covers(&self, pos0: u64) -> bool {
++		pos0 < self.header.output_mmr_size
++	}
++
++	/// Note that this segment has been asked for. False if it is here already.
++	pub fn want(&mut self, idx: u64) -> bool {
++		if self.done.contains(&idx) {
++			return false;
++		}
++		self.wanted.insert(idx);
++		true
++	}
++
++	/// Whether this segment has arrived.
++	pub fn has(&self, idx: u64) -> bool {
++		self.done.contains(&idx)
++	}
++
++	/// A segment from a peer. Taken only if it was asked for, at this header;
++	/// kept only if it passes the node's own check against the range proof
++	/// root of the header. Only the leaves that check reads are kept: those
++	/// of outputs unspent at the header. Returns whether the segment was
++	/// meant for this search (and so is not one for the state download).
++	pub fn accept(&mut self, hash: Hash, segment: &Segment<RangeProof>) -> Result<bool, Error> {
++		use crate::core::core::hash::Hashed;
++		let id: SegmentIdentifier = segment.identifier();
++		if hash != self.header.hash() || id.height != SEGMENT_HEIGHT || !self.wanted.contains(&id.idx)
++		{
++			return Ok(false);
++		}
++		segment.validate(
++			self.header.output_mmr_size,
++			Some(&self.bitmap),
++			self.header.range_proof_root,
++		)?;
++		for (pos0, proof) in segment.leaf_iter() {
++			if let Some(leaf) = pmmr::pmmr_leaf_to_insertion_index(pos0) {
++				if self.bitmap.contains(leaf as u32) {
++					self.proofs.insert(pos0, proof.clone());
++				}
++			}
++		}
++		self.wanted.remove(&id.idx);
++		self.done.insert(id.idx);
++		Ok(true)
++	}
++
++	/// The proof of the output at this position, if its segment has arrived.
++	pub fn get(&self, pos0: u64) -> Option<RangeProof> {
++		self.proofs.get(&pos0).cloned()
++	}
++
++	/// Let go of everything below this position: the search has moved past it.
++	pub fn release_below(&mut self, pos0: u64) {
++		self.proofs.retain(|p, _| *p >= pos0);
++	}
++
++	/// Number of proofs held.
++	pub fn held(&self) -> usize {
++		self.proofs.len()
++	}
++}
+diff --git a/chain/src/store.rs b/chain/src/store.rs
+index 1867861..d2f0ea4 100644
+--- a/chain/src/store.rs
++++ b/chain/src/store.rs
+@@ -308,6 +308,12 @@ impl<'a> Batch<'a> {
+ 		Ok(())
+ 	}
+ 
++	/// Delete a block header. Used when a node folds the headers below its
++	/// own anchor into the header MMR peaks.
++	pub fn delete_block_header(&mut self, bh: &Hash) -> Result<(), Error> {
++		self.db.delete(Some(BLOCK_HEADER_PREFIX), bh.as_ref())
++	}
++
+ 	/// Save block header to db.
+ 	pub fn save_block_header(&mut self, header: &BlockHeader) -> Result<(), Error> {
+ 		let hash = header.hash();
+diff --git a/chain/src/txhashset/desegmenter.rs b/chain/src/txhashset/desegmenter.rs
+index b2e9d5c..2108811 100644
+--- a/chain/src/txhashset/desegmenter.rs
++++ b/chain/src/txhashset/desegmenter.rs
+@@ -45,6 +45,17 @@ pub struct Desegmenter {
+ 	store: Arc<store::ChainStore>,
+ 
+ 	genesis: BlockHeader,
++	/// Height of the lowest header held (above 0 after a start from a history point).
++	header_floor: u64,
++	/// Height of the header the kernel MMR was started at from a kernel
++	/// receipt (0 if it was not): the kernel MMR cannot be rewound below it.
++	kernel_floor: u64,
++	/// Light state: where to record it. With this set the kernel history is
++	/// not downloaded; the kernel MMR is built from its last segment.
++	light_state: Option<std::path::PathBuf>,
++	/// Light state level: 1 without the kernel history, 2 also without the
++	/// range proofs from before the state.
++	light_level: u8,
+ 
+ 	default_bitmap_segment_height: u8,
+ 	default_output_segment_height: u8,
+@@ -81,6 +92,10 @@ impl Desegmenter {
+ 		archive_header: BlockHeader,
+ 		genesis: BlockHeader,
+ 		store: Arc<store::ChainStore>,
++		header_floor: u64,
++		kernel_floor: u64,
++		light_state: Option<std::path::PathBuf>,
++		light_level: u8,
+ 	) -> Desegmenter {
+ 		trace!("Creating new desegmenter");
+ 		let mut retval = Desegmenter {
+@@ -89,9 +104,19 @@ impl Desegmenter {
+ 			archive_header,
+ 			store,
+ 			genesis,
++			header_floor,
++			kernel_floor,
++			light_state,
++			light_level,
+ 			bitmap_accumulator: BitmapAccumulator::new(),
+ 			default_bitmap_segment_height: pibd_params::BITMAP_SEGMENT_HEIGHT,
+-			default_output_segment_height: pibd_params::OUTPUT_SEGMENT_HEIGHT,
++			// Level 3: peers serve output segments up to height 15 (32768
++			// leaves); asking for those takes sixteen times fewer requests.
++			default_output_segment_height: if light_level == 3 {
++				15
++			} else {
++				pibd_params::OUTPUT_SEGMENT_HEIGHT
++			},
+ 			default_rangeproof_segment_height: pibd_params::RANGEPROOF_SEGMENT_HEIGHT,
+ 			default_kernel_segment_height: pibd_params::KERNEL_SEGMENT_HEIGHT,
+ 			segment_apply_batch_size: pibd_params::SEGMENT_APPLY_BATCH_SIZE,
+@@ -103,7 +128,11 @@ impl Desegmenter {
+ 			bitmap_mmr_leaf_count: 0,
+ 			bitmap_mmr_size: 0,
+ 
+-			max_cached_segments: pibd_params::MAX_CACHED_SEGMENTS,
++			max_cached_segments: if light_level == 3 {
++				64
++			} else {
++				pibd_params::MAX_CACHED_SEGMENTS
++			},
+ 
+ 			bitmap_cache: None,
+ 
+@@ -185,7 +214,9 @@ impl Desegmenter {
+ 			header_pmmr.get_last_covered_header(
+ 				latest_output_size,
+ 				local_kernel_mmr_size,
+-				self.latest_block_height,
++				// Headers below a history point are not held: the search
++				// for the last covered header starts at the first one held.
++				std::cmp::max(self.latest_block_height, self.header_floor),
+ 				self.store.clone(),
+ 			)
+ 		};
+@@ -214,6 +245,16 @@ impl Desegmenter {
+ 				// All is complete
+ 				return Ok(true);
+ 			}
++		} else if self.header_floor > 0 {
++			// The state downloaded so far ends below the history point, so
++			// no held header describes it yet: report the leaf count only.
++			status.update_pibd_progress(
++				false,
++				false,
++				completed_leaves,
++				self.latest_block_height,
++				&self.archive_header,
++			);
+ 		}
+ 
+ 		Ok(false)
+@@ -260,8 +301,17 @@ impl Desegmenter {
+ 			let mut count = 0;
+ 			let mut current = self.archive_header.clone();
+ 			let total = current.height;
++			// As in Chain::validate_kernel_history: no headers below the floor.
++			// With a kernel MMR started from a kernel receipt: none below its
++			// endpoint either, whose root the receipt itself gave.
++			let mut floor = std::cmp::max(self.header_floor, self.kernel_floor);
++			if self.light_state.is_some() {
++				// Light state: the kernel MMR was just built to the root of
++				// the archive header; there is nothing below it to rewind to.
++				floor = self.archive_header.height;
++			}
+ 			txhashset::rewindable_kernel_view(&txhashset, |view, batch| {
+-				while current.height > 0 {
++				while current.height > floor {
+ 					view.rewind(&current)?;
+ 					view.validate_root()?;
+ 					current = batch.get_previous_header(&current)?;
+@@ -312,6 +362,7 @@ impl Desegmenter {
+ 			let mut header_pmmr = self.header_pmmr.write();
+ 			let mut txhashset = self.txhashset.write();
+ 			let mut batch = self.store.batch()?;
++			let mut light: Option<crate::history_point::LightState> = None;
+ 			txhashset::extending(
+ 				&mut header_pmmr,
+ 				&mut txhashset,
+@@ -320,11 +371,38 @@ impl Desegmenter {
+ 					let extension = &mut ext.extension;
+ 					extension.rewind(&self.archive_header, batch)?;
+ 
++					// Light state: the kernel history is absent. Its sum is
++					// taken from the UTXO set, and recorded before anything
++					// is committed.
++					if let Some(path) = &self.light_state {
++						let kernels_from = self.last_kernel_segment().segment_pos_range(
++							self.archive_header.kernel_mmr_size,
++						);
++						let absent = extension.assume_light_kernel_sum(
++							&self.genesis,
++							&self.archive_header,
++							kernels_from.0,
++						)?;
++						light = Some(crate::history_point::LightState {
++							height: self.archive_header.height,
++							kernels_from: kernels_from.0,
++							sum: absent.0,
++							level: self.light_level,
++						});
++						crate::history_point::write_light_state(path, light.as_ref().unwrap())?;
++					}
++
+ 					// Validate the extension, generating the utxo_sum and kernel_sum.
+ 					// Full validation, including rangeproofs and kernel signature verification.
++					// Light state, level 2: the range proofs from before the
++					// state are not held, so they are not verified.
++					let without_rangeproofs = self.light_state.is_some() && self.light_level >= 2;
++					if without_rangeproofs {
++						extension.verify_kernel_signatures(&*status, Some(stop_state.clone()))?;
++					}
+ 					let (utxo_sum, kernel_sum) = extension.validate(
+ 						&self.genesis,
+-						false,
++						without_rangeproofs,
+ 						&*status,
+ 						Some(last_rangeproof_validation_pos),
+ 						None,
+@@ -352,6 +430,12 @@ impl Desegmenter {
+ 			if stop_state.is_stopped() {
+ 				return Ok(());
+ 			}
++			if let Some(light) = light {
++				txhashset.set_light_kernels_from(Some(light.kernels_from));
++				txhashset.set_kernel_seed_sum(Some(
++					crate::util::secp::pedersen::Commitment::from_vec(light.sum.to_vec()),
++				));
++			}
+ 
+ 			debug!("desegmenter_validation: finished validating and rebuilding");
+ 			status.on_save();
+@@ -958,6 +1042,9 @@ impl Desegmenter {
+ 			segments.len(),
+ 			segments.first().map(|s| s.identifier().idx).unwrap_or(0)
+ 		);
++		let last_only = self.light_state.is_some() && self.light_level >= 2;
++		let mmr_size = self.archive_header.output_mmr_size;
++		let root = self.archive_header.range_proof_root;
+ 		let mut header_pmmr = self.header_pmmr.write();
+ 		let mut txhashset = self.txhashset.write();
+ 		let mut batch = self.store.batch()?;
+@@ -968,7 +1055,11 @@ impl Desegmenter {
+ 			|ext, _batch| {
+ 				let extension = &mut ext.extension;
+ 				for segment in segments {
+-					extension.apply_rangeproof_segment(segment)?;
++					if last_only {
++						extension.apply_last_rangeproof_segment(segment, mmr_size, root)?;
++					} else {
++						extension.apply_rangeproof_segment(segment)?;
++					}
+ 				}
+ 				Ok(())
+ 			},
+@@ -984,6 +1075,16 @@ impl Desegmenter {
+ 			local_rangeproof_mmr_size = txhashset.rangeproof_mmr_size();
+ 		}
+ 
++		// Light state, level 2: the last range proof segment only.
++		if self.light_state.is_some() && self.light_level >= 2 {
++			let total = SegmentIdentifier::count_segments_required(
++				self.archive_header.output_mmr_size,
++				self.default_rangeproof_segment_height,
++			) as u64;
++			return (local_rangeproof_mmr_size != self.archive_header.output_mmr_size)
++				.then(|| total.saturating_sub(1));
++		}
++
+ 		Self::next_required_segment_index(
+ 			SegmentType::RangeProof,
+ 			local_rangeproof_mmr_size,
+@@ -1035,6 +1136,9 @@ impl Desegmenter {
+ 			segments.len(),
+ 			first_idx
+ 		);
++		let light = self.light_state.is_some();
++		let kernel_mmr_size = self.archive_header.kernel_mmr_size;
++		let kernel_root = self.archive_header.kernel_root;
+ 		let mut header_pmmr = self.header_pmmr.write();
+ 		let mut txhashset = self.txhashset.write();
+ 		let mut batch = self.store.batch()?;
+@@ -1046,7 +1150,12 @@ impl Desegmenter {
+ 				let extension = &mut ext.extension;
+ 				for segment in segments {
+ 					let seg_idx = segment.identifier().idx;
+-					if let Err(e) = extension.apply_kernel_segment(segment) {
++					let applied = if light {
++						extension.apply_last_kernel_segment(segment, kernel_mmr_size, kernel_root)
++					} else {
++						extension.apply_kernel_segment(segment)
++					};
++					if let Err(e) = applied {
+ 						error!(
+ 							"pibd_desegmenter: failed to apply kernel segment idx {}: {}",
+ 							seg_idx, e
+@@ -1064,6 +1173,18 @@ impl Desegmenter {
+ 		Ok(())
+ 	}
+ 
++	/// The last segment of the kernel MMR at the archive header.
++	fn last_kernel_segment(&self) -> SegmentIdentifier {
++		let total = SegmentIdentifier::count_segments_required(
++			self.archive_header.kernel_mmr_size,
++			self.default_kernel_segment_height,
++		);
++		SegmentIdentifier {
++			height: self.default_kernel_segment_height,
++			idx: (total as u64).saturating_sub(1),
++		}
++	}
++
+ 	/// Return an identifier for the next segment we need for the kernel pmmr
+ 	fn next_required_kernel_segment_index(&self) -> Option<u64> {
+ 		let local_kernel_mmr_size;
+@@ -1072,6 +1193,13 @@ impl Desegmenter {
+ 			local_kernel_mmr_size = txhashset.kernel_mmr_size();
+ 		}
+ 
++		// Light state: one kernel segment only, the last. Its proof carries
++		// the rest of the kernel MMR in pruned form.
++		if self.light_state.is_some() {
++			return (local_kernel_mmr_size != self.archive_header.kernel_mmr_size)
++				.then(|| self.last_kernel_segment().idx);
++		}
++
+ 		Self::next_required_segment_index(
+ 			SegmentType::Kernel,
+ 			local_kernel_mmr_size,
+diff --git a/chain/src/txhashset/txhashset.rs b/chain/src/txhashset/txhashset.rs
+index 539f79b..f54236e 100644
+--- a/chain/src/txhashset/txhashset.rs
++++ b/chain/src/txhashset/txhashset.rs
+@@ -26,7 +26,7 @@ use crate::core::core::{
+ 	Block, BlockHeader, KernelFeatures, Output, OutputIdentifier, Segment, TxKernel,
+ };
+ use crate::core::global;
+-use crate::core::ser::{PMMRable, ProtocolVersion};
++use crate::core::ser::{PMMRIndexHashable, PMMRable, ProtocolVersion};
+ use crate::error::Error;
+ use crate::linked_list::{ListIndex, PruneableListIndex, RewindableListIndex};
+ use crate::store::{self, Batch, ChainStore};
+@@ -249,14 +249,58 @@ pub struct TxHashSet {
+ 
+ 	// chain store used as index of commitments to MMR positions
+ 	commit_index: Arc<ChainStore>,
++
++	// Kernels whose signatures a verified kernel receipt covers: how many,
++	// from the first, and the root of the kernel MMR over exactly those.
++	proven_kernels: Option<(u64, Hash)>,
++
++	// Sum of the excesses of the kernels a kernel MMR started from a kernel
++	// receipt does not hold.
++	kernel_seed_sum: Option<Commitment>,
++
++	// Light state: the kernel MMR holds kernels from this position on only.
++	light_kernels_from: Option<u64>,
+ }
+ 
+ impl TxHashSet {
++	/// Tell the txhashset that its kernel MMR holds no kernels below this
++	/// position (light state: the kernel history was not downloaded).
++	pub fn set_light_kernels_from(&mut self, pos0: Option<u64>) {
++		self.light_kernels_from = pos0;
++	}
++
++	/// Tell the txhashset that its kernel MMR starts from the peaks of a
++	/// verified kernel receipt, and what the excesses below them sum to.
++	pub fn set_kernel_seed_sum(&mut self, sum: Option<Commitment>) {
++		self.kernel_seed_sum = sum;
++	}
++
++	/// Tell the txhashset that the signatures of its first `kernels` kernels
++	/// are covered by a verified kernel receipt for the kernel MMR with this
++	/// root. `validate` then checks that its kernel MMR starts with exactly
++	/// those kernels and verifies the signatures of the later ones only.
++	pub fn set_proven_kernels(&mut self, proven: Option<(u64, Hash)>) {
++		self.proven_kernels = proven;
++	}
++
+ 	/// Open an existing or new set of backends for the TxHashSet
+ 	pub fn open(
+ 		root_dir: String,
+ 		commit_index: Arc<ChainStore>,
+ 		header: Option<&BlockHeader>,
++	) -> Result<TxHashSet, Error> {
++		TxHashSet::open_with(root_dir, commit_index, header, false)
++	}
++
++	/// As `open`. With `kernels_seeded` the kernel MMR is one that starts
++	/// from the peaks of a kernel receipt: its backend holds them as pruned
++	/// subtrees, so it is opened prunable, and its first kernel is not there
++	/// to tell the protocol version by.
++	pub fn open_with(
++		root_dir: String,
++		commit_index: Arc<ChainStore>,
++		header: Option<&BlockHeader>,
++		kernels_seeded: bool,
+ 	) -> Result<TxHashSet, Error> {
+ 		let output_pmmr_h = PMMRHandle::new(
+ 			Path::new(&root_dir)
+@@ -280,7 +324,19 @@ impl TxHashSet {
+ 		let bitmap_accumulator = TxHashSet::bitmap_accumulator(&output_pmmr_h)?;
+ 
+ 		let mut maybe_kernel_handle: Option<PMMRHandle<TxKernel>> = None;
+-		let versions = vec![ProtocolVersion(2), ProtocolVersion(1)];
++		let versions = if kernels_seeded {
++			maybe_kernel_handle = Some(PMMRHandle::new(
++				Path::new(&root_dir)
++					.join(TXHASHSET_SUBDIR)
++					.join(KERNEL_SUBDIR),
++				true,
++				ProtocolVersion(2),
++				None,
++			)?);
++			vec![]
++		} else {
++			vec![ProtocolVersion(2), ProtocolVersion(1)]
++		};
+ 		for version in versions {
+ 			let handle = PMMRHandle::new(
+ 				Path::new(&root_dir)
+@@ -327,6 +383,9 @@ impl TxHashSet {
+ 				kernel_pmmr_h,
+ 				bitmap_accumulator,
+ 				commit_index,
++				proven_kernels: None,
++				kernel_seed_sum: None,
++				light_kernels_from: None,
+ 			})
+ 		} else {
+ 			Err(Error::TxHashSetErr(
+@@ -453,6 +512,31 @@ impl TxHashSet {
+ 			.elements_from_pmmr_index(start_index, max_count, max_index)
+ 	}
+ 
++	/// The range proof at this position (from 0), if it is held.
++	pub fn rangeproof_at(&self, pos0: u64) -> Option<RangeProof> {
++		ReadonlyPMMR::at(&self.rproof_pmmr_h.backend, self.rproof_pmmr_h.size).get_data(pos0)
++	}
++
++	/// As `outputs_by_pmmr_index`, with the position (from 0) of each output.
++	pub fn outputs_with_pos(
++		&self,
++		start_index: u64,
++		max_count: u64,
++		max_index: Option<u64>,
++	) -> (u64, Vec<(u64, OutputIdentifier)>) {
++		let pmmr = ReadonlyPMMR::at(&self.output_pmmr_h.backend, self.output_pmmr_h.size);
++		let size = max_index.unwrap_or(self.output_pmmr_h.size);
++		let mut found = vec![];
++		let mut pos0 = start_index.saturating_sub(1);
++		while found.len() < max_count as usize && pos0 < size {
++			if let Some(output) = pmmr.get_data(pos0) {
++				found.push((pos0, output));
++			}
++			pos0 += 1;
++		}
++		(pos0, found)
++	}
++
+ 	/// size of output mmr
+ 	pub fn output_mmr_size(&self) -> u64 {
+ 		self.output_pmmr_h.size
+@@ -555,6 +639,11 @@ impl TxHashSet {
+ 		header_pmmr: &PMMRHandle<BlockHeader>,
+ 		batch: &mut Batch<'_>,
+ 	) -> Result<(), Error> {
++		// Nothing to rebuild without NRD. Checked before the header lookup: a
++		// node started from a history point may not hold the cutoff header.
++		if !global::is_nrd_enabled() {
++			return Ok(());
++		}
+ 		let head = batch.head()?;
+ 		let cutoff = head.height.saturating_sub(WEEK_HEIGHT * 2);
+ 		let cutoff_hash = header_pmmr.get_header_hash_by_height(cutoff)?;
+@@ -704,8 +793,17 @@ impl TxHashSet {
+ 		let max_height = batch.head()?.height;
+ 
+ 		let mut i = 0;
++		let mut any_header = false;
+ 		for search_height in 0..max_height {
+-			let hash = header_pmmr.get_header_hash_by_height(search_height + 1)?;
++			let hash = match header_pmmr.get_header_hash_by_height(search_height + 1) {
++				Ok(hash) => hash,
++				// A node started from a history point holds no headers below its
++				// floor. Outputs created there get the height of the first header
++				// held: not below their true height, and long past maturity.
++				Err(_) if !any_header => continue,
++				Err(e) => return Err(e),
++			};
++			any_header = true;
+ 			let h = batch.get_block_header(&hash)?;
+ 			while i < total_outputs {
+ 				let (commit, pos1) = outputs_pos[i];
+@@ -1058,6 +1156,15 @@ impl<'a> HeaderExtension<'a> {
+ 		if t.height > self.head.height {
+ 			return Ok(false);
+ 		}
++		// A header MMR started from a history point has no leaf for genesis:
++		// it lies under a pruned peak. The only header saved at height 0 is
++		// the genesis of this chain, and the point proves descent from it.
++		if t.height == 0 && self.get_header_hash_by_height(0).is_none() {
++			return Ok(batch
++				.get_block_header(&t.hash())
++				.map(|header| header.height == 0)
++				.unwrap_or(false));
++		}
+ 		let chain_header = self.get_header_by_height(t.height, batch)?;
+ 		Ok(chain_header.hash() == t.hash())
+ 	}
+@@ -1076,6 +1183,49 @@ impl<'a> HeaderExtension<'a> {
+ 		Ok(())
+ 	}
+ 
++	/// Start an empty header MMR from the peaks of a prefix of `leaves` headers
++	/// that was verified elsewhere (a history point). Each peak goes in as a
++	/// pruned subtree, the way PIBD adds pruned parts of the output MMR, so the
++	/// backend has to be prunable. Headers are applied after it as usual.
++	pub fn seed_peaks(&mut self, leaves: u64, peaks: &[Hash]) -> Result<(), Error> {
++		if self.pmmr.size != 0 {
++			return Err(Error::Other("header MMR is not empty".to_string()));
++		}
++		// With an odd number of leaves the last peak is a single leaf. The
++		// backend keeps a data record for every leaf that is not under a pruned
++		// subtree of height one or more, and there is no record to give it.
++		if leaves % 2 == 1 {
++			return Err(Error::Other("header MMR cannot be seeded at an odd size".to_string()));
++		}
++		let size = pmmr::insertion_to_pmmr_index(leaves);
++		let positions = pmmr::peaks(size);
++		if positions.len() != peaks.len() {
++			return Err(Error::Other("wrong number of header MMR peaks".to_string()));
++		}
++		for (pos0, hash) in positions.into_iter().zip(peaks) {
++			self.pmmr
++				.push_pruned_subtree(*hash, pos0)
++				.map_err(Error::TxHashSetErr)?;
++		}
++		if self.pmmr.size != size {
++			return Err(Error::Other("header MMR peaks do not fit".to_string()));
++		}
++		Ok(())
++	}
++
++	/// Prune the leaves of the headers at heights `from..to`. The backend
++	/// folds them into pruned subtrees when it is compacted; with the part
++	/// below `from` pruned already, what is left below `to` are the peaks of
++	/// the MMR over the first `to` headers.
++	pub fn prune_range(&mut self, from: u64, to: u64) -> Result<(), Error> {
++		for height in from..to {
++			self.pmmr
++				.prune(pmmr::insertion_to_pmmr_index(height))
++				.map_err(Error::TxHashSetErr)?;
++		}
++		Ok(())
++	}
++
+ 	/// Rewind the header extension to the specified header.
+ 	/// Note the close relationship between header height and insertion index.
+ 	pub fn rewind(&mut self, header: &BlockHeader) -> Result<(), Error> {
+@@ -1145,6 +1295,15 @@ pub struct Extension<'a> {
+ 	bitmap_accumulator: BitmapAccumulator,
+ 	bitmap_cache: Bitmap,
+ 
++	/// Kernels covered by a verified kernel receipt (count, MMR root).
++	proven_kernels: Option<(u64, Hash)>,
++
++	/// Sum of the excesses of the kernels a seeded kernel MMR does not hold.
++	kernel_seed_sum: Option<Commitment>,
++
++	/// Light state: first position of the kernel MMR that holds a kernel.
++	light_kernels_from: Option<u64>,
++
+ 	/// Rollback flag.
+ 	rollback: bool,
+ }
+@@ -1166,6 +1325,11 @@ impl<'a> Committed for Extension<'a> {
+ 
+ 	fn kernels_committed(&self) -> Vec<Commitment> {
+ 		let mut commitments = vec![];
++		// The kernels below the peaks of a kernel receipt are not here; the
++		// receipt proves what their excesses sum to.
++		if let Some(sum) = self.kernel_seed_sum {
++			commitments.push(sum);
++		}
+ 		for n in 0..self.kernel_pmmr.unpruned_size() {
+ 			if pmmr::is_leaf(n) {
+ 				if let Some(kernel) = self.kernel_pmmr.get_data(n) {
+@@ -1186,6 +1350,9 @@ impl<'a> Extension<'a> {
+ 			kernel_pmmr: PMMR::at(&mut trees.kernel_pmmr_h.backend, trees.kernel_pmmr_h.size),
+ 			bitmap_accumulator: trees.bitmap_accumulator.clone(),
+ 			bitmap_cache: trees.bitmap_accumulator.as_bitmap().unwrap_or_default(),
++			proven_kernels: trees.proven_kernels,
++			kernel_seed_sum: trees.kernel_seed_sum,
++			light_kernels_from: trees.light_kernels_from,
+ 			rollback: false,
+ 		}
+ 	}
+@@ -1231,6 +1398,10 @@ impl<'a> Extension<'a> {
+ 	pub fn reset_prune_lists(&mut self) {
+ 		self.output_pmmr.reset_prune_list();
+ 		self.rproof_pmmr.reset_prune_list();
++		// A kernel MMR that starts from pruned subtrees (light state).
++		if self.light_kernels_from.is_some() {
++			self.kernel_pmmr.reset_prune_list();
++		}
+ 	}
+ 
+ 	/// Apply a new block to the current txhashet extension (output, rangeproof, kernel MMRs).
+@@ -1535,6 +1706,193 @@ impl<'a> Extension<'a> {
+ 		Ok(())
+ 	}
+ 
++	/// Start the kernel MMR from the peaks of a verified kernel receipt: each
++	/// peak goes in as a pruned subtree, and kernels are applied after them as
++	/// usual. Whatever the kernel MMR held is dropped first (a fresh node has
++	/// the genesis kernel there). The root must be the one the receipt names.
++	pub fn seed_kernel_peaks(
++		&mut self,
++		leaves: u64,
++		peaks: &[Hash],
++		root: Hash,
++	) -> Result<(), Error> {
++		// As for the header MMR: a last peak that is a single leaf would need
++		// a data record, and there is none.
++		if leaves == 0 || leaves % 2 == 1 {
++			return Err(Error::Other(
++				"kernel MMR cannot be seeded at an odd number of kernels".to_string(),
++			));
++		}
++		let size = pmmr::insertion_to_pmmr_index(leaves);
++		let positions = pmmr::peaks(size);
++		if positions.len() != peaks.len() {
++			return Err(Error::Other("wrong number of kernel MMR peaks".to_string()));
++		}
++		self.kernel_pmmr
++			.rewind(0, &Bitmap::new())
++			.map_err(Error::TxHashSetErr)?;
++		self.kernel_pmmr.reset_prune_list();
++		for (pos0, hash) in positions.into_iter().zip(peaks) {
++			self.kernel_pmmr
++				.push_pruned_subtree(*hash, pos0)
++				.map_err(Error::TxHashSetErr)?;
++		}
++		if self.kernel_pmmr.size != size {
++			return Err(Error::Other("kernel MMR peaks do not fit".to_string()));
++		}
++		if self.kernel_pmmr.root().map_err(|_| Error::InvalidRoot)? != root {
++			return Err(Error::Other(
++				"kernel MMR peaks do not give the root of the kernel receipt".to_string(),
++			));
++		}
++		Ok(())
++	}
++
++	/// Light state: build the whole kernel MMR from its last segment alone.
++	/// The proof of that segment holds the roots of everything to the left of
++	/// it; they go in as pruned subtrees, the kernels of the segment after
++	/// them. The result must be the kernel MMR the header names, so nothing is
++	/// taken on trust about the MMR itself. What is not there is the kernels
++	/// below the segment: their signatures and their sum are not checked.
++	pub fn apply_last_kernel_segment(
++		&mut self,
++		segment: Segment<TxKernel>,
++		mmr_size: u64,
++		root: Hash,
++	) -> Result<(), Error> {
++		let subtrees = segment.left_subtrees(mmr_size)?;
++		let (_sid, _hash_pos, _hashes, leaf_pos, leaf_data, _proof) = segment.parts();
++		let (hash_pos, hashes): (Vec<u64>, Vec<Hash>) = subtrees.into_iter().unzip();
++
++		self.kernel_pmmr
++			.rewind(0, &Bitmap::new())
++			.map_err(Error::TxHashSetErr)?;
++		self.kernel_pmmr.reset_prune_list();
++		for insert in self.sort_pmmr_hashes_and_leaves(hash_pos, leaf_pos, None) {
++			match insert {
++				OrderedHashLeafNode::Hash(idx, pos0) => {
++					self.kernel_pmmr
++						.push_pruned_subtree(hashes[idx], pos0)
++						.map_err(Error::TxHashSetErr)?;
++				}
++				OrderedHashLeafNode::Leaf(idx, pos0) => {
++					if pos0 != self.kernel_pmmr.size {
++						return Err(Error::InvalidSegment(
++							"kernel segment does not follow the subtrees of its proof".to_string(),
++						));
++					}
++					self.kernel_pmmr
++						.push(&leaf_data[idx])
++						.map_err(Error::TxHashSetErr)?;
++				}
++			}
++		}
++		if self.kernel_pmmr.size != mmr_size
++			|| self.kernel_pmmr.root().map_err(|_| Error::InvalidRoot)? != root
++		{
++			return Err(Error::InvalidSegment(
++				"last kernel segment does not give the kernel MMR of the header".to_string(),
++			));
++		}
++		Ok(())
++	}
++
++	/// Light state, when the state is to be downloaded again: empty the range
++	/// proof MMR and the kernel MMR and put the genesis block's leaves back.
++	///
++	/// In a light state these two MMRs begin with pruned subtrees, so the
++	/// ordinary rewind to genesis leaves the first stored hash and record in
++	/// place of the genesis leaf, and segments applied after that (which skip
++	/// the genesis leaf as already there) would build on the wrong hash.
++	pub fn clear_light_mmrs(&mut self, genesis: &Block) -> Result<(), Error> {
++		self.rproof_pmmr.reset_prune_list();
++		self.rproof_pmmr
++			.rewind(0, &Bitmap::new())
++			.map_err(Error::TxHashSetErr)?;
++		self.kernel_pmmr.reset_prune_list();
++		self.kernel_pmmr
++			.rewind(0, &Bitmap::new())
++			.map_err(Error::TxHashSetErr)?;
++		for output in genesis.outputs() {
++			self.rproof_pmmr
++				.push(&output.proof())
++				.map_err(Error::TxHashSetErr)?;
++		}
++		for kernel in genesis.kernels() {
++			self.kernel_pmmr.push(kernel).map_err(Error::TxHashSetErr)?;
++		}
++		Ok(())
++	}
++
++	/// Light state, level 2: build the range proof MMR from its last segment
++	/// alone, as `apply_last_kernel_segment` does for kernels. The range
++	/// proofs of outputs created before that segment are then not held, and
++	/// not verified.
++	pub fn apply_last_rangeproof_segment(
++		&mut self,
++		segment: Segment<RangeProof>,
++		mmr_size: u64,
++		root: Hash,
++	) -> Result<(), Error> {
++		let (_, last) = segment.identifier().segment_pos_range(mmr_size);
++		let (_, unpruned_pos) = segment.first_unpruned_parent(mmr_size, Some(&self.bitmap_cache))?;
++		if unpruned_pos != 1 + last {
++			return Err(Error::InvalidSegment(
++				"last range proof segment is pruned as a whole".to_string(),
++			));
++		}
++		let subtrees = segment.left_subtrees(mmr_size)?;
++		self.rproof_pmmr
++			.rewind(0, &Bitmap::new())
++			.map_err(Error::TxHashSetErr)?;
++		self.rproof_pmmr.reset_prune_list();
++		for (pos0, hash) in subtrees {
++			self.rproof_pmmr
++				.push_pruned_subtree(hash, pos0)
++				.map_err(Error::TxHashSetErr)?;
++		}
++		self.apply_rangeproof_segment(segment)?;
++		if self.rproof_pmmr.unpruned_size() != mmr_size
++			|| self.rproof_pmmr.root().map_err(|_| Error::InvalidRoot)? != root
++		{
++			return Err(Error::InvalidSegment(
++				"last range proof segment does not give the range proof MMR of the header"
++					.to_string(),
++			));
++		}
++		Ok(())
++	}
++
++	/// Light state: with the kernel history absent, the sum of the kernel
++	/// excesses cannot be checked against the UTXO set. It is taken from the
++	/// UTXO set: what the excesses of the absent kernels must sum to for the
++	/// chain to balance at `header`. From here on the sums are checked block
++	/// by block as usual. Returns that sum of the absent kernels.
++	pub fn assume_light_kernel_sum(
++		&mut self,
++		genesis: &BlockHeader,
++		header: &BlockHeader,
++		kernels_from: u64,
++	) -> Result<Commitment, Error> {
++		self.kernel_seed_sum = None;
++		self.light_kernels_from = Some(kernels_from);
++		let utxo_sum = self.sum_commitments(header.total_overage(genesis.kernel_mmr_size > 0))?;
++		let mut negative = self.kernels_committed();
++		{
++			let offset = header.total_kernel_offset();
++			if offset != crate::keychain::BlindingFactor::zero() {
++				let secp = secp_static::static_secp_instance();
++				let secp = secp.lock();
++				let key = offset.secret_key(&secp).map_err(|e| Error::Other(e.to_string()))?;
++				negative.push(secp.commit(0, key).map_err(|e| Error::Other(e.to_string()))?);
++			}
++		}
++		let absent = crate::core::core::committed::sum_commits(vec![utxo_sum], negative)
++			.map_err(|e| Error::Other(format!("light kernel sum: {}", e)))?;
++		self.kernel_seed_sum = Some(absent);
++		Ok(absent)
++	}
++
+ 	/// Push kernel onto MMR (hash and data files).
+ 	fn apply_kernel(&mut self, kernel: &TxKernel) -> Result<u64, Error> {
+ 		let pos = self.kernel_pmmr.push(kernel).map_err(Error::TxHashSetErr)?;
+@@ -1900,7 +2258,42 @@ impl<'a> Extension<'a> {
+ 		)
+ 	}
+ 
+-	fn verify_kernel_signatures(
++	/// The size of the part of the kernel MMR covered by a kernel receipt: 0
++	/// without one. With one, the MMR over the first `kernels` leaves must have
++	/// the root the receipt commits to; anything else is an error, because the
++	/// receipt would then be about other kernels than the ones held here.
++	fn proven_kernel_prefix(&self) -> Result<u64, Error> {
++		let Some((kernels, root)) = self.proven_kernels else {
++			return Ok(0);
++		};
++		let size = pmmr::insertion_to_pmmr_index(kernels);
++		if kernels == 0 || size > self.kernel_pmmr.unpruned_size() {
++			return Err(Error::Other(
++				"kernel receipt covers more kernels than the kernel MMR holds".to_string(),
++			));
++		}
++		// The root of an MMR of this size: its peaks, bagged right to left.
++		let mut bagged: Option<Hash> = None;
++		for pos0 in pmmr::peaks(size).into_iter().rev() {
++			let peak = self
++				.kernel_pmmr
++				.get_from_file(pos0)
++				.ok_or_else(|| Error::Other("kernel MMR peak missing".to_string()))?;
++			bagged = Some(match bagged {
++				None => peak,
++				Some(right) => (peak, right).hash_with_index(size),
++			});
++		}
++		if bagged != Some(root) {
++			return Err(Error::Other(
++				"kernel MMR does not start with the kernels of the kernel receipt".to_string(),
++			));
++		}
++		Ok(size)
++	}
++
++	/// Verify the signatures of the kernels held and not covered by a receipt.
++	pub fn verify_kernel_signatures(
+ 		&self,
+ 		status: &dyn TxHashsetWriteStatus,
+ 		stop_state: Option<Arc<StopState>>,
+@@ -1911,7 +2304,19 @@ impl<'a> Extension<'a> {
+ 		let mut kern_count = 0;
+ 		let total_kernels = pmmr::n_leaves(self.kernel_pmmr.unpruned_size());
+ 		let mut tx_kernels: Vec<TxKernel> = Vec::with_capacity(KERNEL_BATCH_SIZE);
+-		for n in 0..self.kernel_pmmr.unpruned_size() {
++		// Kernels covered by a kernel receipt are not verified again, but only
++		// once this MMR is shown to start with exactly those kernels.
++		let first_unproven = self.proven_kernel_prefix()?;
++		if first_unproven > 0 {
++			kern_count = pmmr::n_leaves(first_unproven);
++			debug!(
++				"txhashset: verify_kernel_signatures: {} signatures covered by the kernel receipt",
++				kern_count,
++			);
++		}
++		// Light state: there are no kernels below this position to verify.
++		let first_unproven = std::cmp::max(first_unproven, self.light_kernels_from.unwrap_or(0));
++		for n in first_unproven..self.kernel_pmmr.unpruned_size() {
+ 			if pmmr::is_leaf(n) {
+ 				let kernel = self
+ 					.kernel_pmmr
+diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
+new file mode 100644
+index 0000000..35d89e3
+--- /dev/null
++++ b/chain/tests/history_point.rs
+@@ -0,0 +1,235 @@
++// Copyright 2026 The Grin Developers
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//! A node with no headers starts from a real Mainnet history point.
++//! Needs the point file: GRIN_HISTORY_POINT=<path> cargo test --features history-point --test history_point
++#![cfg(feature = "history-point")]
++
++use grin_chain as chain;
++use grin_core as core;
++
++use self::chain::types::NoopAdapter;
++use self::chain::Chain;
++use self::core::core::hash::Hashed;
++use self::core::global::{self, ChainTypes};
++use self::core::{genesis, pow};
++use std::sync::Arc;
++use std::{env, fs};
++
++fn start(dir: &str, point: Option<&[u8]>) -> Result<Chain, chain::Error> {
++	start_with_kernels(dir, point, None)
++}
++
++fn start_with_kernels(
++	dir: &str,
++	point: Option<&[u8]>,
++	kernels: Option<&[u8]>,
++) -> Result<Chain, chain::Error> {
++	Chain::init_with_history_point(
++		dir.to_string(),
++		Arc::new(NoopAdapter {}),
++		genesis::genesis_main(),
++		pow::verify_size,
++		false,
++		None,
++		point,
++		kernels,
++		None,
++		0,
++	)
++}
++
++/// The mechanism under `skip_proven_kernels`: a kernel MMR that starts from
++/// peaks. It needs no receipt, so any hashes serve as peaks here.
++#[test]
++fn a_kernel_mmr_starts_from_peaks() {
++	use crate::chain::history_point::bag_peaks;
++	use crate::chain::store::ChainStore;
++	use crate::chain::txhashset::{self, PMMRHandle, TxHashSet};
++	use crate::core::core::hash::Hash;
++	use crate::core::core::BlockHeader;
++	use crate::core::ser::ProtocolVersion;
++	use std::path::Path;
++
++	global::set_local_chain_type(ChainTypes::AutomatedTesting);
++	let dir = "target/.kernel_seed_test";
++	let _ = fs::remove_dir_all(dir);
++	// Six kernels: an MMR of size 10 with two peaks.
++	let peaks: Vec<Hash> = vec![1u8.hash(), 2u8.hash()];
++	let root = bag_peaks(6, &peaks).unwrap();
++	assert!(bag_peaks(6, &peaks[..1]).is_none());
++	{
++		let store = Arc::new(ChainStore::new(dir, None).unwrap());
++		let mut header_pmmr = PMMRHandle::<BlockHeader>::new(
++			Path::new(dir).join("header").join("header_head"),
++			false,
++			ProtocolVersion(1),
++			None,
++		)
++		.unwrap();
++		let mut trees = TxHashSet::open_with(dir.to_string(), store.clone(), None, true).unwrap();
++		// The txhashset works against a chain head: any header will do.
++		{
++			let header = BlockHeader::default();
++			let mut batch = store.batch().unwrap();
++			batch.save_block_header(&header).unwrap();
++			let tip = crate::chain::types::Tip::from_header(&header);
++			batch.save_body_head(&tip).unwrap();
++			batch.save_header_head(&tip).unwrap();
++			batch.commit().unwrap();
++		}
++		// A good seed is taken (and rolled back here), so the refusals below
++		// are about the count and the root.
++		txhashset::extending_readonly(&mut header_pmmr, &mut trees, |ext, _| {
++			ext.extension.seed_kernel_peaks(6, &peaks, root)
++		})
++		.unwrap();
++		assert_eq!(trees.kernel_mmr_size(), 0);
++		let mut batch = store.batch().unwrap();
++		// Not at an odd count, not with the wrong root; nothing is kept then.
++		for (leaves, peaks, root) in [(7, &peaks[..], root), (6, &peaks[..], 3u8.hash())] {
++			assert!(txhashset::extending(&mut header_pmmr, &mut trees, &mut batch, |ext, _| {
++				ext.extension.seed_kernel_peaks(leaves, peaks, root)
++			})
++			.is_err());
++			assert_eq!(trees.kernel_mmr_size(), 0);
++		}
++		txhashset::extending(&mut header_pmmr, &mut trees, &mut batch, |ext, _| {
++			ext.extension.seed_kernel_peaks(6, &peaks, root)
++		})
++		.unwrap();
++		batch.commit().unwrap();
++		assert_eq!(trees.kernel_mmr_size(), 10);
++		assert_eq!(trees.roots().unwrap().kernel_root, root);
++	}
++	// And it is still there after a restart.
++	{
++		let store = Arc::new(ChainStore::new(dir, None).unwrap());
++		let trees = TxHashSet::open_with(dir.to_string(), store, None, true).unwrap();
++		assert_eq!(trees.kernel_mmr_size(), 10);
++		assert_eq!(trees.roots().unwrap().kernel_root, root);
++	}
++	fs::remove_dir_all(dir).unwrap();
++	println!("kernel MMR seeded from peaks");
++}
++
++#[test]
++fn a_node_starts_from_a_history_point() {
++	let Ok(path) = env::var("GRIN_HISTORY_POINT") else {
++		eprintln!("skipped: set GRIN_HISTORY_POINT to a point file");
++		return;
++	};
++	global::set_local_chain_type(ChainTypes::Mainnet);
++	let point = fs::read(path).unwrap();
++	let dir = "target/.history_point_test";
++	let _ = fs::remove_dir_all(dir);
++
++	let (height, hash) = {
++		let chain = start(dir, Some(&point)).unwrap();
++		let head = chain.header_head().unwrap();
++		assert!(head.height > 61);
++		// The endpoint and the context headers before it are held, down to an
++		// even height; nothing below.
++		let lowest = (head.height - 61) + (head.height - 61) % 2;
++		assert_eq!(chain.get_header_by_height(head.height).unwrap().hash(), head.hash());
++		assert!(chain.get_header_by_height(lowest).is_ok());
++		assert!(chain.get_header_by_height(lowest - 1).is_err());
++		assert!(chain.get_header_by_height(0).is_err());
++		// Every held header has its parent, by hash: the difficulty window is whole.
++		let lowest_header = chain.get_header_by_height(lowest).unwrap();
++		assert_eq!(chain.get_previous_header(&lowest_header).is_ok(), lowest != head.height - 61);
++		// The body of the chain is still at genesis: state sync comes next.
++		assert_eq!(chain.head().unwrap().height, 0);
++		let fork_point = chain.fork_point().unwrap();
++		assert_eq!(fork_point.height, 0);
++		assert!(chain.check_txhashset_needed(&fork_point).unwrap());
++		// A locator names only headers that are held.
++		let asked = [head.height, head.height - 1, lowest, lowest - 1, head.height - 100, 0];
++		assert_eq!(chain.get_locator_hashes(head, &asked).unwrap().len(), 3);
++		(head.height, head.hash())
++	};
++
++	// The node's own anchor: fold the lowest 20 headers held into the peaks.
++	// (The mechanism only; where a node may put an anchor is decided by
++	// `advance_header_floor`, which needs a synced state.)
++	{
++		let chain = start(dir, None).unwrap();
++		let floor = chain.header_floor();
++		assert_eq!(floor, (height - 61) + (height - 61) % 2);
++		let (f, first) = chain.verify_held_headers().unwrap();
++		assert_eq!((f, first), (floor, chain.get_header_by_height(floor).unwrap().hash()));
++		assert!(chain.advance_header_floor(floor + 20).is_err(), "no state yet");
++		assert!(chain.fold_headers_below(floor + 21).is_err(), "odd height");
++		chain.fold_headers_below(floor + 20).unwrap();
++		assert_eq!(chain.header_floor(), floor + 20);
++		assert!(chain.get_header_by_height(floor + 19).is_err());
++		let new_first = chain.get_header_by_height(floor + 20).unwrap();
++		assert!(chain.get_previous_header(&new_first).is_ok());
++		assert_eq!(chain.header_head().unwrap().hash(), hash);
++		assert_eq!(chain.verify_held_headers().unwrap(), (floor + 20, new_first.hash()));
++		println!("anchor set at {} (was {})", floor + 20, floor);
++	}
++	{
++		let chain = start(dir, None).unwrap();
++		assert_eq!(chain.header_floor(), height - 61 + (height - 61) % 2 + 20);
++		assert_eq!(chain.header_head().unwrap().hash(), hash);
++		chain.verify_held_headers().unwrap();
++		// and once more, on top of the first anchor
++		let floor = chain.header_floor();
++		chain.fold_headers_below(floor + 10).unwrap();
++		chain.verify_held_headers().unwrap();
++		assert!(chain.get_header_by_height(floor + 9).is_err());
++		assert!(chain.get_header_by_height(floor + 10).is_ok());
++	}
++
++	// A restart finds the same header chain, with or without the point given.
++	for again in [None, Some(&point[..])] {
++		let chain = start(dir, again).unwrap();
++		let head = chain.header_head().unwrap();
++		assert_eq!((head.height, head.hash()), (height, hash));
++		assert!(chain.get_header_by_height(height - 62).is_err());
++		assert!(chain.get_header_by_height(height - 20).is_ok());
++	}
++	fs::remove_dir_all(dir).unwrap();
++
++	// A point with one changed byte is refused, wherever the byte is, and leaves no header chain.
++	for at in [20, point.len() / 2, point.len() - 300, point.len() - 1] {
++		let mut bad = point.clone();
++		bad[at] ^= 1;
++		assert!(start(dir, Some(&bad)).is_err(), "a point changed at byte {} was accepted", at);
++		fs::remove_dir_all(dir).unwrap();
++	}
++	println!("started from height {} {}", height, hash);
++
++	// A kernel receipt has to be about the endpoint of the history point. The
++	// small demo receipt (49 kernels) verifies, but it is not about this chain.
++	if let Ok(path) = env::var("GRIN_KERNEL_POINT") {
++		let kernels = fs::read(path).unwrap();
++		let error = start_with_kernels(dir, Some(&point), Some(&kernels))
++			.err()
++			.expect("a kernel receipt for other kernels was accepted")
++			.to_string();
++		assert!(error.contains("the receipt covers 49 kernels"), "{}", error);
++		assert!(start(dir, None).is_err() || start(dir, None).unwrap().header_head().unwrap().height == 0);
++		let _ = fs::remove_dir_all(dir);
++		// With one byte changed it does not even verify.
++		let mut bad = kernels.clone();
++		let at = bad.len() - 40;
++		bad[at] ^= 1;
++		let error = start_with_kernels(dir, Some(&point), Some(&bad)).err().unwrap().to_string();
++		assert!(error.contains("kernel point"), "{}", error);
++		let _ = fs::remove_dir_all(dir);
++		println!("kernel receipt for other kernels refused");
++	}
++}
+diff --git a/core/src/core/pmmr/segment.rs b/core/src/core/pmmr/segment.rs
+index 40eb935..8092210 100644
+--- a/core/src/core/pmmr/segment.rs
++++ b/core/src/core/pmmr/segment.rs
+@@ -562,6 +562,14 @@ where
+ 		hash
+ 	}
+ 
++	/// For the last segment of an MMR that is not pruned (kernels): the roots
++	/// of the subtrees to the left of it, from its proof. See
++	/// `SegmentProof::left_subtrees`. Call `validate` first.
++	pub fn left_subtrees(&self, mmr_size: u64) -> Result<Vec<(u64, Hash)>, SegmentError> {
++		let (first, last) = self.segment_pos_range(mmr_size);
++		self.proof.left_subtrees(mmr_size, first, last, 1 + last)
++	}
++
+ 	/// Check validity of the segment by calculating its root and validating the merkle proof
+ 	pub fn validate(
+ 		&self,
+@@ -775,6 +783,50 @@ impl SegmentProof {
+ 		Ok(root)
+ 	}
+ 
++	/// For the proof of the last segment of an MMR: the subtrees to the left
++	/// of the segment that the proof holds the roots of, as (position, hash)
++	/// in position order. Together with the segment itself they are the whole
++	/// MMR in pruned form. The walk is the one of `reconstruct_root`; a proof
++	/// with anything to the right of the segment is not of a last segment.
++	pub fn left_subtrees(
++		&self,
++		last_pos: u64,
++		segment_first_pos0: u64,
++		segment_last_pos0: u64,
++		segment_unpruned_pos: u64,
++	) -> Result<Vec<(u64, Hash)>, SegmentError> {
++		let mut iter = self.hashes.iter();
++		let mut subtrees = vec![];
++		let family_branch = pmmr::family_branch(segment_last_pos0, last_pos);
++		for &(_, s0) in family_branch
++			.iter()
++			.filter(|&&(p0, _)| p0 >= segment_unpruned_pos)
++		{
++			let hash = iter.next().ok_or(SegmentError::MissingHash(1 + s0))?;
++			if !pmmr::is_left_sibling(s0) {
++				return Err(SegmentError::Mismatch);
++			}
++			subtrees.push((s0, *hash));
++		}
++		let peak_pos0 = family_branch
++			.last()
++			.map(|&(p0, _)| p0)
++			.unwrap_or(segment_last_pos0);
++		if pmmr::peaks(last_pos).into_iter().any(|x| x > peak_pos0) {
++			return Err(SegmentError::Mismatch);
++		}
++		for pos0 in pmmr::peaks(last_pos)
++			.into_iter()
++			.filter(|&x| x < segment_first_pos0)
++			.rev()
++		{
++			let hash = iter.next().ok_or(SegmentError::MissingHash(1 + pos0))?;
++			subtrees.push((pos0, *hash));
++		}
++		subtrees.sort_by_key(|&(pos0, _)| pos0);
++		Ok(subtrees)
++	}
++
+ 	/// Check validity of the proof by equating the reconstructed root with the actual root
+ 	pub fn validate(
+ 		&self,
+diff --git a/doc/history_point.md b/doc/history_point.md
+new file mode 100644
+index 0000000..daf3e57
+--- /dev/null
++++ b/doc/history_point.md
+@@ -0,0 +1,208 @@
++# Starting a node from a ZK history point
++
++An example, against the `staging` branch of the node (commit `b8904f9`, 6 Dec 2026), of how a node can use the history proof of [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96).
++It is not a finished feature: see "What is not done".
++
++## What it does
++
++A new node downloads and checks about 1.7 GB of headers before anything else. A history point is a file of about
++250 KB: a receipt that proves a pinned program checked every Mainnet header from genesis to an endpoint, and the 62
++headers before and including that endpoint. With it the node starts its header chain at the endpoint.
++
++```
++grin-server.toml:   history_point = "/path/GrinSight-Mainnet-4134220.gsz"
++build:              cargo build --release --features history-point
++```
++
++The option matters only for a node with no headers yet. A node that already has headers ignores it. A point that
++fails any check stops the start with an error; there is no silent fallback to an unverified state.
++
++## What changes in the code
++
++| Where | What |
++|---|---|
++| `chain/src/history_point.rs` (new) | reads the point, verifies the receipt (`grin-history-verify`, receipt only: no Grin code in it), checks the context with this node's own types, and seeds the header MMR |
++| `chain/src/txhashset/txhashset.rs` | `HeaderExtension::seed_peaks`: starts an empty header MMR from peaks, each added as a pruned subtree, the way PIBD adds pruned parts of the output MMR |
++| `chain/src/chain.rs` | `Chain::init_with_history_point`; the header MMR is opened as prunable for a node started from a point; `validate_kernel_history` stops at the lowest header held |
++| `servers/` | the `history_point` setting, passed to the chain |
++| `Cargo.toml` files | the optional feature `history-point` |
++
++Nothing changes for a node built or run without the feature and the setting. No consensus rule changes: every header
++after the endpoint goes through the same `pipe` as before, with the 62 context headers as its previous headers and
++difficulty window.
++
++## The checks, in order
++
++1. The receipt verifies against the pinned image ID and the pinned Mainnet genesis.
++2. The node is on Mainnet.
++3. The context headers parse, are in canonical form, are linked by `prev_hash`, and each passes the proof of work.
++4. The last one is the endpoint of the receipt: height, hash, total work.
++5. The hash of the context (timestamps, work per block, secondary scaling, the MMR peaks after the endpoint) is the
++   one the receipt commits to.
++6. The header MMR built from the peaks and the 62 headers has the root the receipt commits to. Nothing is written
++   before this passes.
++
++What the proof does not say is that this chain has the most work. That is still decided by the peers, as today:
++header sync continues from the endpoint and follows the chain with the most work.
++
++## What a node started this way does not have
++
++Headers below the first context header it holds (endpoint minus 61, or minus 60 when that height is odd: the
++header MMR can be started at an even number of leaves only). So:
++
++- `validate_kernel_history` checks the kernel root of every header above that height, not back to genesis. Below
++  it the kernel MMR is bound by the kernel root in the lowest header only.
++- It cannot serve old headers to peers, and its locator has no entries below that height.
++- API calls for an old header by height fail.
++
++## The kernel receipt
++
++A second, independent receipt can come with the point (`kernel_point = "/path/....gskpoint"`): a kernel program
++checked the signature of every kernel from the first and added up their excesses. It commits to the number of
++kernels, the root of the kernel MMR over exactly those, and the sum.
++
++`history_point::open_kernels` verifies it (`grin-kernel-verify`: pinned program, receipt starts at the first kernel)
++and requires that it ends exactly where the endpoint header says the kernel MMR ends, with the root that header
++names. The endpoint header is covered by the header receipt, so the two receipts are tied together there.
++
++With it the node does not verify those signatures again. Before skipping them, `Extension::verify_kernel_signatures`
++recomputes the root of its own kernel MMR over the first N kernels and requires the root of the receipt: the receipt
++must be about the kernels this node holds. The kernels are still downloaded, and the kernel sum is still computed
++over all of them. Not downloading them is a further step with deeper changes to PIBD.
++
++There is no kernel receipt for the real chain yet: making one is a cluster job. The code path can be exercised
++only up to the refusal of a receipt that is about other kernels (the 49-kernel example of the reference package).
++
++## What is not done
++
++- **Not run against the live network.** It compiles and the point of the reference package passes `open`; a full
++  sync from a point has not been completed with this patch.
++- Not audited for every place that walks headers back to genesis. `validate_kernel_history` and the locator are
++  handled; others (compaction, some API calls, rebuilding indexes) have to be checked one by one.
++- No test in the node's test suite.
++- The verifier crate is a git dependency of the author's repository; for a real integration it would be vendored
++  or published.
++
++## Not downloading the proven kernels (experimental)
++
++```toml
++[server]
++history_point = "/path/to/point.gsz"
++kernel_point = "/path/to/kernels.gskpoint"
++skip_proven_kernels = true
++```
++
++With this the kernels the receipt covers are never downloaded. The kernel MMR
++starts from the peaks in the kernel point file (they are bound to the receipt,
++and must bag to the kernel root of the endpoint header), and the kernel sum
++starts from the sum the receipt proves. PIBD asks for kernel segments from the
++endpoint on.
++
++Status: it compiles, and the mechanism (a kernel MMR that starts from peaks and
++survives a restart) has a test. It has never been run against the network,
++because no kernel receipt for the whole Mainnet history exists yet.
++
++What such a node cannot do:
++
++* serve kernel segments below the endpoint to other nodes, or look up a kernel
++  from before the endpoint (`get_kernel` for an old excess finds nothing);
++* rewind the kernel MMR below the endpoint, so the endpoint has to be at or
++  below the PIBD archive header (checked);
++* start from a receipt for an odd number of kernels (the prover has to end at
++  a header with an even kernel count).
++
++## A node inside a wallet
++
++`disable_api = true` in `[server]` (or `ServerConfig::disable_api`) starts the
++node without its REST APIs, for a program that links the node and calls it
++directly: `grin_api::Foreign::new` over `Server::chain`, `Server::tx_pool` and
++`Server::sync_state` gives the same calls a wallet makes over HTTP.
++
++What a wallet sees from a node that started from a point:
++
++* an unspent output created before the point is reported at the height of the
++  lowest header held, not at its real height (the real one is not known);
++* the same for a kernel from before the point: "at or before that height";
++* `get_pmmr_indices` for a range that starts below the lowest header held is
++  widened to start at the first output, so a scan sees more, never less;
++* with `skip_proven_kernels`, kernels from before the endpoint are not found.
++
++## The node's own anchor
++
++A history point gets old: a node that starts from it validates every header
++after it. Once it has, it can keep the result the same way the point does.
++`Chain::advance_header_floor(height)` folds the headers below `height` into
++the peaks of the header MMR and drops them; the node then holds headers from
++`height` on, exactly as after a start from a point at that height. Nothing is
++taken on trust: the node validated each of those headers itself.
++
++* `Chain::header_anchor_candidate(depth)` names the height to use: at least
++  `depth` blocks below the validated head, not above the header the state is
++  served from, and even.
++* There is no way back below an anchor, so chain compaction uses the anchor as
++  its horizon when the anchor is above the usual one-week horizon.
++* `Chain::verify_held_headers()` re-checks what is on disk: the pruned part of
++  the header MMR bags to the `prev_root` of the floor header, the headers
++  above it are linked and each has a valid proof of work. It returns the floor
++  and the hash of the floor header, so that a program which keeps an
++  authenticated record of those two can refuse a header chain that was
++  swapped on disk.
++
++An anchor is not a proof for anyone else. It holds for the node that made it.
++
++## Light state
++
++```toml
++[server]
++light_state = 1     # or 2
++```
++
++For a node that has no state yet. It does not download the kernel history
++(about 0.7 GB on Mainnet in December 2026) and does not verify the old kernel
++signatures.
++
++* The kernel MMR is built from its last segment alone. The proof of that
++  segment holds the roots of everything to the left of it, and the result has
++  to be the kernel MMR the archive header names, so the MMR itself is not taken
++  on trust.
++* The sum of the old kernel excesses is taken from the UTXO set (what it has to
++  be for the chain to balance at the archive header) instead of being checked
++  against it. From that header on the sums are checked block by block.
++* Outputs and range proofs are downloaded and verified as usual.
++
++What such a node does not do: check for itself that no coins were created in
++the history before its state. It relies on the proof of work for that, as a
++node that trusts the UTXO set of the most-work chain. A kernel receipt gives
++that check back without the download, and a node given one ignores this
++setting.
++
++### Level 2: no old range proofs either
++
++With `light_state = 2` the node also does not download the range proofs of
++outputs created before its state (about 0.24 GB), and does not verify them. The
++range proof MMR is built from its last segment in the same way, bound to the
++root in the archive header. Range proofs of blocks after the state are verified
++as usual.
++
++What is given up in addition: the node does not check for itself that the old
++unspent outputs hold no negative amounts.
++
++A wallet needs the old range proofs for one thing: finding its outputs when it
++is restored from a seed. The node's state is not touched for that. The proofs
++are fetched for the time of the search: `Chain::old_rangeproofs_open()` names
++the header peers serve the state at now; segments of the range proof MMR at
++that header are asked of peers, and each is checked against the range proof
++root of that header with the bitmap of outputs unspent at it
++(`old_rangeproofs`). Only the leaves that check reads are kept, in memory, and
++let go as the search moves on. Nothing is written to disk. Sending the requests
++is left to the program that embeds the node.
++
++The kind of state is fixed when the state is first downloaded (files
++`header/light_state_pending`, then `header/light_state`).
++
++### Level 3: as GrinSight downloads
++
++`light_state = 3` takes the same state as level 2 and differs only in how it
++is fetched: output segments are asked for at height 15 (32 768 leaves; peers
++serve up to that), sixteen times fewer requests than at the default height 11,
++and up to 32 requests are kept in flight.
+diff --git a/servers/Cargo.toml b/servers/Cargo.toml
+index 53a6866..9d7e4b2 100644
+--- a/servers/Cargo.toml
++++ b/servers/Cargo.toml
+@@ -34,3 +34,6 @@ grin_p2p = { path = "../p2p", version = "5.5.2" }
+ grin_pool = { path = "../pool", version = "5.5.2" }
+ grin_store = { path = "../store", version = "5.5.2" }
+ grin_util = { path = "../util", version = "5.5.2" }
++
++[features]
++history-point = ["grin_chain/history-point"]
+diff --git a/servers/src/common/adapters.rs b/servers/src/common/adapters.rs
+index d71dc74..b0aa100 100644
+--- a/servers/src/common/adapters.rs
++++ b/servers/src/common/adapters.rs
+@@ -646,6 +646,11 @@ where
+ 		segment: Segment<RangeProof>,
+ 		peer_info: &PeerInfo,
+ 	) -> Result<bool, chain::Error> {
++		// A segment asked for by a search for old outputs (not by the state
++		// download) is checked and kept by the chain and goes no further.
++		if self.chain().old_rangeproofs_accept(block_hash, &segment) {
++			return Ok(true);
++		}
+ 		self.queue_pibd_segment(PIBDSegment::RangeProof(block_hash, segment), peer_info)
+ 	}
+ 
+diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
+index c717eca..2703479 100644
+--- a/servers/src/common/types.rs
++++ b/servers/src/common/types.rs
+@@ -167,6 +167,39 @@ pub struct ServerConfig {
+ 	/// Whether this node is a full archival node or a fast-sync, pruned node
+ 	pub archive_mode: Option<bool>,
+ 
++	/// Path of a ZK history point file (grin-rfcs#96). A node with no headers
++	/// yet starts its header chain from the point; otherwise it is ignored.
++	/// Needs a build with the `history-point` feature.
++	#[serde(default)]
++	pub history_point: Option<String>,
++
++	/// Path of a kernel point file: a kernel receipt for the endpoint of
++	/// `history_point`. Used only together with it.
++	#[serde(default)]
++	pub kernel_point: Option<String>,
++
++	/// EXPERIMENTAL. With `kernel_point`: whether to not download the kernels
++	/// the receipt covers (the kernel MMR then starts from the receipt's peaks
++	/// and the kernel sum from its sum). Not set: done when the receipt
++	/// allows it.
++	#[serde(default)]
++	pub skip_proven_kernels: Option<bool>,
++
++	/// For a node that has no state yet. 1: do not download the kernel
++	/// history. 2: also do not download the range proofs of outputs created
++	/// before the state. The node then does not check those for itself (it
++	/// relies on the proof of work for the history it did not see);
++	/// everything after the state is validated in full. See
++	/// `doc/history_point.md`.
++	#[serde(default)]
++	pub light_state: Option<u8>,
++
++	/// Do not start the REST APIs. For a node that runs inside another
++	/// program (a wallet) and is called directly: see `Server::chain`,
++	/// `Server::tx_pool`, `Server::sync_state` and `grin_api::Foreign`.
++	#[serde(default)]
++	pub disable_api: Option<bool>,
++
+ 	/// Whether to skip the sync timeout on startup
+ 	/// (To assist testing on solo chains)
+ 	pub skip_sync_wait: Option<bool>,
+@@ -220,6 +253,11 @@ impl Default for ServerConfig {
+ 			chain_type: ChainTypes::default(),
+ 			future_time_limit: default_future_time_limit(),
+ 			archive_mode: Some(false),
++			history_point: None,
++			kernel_point: None,
++			skip_proven_kernels: None,
++			light_state: None,
++			disable_api: None,
+ 			chain_validation_mode: ChainValidationMode::default(),
+ 			pool_config: pool::PoolConfig::default(),
+ 			skip_sync_wait: Some(false),
+diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
+index 377c06a..7c42136 100644
+--- a/servers/src/grin/server.rs
++++ b/servers/src/grin/server.rs
+@@ -201,13 +201,27 @@ impl Server {
+ 			});
+ 		}
+ 
+-		let shared_chain = Arc::new(chain::Chain::init(
++		// A history point lets a node with no headers start from a verified
++		// endpoint; a node that already has headers ignores it.
++		let read_point = |path: &Option<String>| match path {
++			Some(path) => fs::read(path)
++				.map(Some)
++				.map_err(|e| Error::General(format!("point file {}: {}", path, e))),
++			None => Ok(None),
++		};
++		let history_point = read_point(&config.history_point)?;
++		let kernel_point = read_point(&config.kernel_point)?;
++		let shared_chain = Arc::new(chain::Chain::init_with_history_point(
+ 			config.db_root.clone(),
+ 			chain_adapter.clone(),
+ 			genesis.clone(),
+ 			pow::verify_size,
+ 			archive_mode,
+ 			Some(db_migration_prog_tx),
++			history_point.as_deref(),
++			kernel_point.as_deref(),
++			config.skip_proven_kernels,
++			config.light_state.unwrap_or(0),
+ 		)?);
+ 
+ 		pool_adapter.set_chain(shared_chain.clone());
+@@ -311,19 +325,23 @@ impl Server {
+ 			api::types::MiningStatus::from(&*stats)
+ 		});
+ 
+-		api::node_apis_with_mining_stats(
+-			&config.api_http_addr,
+-			shared_chain.clone(),
+-			tx_pool.clone(),
+-			p2p_server.peers.clone(),
+-			sync_state.clone(),
+-			api_secret,
+-			foreign_api_secret,
+-			tls_conf,
+-			api_chan,
+-			stop_state.clone(),
+-			Some(mining_stats),
+-		)?;
++		if config.disable_api == Some(true) {
++			info!("REST APIs are disabled: this node is called in-process only");
++		} else {
++			api::node_apis_with_mining_stats(
++				&config.api_http_addr,
++				shared_chain.clone(),
++				tx_pool.clone(),
++				p2p_server.peers.clone(),
++				sync_state.clone(),
++				api_secret,
++				foreign_api_secret,
++				tls_conf,
++				api_chan,
++				stop_state.clone(),
++				Some(mining_stats),
++			)?;
++		}
+ 
+ 		info!("Starting dandelion monitor: {}", config.api_http_addr);
+ 		let dandelion_thread = dandelion_monitor::monitor_transactions(
+diff --git a/servers/src/grin/sync/state_sync.rs b/servers/src/grin/sync/state_sync.rs
+index b3346a5..9ff39c4 100644
+--- a/servers/src/grin/sync/state_sync.rs
++++ b/servers/src/grin/sync/state_sync.rs
+@@ -350,8 +350,15 @@ impl StateSync {
+ 			}
+ 		}
+ 
++		// Light state level 3 keeps more requests in flight (up to four to
++		// each of eight peers).
++		let request_count = if self.chain.light_level() == 3 {
++			32
++		} else {
++			pibd_params::SEGMENT_REQUEST_COUNT
++		};
+ 		let request_budget =
+-			pibd_params::SEGMENT_REQUEST_COUNT.saturating_sub(pending_segment_count);
++			request_count.saturating_sub(pending_segment_count);
+ 
+ 		let mut next_segment_ids = vec![];
+ 		if request_budget > 0 {
+@@ -360,7 +367,7 @@ impl StateSync {
+ 					// Figure out the next segments we need, looking past currently
+ 					// pending requests so we can keep the request window full.
+ 					next_segment_ids = d.next_desired_segments(
+-						pibd_params::SEGMENT_REQUEST_COUNT + pending_segment_count,
++						request_count + pending_segment_count,
+ 					);
+ 					if !next_segment_ids.is_empty() {
+ 						trace!(
