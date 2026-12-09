@@ -44,6 +44,18 @@ mkdir -p "$work"
     if build/verify/release/grin-rangeproof-verify "$container" "$size" "$output_root" "$output_root" | tail -1; then
         echo "ACCEPTED (wrong)"; exit 1
     fi
+    echo "-- point file: the receipt with the output peaks and the bitmap of unspent leaves"
+    point="$work/rangeproofs-demo.gsrpt"
+    (cd model && python3 make-point.py "../$container" "../$work/plan/tree.dump" "../$point")
+    # shellcheck disable=SC2046
+    build/verify/release/grin-rangeproof-verify "$point" $(cat "$work/plan/header.txt") | sed -n '1p;$p'
+    python3 - "$point" <<'PY'
+import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+data[-3] ^= 0x10                      # one leaf more or less in the bitmap
+open(sys.argv[1] + ".bad", "wb").write(data)
+PY
+    if build/verify/release/grin-rangeproof-verify "$point.bad" | head -1; then echo "ACCEPTED (wrong)"; exit 1; fi
     echo "-- one byte of the receipt changed: must be refused"
     python3 - "$container" <<'PY'
 import sys

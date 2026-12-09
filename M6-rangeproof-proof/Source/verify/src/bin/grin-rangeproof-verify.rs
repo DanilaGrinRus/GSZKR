@@ -1,4 +1,4 @@
-//! grin-rangeproof-verify <receipt container> [<output_mmr_size> <output_root hex> <range_proof_root hex>]
+//! grin-rangeproof-verify <receipt container or point file> [<output_mmr_size> <output_root hex> <range_proof_root hex>]
 use std::{env, fs, process::ExitCode, time::Instant};
 
 fn hex(bytes: &[u8]) -> String {
@@ -27,14 +27,19 @@ fn main() -> ExitCode {
         }
     };
     let start = Instant::now();
-    let outputs = match grin_rangeproof_verify::verify(&bytes) {
+    let result = if bytes.starts_with(b"GRINRPT1") {
+        grin_rangeproof_verify::open_point(&bytes).map(|point| point.outputs)
+    } else {
+        grin_rangeproof_verify::verify(&bytes)
+    };
+    let outputs = match result {
         Ok(outputs) => outputs,
         Err(error) => {
             println!("INVALID: {error}");
             return ExitCode::FAILURE;
         }
     };
-    println!("VALID range proof receipt");
+    println!("VALID range proof {}", if bytes.starts_with(b"GRINRPT1") { "point (receipt, output peaks, bitmap)" } else { "receipt" });
     println!("image_id          {}", hex(&grin_rangeproof_verify::JOIN_IMAGE));
     println!("leaves            {}", outputs.leaves());
     println!("unspent           {}", outputs.unspent());

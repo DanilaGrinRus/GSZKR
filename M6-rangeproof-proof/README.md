@@ -157,6 +157,13 @@ python3 run-receipt.py ../rangeproofs.dump ../build/run --batch 256 --first 300 
 cd ..
 ```
 
+A point file for a node, from a receipt and the dump it was made from:
+
+```
+(cd model && python3 make-point.py ../demo/rangeproofs-demo.gsrpoint ../build/demo-*/plan/tree.dump ../demo/rangeproofs-demo.gsrpt)
+$V demo/rangeproofs-demo.gsrpt $(cat demo/header.txt)
+```
+
 Cut single batches by hand:
 
 ```
@@ -171,7 +178,7 @@ $R execute build/rangeproof_leaf.elf build/run/batch-0.input build/run/batch-0.e
 |---|---|
 | `model/rangeproof_model.py` | Grin's range proof verification in Python, with plain secp256k1 arithmetic |
 | `model/chain_model.py` | the walk over the MMRs and the bitmap, in Python |
-| `model/make-chain-vectors.py`, `plan-demo.py`, `plan-run.py`, `run-receipt.py`, `pack.py`, `extract-from-node.py`, `check-dump.py`, `make-generators.py` | inputs and expected journals, the demo plan, real pairs from a synced node, a node's dump against its header, the generator table |
+| `model/make-chain-vectors.py`, `plan-demo.py`, `plan-run.py`, `run-receipt.py`, `make-point.py`, `pack.py`, `extract-from-node.py`, `check-dump.py`, `make-generators.py` | inputs and expected journals, the demo plan, real pairs from a synced node, a node's dump against its header, the generator table |
 | `vectors/` | `genesis` (the real Mainnet genesis output), 10 `chain-*` walks with journals, 12 `chain-*.bad` inputs that must be refused |
 | `Source/rangeproof-core` | the same rules in Rust, no zkVM in it; `cargo test` compares it with the Python journals |
 | `Source/guest` | `rangeproof_batch` (measuring: proofs only) and `rangeproof_leaf` (one batch of the walk) |
@@ -192,7 +199,11 @@ Formats:
   hash of the state body 32` (144 bytes);
 - journal of the leaf: `GRINRP1\0 | state before | state after`;
 - journal of the join: `GRINRR1\0 | image ID of the join program | start state | end state`;
-- receipt container: `GRINRC1\0 | join journal | receipt`.
+- receipt container: `GRINRC1\0 | join journal | receipt`;
+- point file, what a node takes: `GRINRPT1 | container length u32 | container | body length u32 | state body |
+  bitmap of unspent leaves`. The body gives the node the peaks of the output MMR at the end of the walk, to see
+  that its own output MMR starts with the same leaves; the bitmap, which outputs had their range proof checked.
+  Both are checked against the receipt's end state (`open_point`). For Mainnet the bitmap is about 1.2 MB.
 
 The verifier accepts a receipt only if it starts at the empty state, so that it covers every leaf from the first.
 
@@ -222,5 +233,6 @@ The verifier accepts a receipt only if it starts at the empty state, so that it 
 - No extension of a receipt to a later header.
 - `run-receipt.py` was run on the first four batches of 8 outputs of the real dump: stopped after two, continued
   to four, run again with nothing left to do; the joined receipt verifies. A whole run was not made.
-- Nothing in the node or the wallet base reads this receipt yet.
+- The node of the `wallet-base` branch reads a point file and acts on it (see its README), but its two checks
+  against a receipt have run only in a test on the demo point, never on a real chain.
 - Each measurement is one run on one machine.

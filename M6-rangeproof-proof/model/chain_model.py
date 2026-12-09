@@ -262,6 +262,61 @@ def leaf(state, items, gens):
     return leaf_input(before, items, count), LEAF_MAGIC + before.committed() + state.committed()
 
 
+POINT_MAGIC = b"GRINRPT1"
+CONTAINER_MAGIC = b"GRINRC1\0"
+JOIN_JOURNAL = 8 + 32 + 2 * STATE
+
+
+def bitmap_of(state_items):
+    """Bitmap of unspent leaves (bit i of byte i // 8, highest bit first) from a walk's items."""
+    bits, leaves = bytearray(), 0
+    for item in state_items:
+        count = 1 if item[0] == 0 else 1 << item[1]
+        if item[0] == 0:
+            while len(bits) <= leaves // 8:
+                bits.append(0)
+            bits[leaves // 8] |= 0x80 >> (leaves % 8)
+        leaves += count
+    bits.extend(bytes((leaves + 7) // 8 - len(bits)))
+    return bytes(bits[:(leaves + 7) // 8])
+
+
+def bitmap_root(bitmap, leaves):
+    """Root of Grin's bitmap accumulator over the first `leaves` bits of `bitmap`."""
+    chunks = [bitmap[i:i + CHUNK_BYTES].ljust(CHUNK_BYTES, b"\0") for i in range(0, (leaves + 7) // 8, CHUNK_BYTES)]
+    while chunks and not any(chunks[-1]):
+        chunks.pop()
+    mmr = Mmr()
+    for chunk in chunks:
+        mmr.push_leaf(chunk)
+    return mmr.root()
+
+
+def check_parts(committed, body, bitmap):
+    """What a point file adds to a receipt: the state body and the bitmap behind the
+    committed end state. Returns the state; ValueError if they are not the ones committed."""
+    if h(b"GRIN range proof checkpoint v1", body) != committed[112:]:
+        raise ValueError("the state body is not the one the receipt commits to")
+    state, used = load(body)
+    if used != len(body) or state.committed() != committed:
+        raise ValueError("the state body does not give the committed state")
+    if len(bitmap) != (state.leaves + 7) // 8 or (state.leaves % 8 and bitmap[-1] & (0xff >> (state.leaves % 8))):
+        raise ValueError("the bitmap is not as long as the walk")
+    if bitmap_root(bitmap, state.leaves) != committed[72:104]:
+        raise ValueError("the bitmap is not the one the receipt commits to")
+    if sum(bin(byte).count("1") for byte in bitmap) != state.unspent:
+        raise ValueError("the bitmap does not hold as many unspent outputs")
+    return state
+
+
+def make_point(container, body, bitmap):
+    """`GRINRPT1 | container length u32 | container | body length u32 | body | bitmap`."""
+    if container[:8] != CONTAINER_MAGIC or len(container) <= 8 + JOIN_JOURNAL:
+        raise ValueError("not a receipt container")
+    check_parts(container[8 + 40 + STATE:8 + JOIN_JOURNAL], body, bitmap)
+    return POINT_MAGIC + len(container).to_bytes(4, "big") + container + len(body).to_bytes(4, "big") + body + bitmap
+
+
 if __name__ == "__main__":
     # The Mainnet genesis block has one output. Its header (version 1) names
     # the two MMR roots directly; this fixes both leaf hashes against real data.

@@ -9,8 +9,9 @@ spent leaves in between are pruned subtrees with made-up hashes), and the walk
 over it is cut into three leaves. Two joins: (leaf 1 + leaf 2), then that with
 leaf 3, so the second join has a join receipt as its left child.
 
-Writes leaf-N.input / leaf-N.expected, join-1.expected, join-2.expected and
-header.txt: the three header fields the final state stands for.
+Writes leaf-N.input / leaf-N.expected, join-1.expected, join-2.expected,
+header.txt (the three header fields the final state stands for) and tree.dump
+(the made-up tree in the format of a node's dump).
 """
 import hashlib
 import sys
@@ -63,6 +64,10 @@ def main():
     assert state.leaves == LEAVES and state.unspent == len(pairs)
     header = f"{nodes(state.leaves)} {state.output_root().hex()} {state.proofs.root().hex()}"
     (out / "header.txt").write_text(header + "\n")
+    # the made-up tree in the format of a node's dump (header height 0, version 5)
+    (out / "tree.dump").write_bytes(
+        b"GRINRPD1" + bytes(8 + 32) + (5).to_bytes(2, "big") + nodes(state.leaves).to_bytes(8, "big")
+        + state.output_root() + state.proofs.root() + b"".join(items))
     print(f"{state.unspent} unspent outputs among {state.leaves} leaves, {len(items)} items; header fields: {header}")
 
 
