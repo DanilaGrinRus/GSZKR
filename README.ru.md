@@ -180,7 +180,7 @@ api_http_addr = "127.0.0.1:3413"   # только gszkr-node
 skip_proven_kernels = false     # при встроенной точке ядер: всё равно скачать старые ядра
 ```
 
-`gszkr-node [--dir ПАПКА] [--wallet-dir ПАПКА | --no-anchor] [--pass ПАРОЛЬ] [--dump-range-proofs ФАЙЛ]`
+`gszkr-node [--dir ПАПКА] [--wallet-dir ПАПКА | --no-anchor] [--pass ПАРОЛЬ] [--dump-range-proofs ФАЙЛ | --dump-kernels ФАЙЛ | --dump-receipts ПАПКА]`
 
 ## Команды
 
@@ -218,6 +218,11 @@ $N --dir <папка ноды> --no-anchor                        # без як�
 $N --dir <папка ноды> --no-anchor --dump-range-proofs <файл>
         # состояние "full" или "light": после синхронизации записать непотраченные выходы с их range proofs
         # и потраченные поддеревья на вершине цепи (вход квитанции range proofs, M6 в main) и остановиться
+$N --dir <папка ноды> --no-anchor --dump-kernels <файл>
+        # состояние "full": после синхронизации записать все ядра на вершине цепи (вход квитанции ядер, M5)
+$N --dir <папка ноды> --no-anchor --dump-receipts <папка>
+        # состояние "full": после синхронизации дождаться блока с чётным числом ядер и записать
+        # kernels.dump и rangeproofs.dump на этом одном заголовке: общая точка для обеих квитанций
 ```
 
 Собрать это дерево заново из двух исходных репозиториев (для этого и лежит `patches/node.patch`):

@@ -20,7 +20,7 @@
 //! `check_node_api_http_addr`.
 //!
 //!   gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]
-//!              [--dump-range-proofs FILE]
+//!              [--dump-range-proofs FILE | --dump-kernels FILE | --dump-receipts DIR]
 //!
 //!   --dir         node folder (default ~/.gszkr/node); settings in DIR/gszkr.toml
 //!   --wallet-dir  the wallet whose seed signs the node's anchor record
@@ -30,6 +30,11 @@
 //!   --pass        the wallet password (otherwise asked for)
 //!   --dump-range-proofs  once synced, write what a range proof receipt (M6)
 //!                 is made from to FILE, and stop; for state "full" or "light"
+//!   --dump-kernels  once synced, write what a kernel receipt (M5) is made from
+//!                 to FILE, and stop; for state "full"
+//!   --dump-receipts  once synced, wait for a block that leaves an even number
+//!                 of kernels and write both, at that one header, to
+//!                 DIR/kernels.dump and DIR/rangeproofs.dump; for state "full"
 //!
 //! Stop with Ctrl+C.
 
@@ -67,6 +72,8 @@ fn run() -> Result<(), String> {
 	let mut anchor = true;
 	let mut password: Option<String> = None;
 	let mut dump: Option<PathBuf> = None;
+	let mut dump_kernels: Option<PathBuf> = None;
+	let mut dump_receipts: Option<PathBuf> = None;
 	let mut args = std::env::args().skip(1);
 	while let Some(arg) = args.next() {
 		let mut value = |name: &str| args.next().ok_or(format!("{} needs a value", name));
@@ -76,6 +83,8 @@ fn run() -> Result<(), String> {
 			"--pass" => password = Some(value("--pass")?),
 			"--no-anchor" => anchor = false,
 			"--dump-range-proofs" => dump = Some(PathBuf::from(value("--dump-range-proofs")?)),
+			"--dump-kernels" => dump_kernels = Some(PathBuf::from(value("--dump-kernels")?)),
+			"--dump-receipts" => dump_receipts = Some(PathBuf::from(value("--dump-receipts")?)),
 			other => {
 				return Err(format!(
 					"unknown argument {} (see the top of src/bin/gszkr-node.rs)",
@@ -158,6 +167,7 @@ fn run() -> Result<(), String> {
 	let node = EmbeddedNode::start(node_settings)?;
 
 	let mut last_line = String::new();
+	let mut told_odd = false;
 	let mut last_anchor = Instant::now();
 	let mut first_sync = true;
 	while !stop.load(Ordering::SeqCst) {
@@ -181,6 +191,47 @@ fn run() -> Result<(), String> {
 				Err(e) => println!("range proof dump failed: {}", e),
 			}
 			break;
+		}
+		if let (true, Some(path)) = (status.is_synced(), &dump_kernels) {
+			let started = Instant::now();
+			match node.kernel_dump(path) {
+				Ok((height, kernels)) => println!(
+					"kernel dump at height {}: {} kernels, {:.1} s, {}",
+					height,
+					kernels,
+					started.elapsed().as_secs_f64(),
+					path.display()
+				),
+				Err(e) => println!("kernel dump failed: {}", e),
+			}
+			break;
+		}
+		if let (true, Some(dir)) = (status.is_synced(), &dump_receipts) {
+			let started = Instant::now();
+			match node.receipt_dumps(dir) {
+				Ok(Some((height, kernels, unspent, subtrees))) => {
+					println!(
+						"dumps at height {}: {} kernels, {} unspent outputs, {} spent subtrees, {:.1} s, {}",
+						height,
+						kernels,
+						unspent,
+						subtrees,
+						started.elapsed().as_secs_f64(),
+						dir.display()
+					);
+					break;
+				}
+				Ok(None) => {
+					if !told_odd {
+						println!("the head has an odd number of kernels: waiting for the next block");
+						told_odd = true;
+					}
+				}
+				Err(e) => {
+					println!("dumps failed: {}", e);
+					break;
+				}
+			}
 		}
 		// Move the anchor once synced, then every ten minutes.
 		if anchor && status.is_synced() && (first_sync || last_anchor.elapsed() > Duration::from_secs(600)) {

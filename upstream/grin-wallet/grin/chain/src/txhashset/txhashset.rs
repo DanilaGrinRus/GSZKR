@@ -553,6 +553,35 @@ impl TxHashSet {
 		(pos0, found)
 	}
 
+	/// Every kernel in the order of the kernel MMR, as the bytes Grin hashes
+	/// it in (protocol version 1: 114 bytes), for a kernel receipt (GSZKR
+	/// M5). Needs the whole kernel history in the local state. Returns the
+	/// number of kernels.
+	pub fn kernel_walk<F>(&self, mut kernel: F) -> Result<u64, Error>
+	where
+		F: FnMut(&[u8]) -> Result<(), Error>,
+	{
+		let size = self.kernel_pmmr_h.size;
+		let pmmr = ReadonlyPMMR::at(&self.kernel_pmmr_h.backend, size);
+		let count = pmmr::n_leaves(size);
+		for index in 0..count {
+			let data = pmmr
+				.get_data(pmmr::insertion_to_pmmr_index(index))
+				.ok_or_else(|| Error::Other(format!("kernel {} is not held", index)))?;
+			let bytes = crate::core::ser::ser_vec(&data, ProtocolVersion(1))
+				.map_err(|e| Error::Other(format!("kernel {}: {}", index, e)))?;
+			if bytes.len() != 114 {
+				return Err(Error::Other(format!(
+					"kernel {} is {} bytes",
+					index,
+					bytes.len()
+				)));
+			}
+			kernel(&bytes)?;
+		}
+		Ok(count)
+	}
+
 	/// Walk the output MMR and the range proof MMR together, leaf by leaf,
 	/// for a range proof receipt (GSZKR M6). `item` gets, in the order of
 	/// the leaves, either an unspent output with its range proof, or a

@@ -183,7 +183,7 @@ api_http_addr = "127.0.0.1:3413"   # gszkr-node only
 skip_proven_kernels = false     # with a built-in kernel point: download the old kernels anyway
 ```
 
-`gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD] [--dump-range-proofs FILE]`
+`gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD] [--dump-range-proofs FILE | --dump-kernels FILE | --dump-receipts DIR]`
 
 ## Commands
 
@@ -221,6 +221,11 @@ $N --dir <node folder> --no-anchor                       # no anchor: every head
 $N --dir <node folder> --no-anchor --dump-range-proofs <file>
         # state "full" or "light": once synced, write the unspent outputs with their range proofs and
         # the spent subtrees at the head of the chain (input of the range proof receipt, M6 on main), and stop
+$N --dir <node folder> --no-anchor --dump-kernels <file>
+        # state "full": once synced, write every kernel at the head of the chain (input of the kernel receipt, M5)
+$N --dir <node folder> --no-anchor --dump-receipts <folder>
+        # state "full": once synced, wait for a block that leaves an even number of kernels, then write
+        # kernels.dump and rangeproofs.dump at that one header: the same endpoint for both receipts
 ```
 
 Assemble this tree again from the two upstream repositories (what `patches/node.patch` is for):

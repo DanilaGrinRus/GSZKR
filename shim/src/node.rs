@@ -569,6 +569,49 @@ impl EmbeddedNode {
 		Ok(done)
 	}
 
+	/// Write to `path` what a kernel receipt (M5) is made from: the header at
+	/// the head of the chain and every kernel in the order of the kernel
+	/// MMR. Returns (header height, kernels). For a node in the `Full` state.
+	pub fn kernel_dump(&self, path: &std::path::Path) -> Result<(u64, u64), String> {
+		use std::io::Write;
+		let file = std::fs::File::create(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+		let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+		let done = self.server.chain.kernel_dump(&mut out).map_err(|e| e.to_string())?;
+		out.flush().map_err(|e| format!("{}: {}", path.display(), e))?;
+		Ok(done)
+	}
+
+	/// Both dumps at one header with an even number of kernels, into
+	/// `dir/kernels.dump` and `dir/rangeproofs.dump`: one endpoint for the
+	/// kernel receipt and the range proof receipt. `None`, with nothing
+	/// kept, while the head has an odd number of kernels: try again after
+	/// the next block. Returns (header height, kernels, unspent outputs,
+	/// spent subtrees). For a node in the `Full` state.
+	pub fn receipt_dumps(&self, dir: &std::path::Path) -> Result<Option<(u64, u64, u64, u64)>, String> {
+		use std::io::Write;
+		std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+		let paths = [dir.join("kernels.dump"), dir.join("rangeproofs.dump")];
+		let open = |path: &std::path::Path| {
+			std::fs::File::create(path)
+				.map(|file| std::io::BufWriter::with_capacity(1 << 20, file))
+				.map_err(|e| format!("{}: {}", path.display(), e))
+		};
+		let (mut kernels, mut range_proofs) = (open(&paths[0])?, open(&paths[1])?);
+		let done = self
+			.server
+			.chain
+			.receipt_dumps(&mut kernels, &mut range_proofs, true)
+			.map_err(|e| e.to_string())?;
+		kernels.flush().map_err(|e| e.to_string())?;
+		range_proofs.flush().map_err(|e| e.to_string())?;
+		if done.is_none() {
+			for path in &paths {
+				let _ = std::fs::remove_file(path);
+			}
+		}
+		Ok(done)
+	}
+
 	/// A node client for the wallet. It stays usable while the node runs.
 	pub fn client(&self) -> EmbeddedNodeClient {
 		EmbeddedNodeClient {

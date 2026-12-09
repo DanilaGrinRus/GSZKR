@@ -50,6 +50,11 @@ All on one PC (16 cores, RTX 4070), WSL 2 (Debian), Grin Mainnet, 9 December
   chain that has no header ending at 49 kernels, restarts the same way; a receipt with
   one byte changed is refused.
 
+* `gszkr-node --dump-receipts` on a freshly synced node in state `full`: both dumps at
+  Mainnet height 4 142 541, where the kernel count is even: 6 479 170 kernels and 353 429
+  unspent outputs with 1 070 277 spent subtrees. A model arrives at that header's
+  `kernel_root`, `output_root` and `range_proof_root` from the two files.
+
 ## Not run
 
 * A wallet with coins: no send, receive or restore of real outputs. The scans

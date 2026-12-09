@@ -1432,11 +1432,74 @@ impl Chain {
 	/// `1 | height u8 | output hash 32 | range proof hash 32`.
 	/// Returns (header height, unspent outputs, spent subtrees).
 	pub fn range_proof_dump<W: std::io::Write>(&self, out: &mut W) -> Result<(u64, u64, u64), Error> {
-		use crate::txhashset::RangeProofWalkItem;
-		let io = |e: std::io::Error| Error::Other(format!("range proof dump: {}", e));
 		// Blocks are applied under the write lock, so the head stays where it is.
 		let txhashset = self.txhashset.read();
 		let header = self.head_header()?;
+		Self::write_range_proof_dump(&txhashset, &header, out)
+	}
+
+	/// Write what a kernel receipt (GSZKR M5) is made from: the header at the
+	/// head of the chain and every kernel in the order of the kernel MMR.
+	///
+	/// `GRINKD01 | height u64 | header hash 32 | kernel_mmr_size u64 |
+	/// kernel_root 32 | kernels`, a kernel being the 114 bytes Grin hashes:
+	/// `features u8 | fee u64 | lock u64 | excess 33 | signature 64`.
+	/// Returns (header height, kernels).
+	pub fn kernel_dump<W: std::io::Write>(&self, out: &mut W) -> Result<(u64, u64), Error> {
+		let txhashset = self.txhashset.read();
+		let header = self.head_header()?;
+		Self::write_kernel_dump(&txhashset, &header, out)
+	}
+
+	/// Both dumps at one header: the same endpoint for a kernel receipt and a
+	/// range proof receipt. A kernel MMR can be started from a receipt only
+	/// at an even number of kernels, so with `even_kernels` nothing is
+	/// written and `None` returned while the head has an odd number: try
+	/// again after the next block.
+	/// Returns (header height, kernels, unspent outputs, spent subtrees).
+	pub fn receipt_dumps<K: std::io::Write, R: std::io::Write>(
+		&self,
+		kernels: &mut K,
+		range_proofs: &mut R,
+		even_kernels: bool,
+	) -> Result<Option<(u64, u64, u64, u64)>, Error> {
+		use crate::core::core::pmmr;
+		let txhashset = self.txhashset.read();
+		let header = self.head_header()?;
+		if even_kernels && pmmr::n_leaves(header.kernel_mmr_size) % 2 == 1 {
+			return Ok(None);
+		}
+		let (_, count) = Self::write_kernel_dump(&txhashset, &header, kernels)?;
+		let (height, unspent, subtrees) = Self::write_range_proof_dump(&txhashset, &header, range_proofs)?;
+		Ok(Some((height, count, unspent, subtrees)))
+	}
+
+	fn write_kernel_dump<W: std::io::Write>(
+		txhashset: &txhashset::TxHashSet,
+		header: &BlockHeader,
+		out: &mut W,
+	) -> Result<(u64, u64), Error> {
+		let io = |e: std::io::Error| Error::Other(format!("kernel dump: {}", e));
+		if header.kernel_mmr_size != txhashset.kernel_mmr_size() {
+			return Err(Error::Other("the state is not at the head of the chain".into()));
+		}
+		out.write_all(b"GRINKD01").map_err(io)?;
+		out.write_all(&header.height.to_be_bytes()).map_err(io)?;
+		out.write_all(header.hash().as_bytes()).map_err(io)?;
+		out.write_all(&header.kernel_mmr_size.to_be_bytes())
+			.map_err(io)?;
+		out.write_all(header.kernel_root.as_bytes()).map_err(io)?;
+		let count = txhashset.kernel_walk(|kernel| out.write_all(kernel).map_err(io))?;
+		Ok((header.height, count))
+	}
+
+	fn write_range_proof_dump<W: std::io::Write>(
+		txhashset: &txhashset::TxHashSet,
+		header: &BlockHeader,
+		out: &mut W,
+	) -> Result<(u64, u64, u64), Error> {
+		use crate::txhashset::RangeProofWalkItem;
+		let io = |e: std::io::Error| Error::Other(format!("range proof dump: {}", e));
 		if header.output_mmr_size != txhashset.output_mmr_size() {
 			return Err(Error::Other("the state is not at the head of the chain".into()));
 		}
