@@ -141,6 +141,25 @@ python3 model/extract-from-node.py <node>/chain_data 48 vectors/mainnet-48.vecto
 (cd model && python3 pack.py ../vectors/mainnet-48.vector ../vectors/mainnet-48)      # input + journal for measure.sh
 gszkr-node --dir <node folder> --no-anchor --dump-range-proofs rangeproofs.dump       # the whole walk, once synced
 python3 model/check-dump.py rangeproofs.dump 16     # its three roots against the header; 16 proofs by the model
+```
+
+A receipt from a dump, in steps that can be stopped and resumed (`model/run-receipt.py`): it proves every batch,
+joins the receipts pairwise into one, and leaves a folder for each finished step; the same command line continues
+after a stop.
+
+```
+export RISC0_SERVER_PATH=/path/to/r0vm-with-cuda
+cd model
+python3 run-receipt.py ../rangeproofs.dump ../build/run --batch 256 --plan-only      # how many batches and joins
+python3 run-receipt.py ../rangeproofs.dump ../build/run --batch 8 --count 4          # a test: the first 4 batches of 8
+python3 run-receipt.py ../rangeproofs.dump ../build/run --batch 256                  # everything (weeks on one card)
+python3 run-receipt.py ../rangeproofs.dump ../build/run --batch 256 --first 300 --count 100   # one machine's share
+cd ..
+```
+
+Cut single batches by hand:
+
+```
 (cd model && python3 plan-run.py ../rangeproofs.dump 1024 ../build/run)              # the plan: batches and joins
 (cd model && python3 plan-run.py ../rangeproofs.dump 1024 ../build/run 0,172)        # write batch-0 and batch-172
 $R execute build/rangeproof_leaf.elf build/run/batch-0.input build/run/batch-0.expected
@@ -152,7 +171,7 @@ $R execute build/rangeproof_leaf.elf build/run/batch-0.input build/run/batch-0.e
 |---|---|
 | `model/rangeproof_model.py` | Grin's range proof verification in Python, with plain secp256k1 arithmetic |
 | `model/chain_model.py` | the walk over the MMRs and the bitmap, in Python |
-| `model/make-chain-vectors.py`, `plan-demo.py`, `plan-run.py`, `pack.py`, `extract-from-node.py`, `check-dump.py`, `make-generators.py` | inputs and expected journals, the demo plan, real pairs from a synced node, a node's dump against its header, the generator table |
+| `model/make-chain-vectors.py`, `plan-demo.py`, `plan-run.py`, `run-receipt.py`, `pack.py`, `extract-from-node.py`, `check-dump.py`, `make-generators.py` | inputs and expected journals, the demo plan, real pairs from a synced node, a node's dump against its header, the generator table |
 | `vectors/` | `genesis` (the real Mainnet genesis output), 10 `chain-*` walks with journals, 12 `chain-*.bad` inputs that must be refused |
 | `Source/rangeproof-core` | the same rules in Rust, no zkVM in it; `cargo test` compares it with the Python journals |
 | `Source/guest` | `rangeproof_batch` (measuring: proofs only) and `rangeproof_leaf` (one batch of the walk) |
@@ -200,6 +219,8 @@ The verifier accepts a receipt only if it starts at the empty state, so that it 
 - No receipt was made from the real dump. Seven of its batches ran in the zkVM (six of 1 024 outputs executed,
   one of 64 proved); the rest only the model walked. The demo receipt is over a made-up tree.
 - Every unspent output of the dump has a range proof of 675 bytes (the node refuses to write another length).
-- No extension of a receipt to a later header, no splitting of a real run into jobs.
+- No extension of a receipt to a later header.
+- `run-receipt.py` was run on the first four batches of 8 outputs of the real dump: stopped after two, continued
+  to four, run again with nothing left to do; the joined receipt verifies. A whole run was not made.
 - Nothing in the node or the wallet base reads this receipt yet.
 - Each measurement is one run on one machine.
