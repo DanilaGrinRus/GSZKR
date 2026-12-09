@@ -1,0 +1,13 @@
+== 2026-12-09T09:27:44Z  image 0da12be0ca92e00b6608a94f6bd26aeba2fce3bef7fdce3fa73ea81b840fd033  risc0-r0vm 3.1.0
+-- execute (no proof)
+genesis          execute_s=0.658 proofs=1 segments=17 user_cycles=16609752 cycles_per_proof=16609752
+mainnet-1        execute_s=0.663 proofs=1 segments=17 user_cycles=16609752 cycles_per_proof=16609752
+mainnet-48       execute_s=3.445 proofs=48 segments=134 user_cycles=131550342 cycles_per_proof=2740632
+mainnet-8        execute_s=1.072 proofs=8 segments=35 user_cycles=33695791 cycles_per_proof=4211973
+-- inputs the program must refuse
+refused: changed-8.bad
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+-- prove mainnet-8
+prove_s=145.746 proofs=8 seconds_per_proof=18.2183 segments=35 total_cycles=35782656 user_cycles=33695791 paging_cycles=1081700 reserved_cycles=1005165 cycles_per_proof=4211973 receipt_bytes=223314
+-- prove mainnet-48
+prove_s=506.129 proofs=48 seconds_per_proof=10.5444 segments=134 total_cycles=139591680 user_cycles=131550342 paging_cycles=4128254 reserved_cycles=3913084 cycles_per_proof=2740632 receipt_bytes=223314

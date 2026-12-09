@@ -1,0 +1,12 @@
+[package]
+name = "grin-rangeproof-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Verification of Grin range proofs (secp256k1-zkp Bulletproofs), many at once, with no zkVM in it"
+
+[dependencies]
+# "ecdsa" is not used by this code: the accelerated k256 of RISC Zero does not build without it.
+k256 = { version = "=0.13.4", default-features = false, features = ["arithmetic", "expose-field", "alloc", "ecdsa"] }
+blake2 = { version = "=0.10.6", default-features = false }
+sha2 = { version = "=0.10.9", default-features = false }

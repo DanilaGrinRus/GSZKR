@@ -1,0 +1,30 @@
+== 2026-12-09T11:43:41Z  batch de9ca940ba3aaefe543dc50ae326dc8b36c818d94a90b7be7a76bd7cbc09b09c  leaf 9aec8d3291b7af5b14d6de333a763ff17e45d8b35c14030be7871786c5016249  risc0-r0vm 3.1.0
+-- execute (no proof)
+chain-all-spent                  execute_s=0.171 proofs=1 segments=1 user_cycles=53366 cycles_per_proof=53366
+chain-chunk-edge-part1           execute_s=0.733 proofs=2 segments=20 user_cycles=19447016 cycles_per_proof=9723508
+chain-chunk-edge-part2           execute_s=0.656 proofs=1 segments=18 user_cycles=17182320 cycles_per_proof=17182320
+chain-empty-chunk-between        execute_s=0.722 proofs=2 segments=20 user_cycles=19558457 cycles_per_proof=9779228
+chain-empty-chunks-at-end-part1  execute_s=0.174 proofs=1 segments=1 user_cycles=118041 cycles_per_proof=118041
+chain-empty-chunks-at-end-part2  execute_s=0.654 proofs=1 segments=18 user_cycles=16967962 cycles_per_proof=16967962
+chain-empty-chunks-at-end-part3  execute_s=0.176 proofs=1 segments=1 user_cycles=307153 cycles_per_proof=307153
+chain-genesis                    execute_s=0.651 proofs=1 segments=17 user_cycles=16718568 cycles_per_proof=16718568
+chain-one-chunk                  execute_s=0.789 proofs=3 segments=23 user_cycles=22045406 cycles_per_proof=7348468
+chain-small-subtrees             execute_s=0.732 proofs=2 segments=21 user_cycles=20542703 cycles_per_proof=10271351
+genesis                          execute_s=0.649 proofs=1 segments=17 user_cycles=16605055 cycles_per_proof=16605055
+mainnet-1                        execute_s=0.649 proofs=1 segments=17 user_cycles=16605055 cycles_per_proof=16605055
+mainnet-48                       execute_s=3.439 proofs=48 segments=133 user_cycles=131363187 cycles_per_proof=2736733
+mainnet-8                        execute_s=1.061 proofs=8 segments=35 user_cycles=33663924 cycles_per_proof=4207990
+-- inputs the program must refuse
+refused: chain-commitment-byte.bad
+refused: chain-empty-batch.bad
+refused: chain-features.bad
+refused: chain-item-count.bad
+refused: chain-item-kind.bad
+refused: chain-length.bad
+refused: chain-proof-byte.bad
+refused: chain-state-partial-bit.bad
+refused: chain-state-peaks.bad
+refused: chain-subtree-not-aligned.bad
+refused: chain-subtree-too-high.bad
+refused: chain-trailing-byte.bad
+refused: changed-8.bad

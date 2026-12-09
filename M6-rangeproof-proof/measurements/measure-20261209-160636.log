@@ -1,0 +1,7 @@
+== 2026-12-09T09:06:36Z  image 0da12be0ca92e00b6608a94f6bd26aeba2fce3bef7fdce3fa73ea81b840fd033  risc0-r0vm 3.1.0
+-- execute (no proof)
+genesis          execute_s=0.646 proofs=1 segments=17 user_cycles=16609752 cycles_per_proof=16609752
+-- inputs the program must refuse
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+-- prove mainnet-8
+Error: No such file or directory (os error 2)

@@ -1,0 +1,30 @@
+== 2026-12-09T11:44:01Z  leaf 9aec8d3291b7af5b14d6de333a763ff17e45d8b35c14030be7871786c5016249  join 03e1cdb5610d63774110a7ae74816f94c83bdc7129f81075db6969473459697a
+NVIDIA GeForce RTX 4070, 12282 MiB, 621.24
+48 unspent outputs among 3000 leaves, 310 items; header fields: 5993 8ced55044e0a68a355f1f472753c0323b1e3088e84d587fbdfefe482d926d086 387052983c0ecc7a73f0aec5b725d4a4a461a11b868153a67ec2d3da7a09bada
+-- leaf 1
+prove_s=259.564 proofs=17 seconds_per_proof=15.2685 segments=60 total_cycles=61931520 user_cycles=58334668 paging_cycles=1850485 reserved_cycles=1746367 cycles_per_proof=3431451 receipt_bytes=223818
+-- leaf 2
+prove_s=207.322 proofs=16 seconds_per_proof=12.9576 segments=57 total_cycles=59768832 user_cycles=55918968 paging_cycles=1777697 reserved_cycles=2072167 cycles_per_proof=3494935 receipt_bytes=223818
+-- leaf 3
+prove_s=201.930 proofs=15 seconds_per_proof=13.4620 segments=55 total_cycles=56885248 user_cycles=53521175 paging_cycles=1706410 reserved_cycles=1657663 cycles_per_proof=3568078 receipt_bytes=223818
+-- join 1: leaf 1 + leaf 2
+join_s=2.413 segments=1 total_cycles=65536 user_cycles=20235 receipt_bytes=223882
+-- join 2: join 1 + leaf 3
+join_s=2.401 segments=1 total_cycles=65536 user_cycles=20630 receipt_bytes=223882
+-- verify on the CPU
+verify_ms=32.237 receipt_bytes=223882
+receipt container: 224218 bytes, sha256 9e77f9ea639f5cd843266dadfbbfe091530e326e7fcc664b00ab86504ff9ff67
+-- standalone verifier, with the header fields of the plan
+VALID range proof receipt
+image_id          03e1cdb5610d63774110a7ae74816f94c83bdc7129f81075db6969473459697a
+leaves            3000
+unspent           48
+output_mmr_size   5993
+output_root (v3+) 8ced55044e0a68a355f1f472753c0323b1e3088e84d587fbdfefe482d926d086
+range_proof_root  387052983c0ecc7a73f0aec5b725d4a4a461a11b868153a67ec2d3da7a09bada
+verify_ms         17.6
+matches the header fields given
+-- the same with another range_proof_root: must not match
+NOT THE STATE OF THAT HEADER
+-- one byte of the receipt changed: must be refused
+INVALID: the receipt does not verify: verification indicates proof is invalid
