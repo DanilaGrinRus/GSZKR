@@ -1,0 +1,12 @@
+1. Receipts made by the original prover verify against the rebuilt recursive program
+Mainnet header history verified from genesis to 32
+Mainnet header history verified from genesis to 40
+2. Plan an extension of the point at height 40 by headers 41..48, four per leaf
+point: height 40, context reproduces the endpoint
+2 leaf run(s), 8 headers, new endpoint 48: see /tmp/m2-work/demo-extension/plan.sh
+3. Execute each leaf (no proving): the program's journal must equal the planned one
+execute_s=0.207 total_cycles=7001216
+execute_s=0.159 total_cycles=7274973
+4. The context of the Mainnet point reproduces its endpoint in the Python model
+Mainnet endpoint 4134220 reproduced
+To prove: run /tmp/m2-work/demo-extension/plan.sh on a machine with a GPU prover.

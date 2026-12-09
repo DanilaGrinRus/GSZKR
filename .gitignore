@@ -1,0 +1,16 @@
+# build results and working files
+build/
+target/
+__pycache__/
+*.pyc
+*.partial
+# a from-scratch or extension run
+M3-prover/from-scratch/bundle/
+M3-prover/from-scratch/jobs/
+M3-prover/from-scratch/state/
+M3-prover/from-scratch/points/
+M3-prover/from-scratch/runs/
+M3-prover/from-scratch/headers.bin
+M3-prover/from-scratch/workers.json
+M3-prover/tools/points/
+M3-prover/tools/runs/

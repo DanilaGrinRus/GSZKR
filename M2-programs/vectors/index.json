@@ -1,0 +1,289 @@
+[
+ {
+  "name": "hf0-mid",
+  "first": 131040,
+  "last": 131047,
+  "headers": 8,
+  "kinds": [
+   "v1-c29",
+   "v1-c31"
+  ]
+ },
+ {
+  "name": "hf0-last",
+  "first": 261824,
+  "last": 261831,
+  "headers": 8,
+  "kinds": [
+   "v1-c29",
+   "v1-c31"
+  ]
+ },
+ {
+  "name": "hf1-boundary",
+  "first": 262076,
+  "last": 262083,
+  "headers": 8,
+  "kinds": [
+   "v1-c29",
+   "v1-c31",
+   "v2-c29",
+   "v2-c31"
+  ]
+ },
+ {
+  "name": "hf1-boundary.bad-height",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "height"
+ },
+ {
+  "name": "hf1-boundary.bad-version",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "version"
+ },
+ {
+  "name": "hf1-boundary.bad-mmr-growth",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "outputs > prior_outputs"
+ },
+ {
+  "name": "hf1-boundary.bad-total-work",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "difficulty"
+ },
+ {
+  "name": "hf1-boundary.bad-proof-bytes",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "insufficient work"
+ },
+ {
+  "name": "hf1-boundary.bad-field-under-pow",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "POW"
+ },
+ {
+  "name": "hf1-boundary.bad-edge-bits",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "edge bits"
+ },
+ {
+  "name": "hf1-boundary.bad-ctx-parent-hash",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "parent hash"
+ },
+ {
+  "name": "hf1-boundary.bad-ctx-previous-root",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "previous MMR root"
+ },
+ {
+  "name": "hf1-boundary.bad-ctx-timestamp",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "timestamp"
+ },
+ {
+  "name": "hf1-boundary.bad-secondary-scaling",
+  "valid_journal": "hf1-boundary.expected",
+  "must_fail_with": "secondary scaling"
+ },
+ {
+  "name": "hf1-mid",
+  "first": 393120,
+  "last": 393127,
+  "headers": 8,
+  "kinds": [
+   "v2-c29",
+   "v2-c31"
+  ]
+ },
+ {
+  "name": "hf1-c32",
+  "first": 430108,
+  "last": 430115,
+  "headers": 8,
+  "kinds": [
+   "v2-c29",
+   "v2-c31",
+   "v2-c32"
+  ]
+ },
+ {
+  "name": "hf1-last",
+  "first": 523904,
+  "last": 523911,
+  "headers": 8,
+  "kinds": [
+   "v2-c29",
+   "v2-c31"
+  ]
+ },
+ {
+  "name": "hf2-boundary",
+  "first": 524156,
+  "last": 524163,
+  "headers": 8,
+  "kinds": [
+   "v2-c29",
+   "v2-c31",
+   "v3-c31"
+  ]
+ },
+ {
+  "name": "hf2-mid",
+  "first": 655200,
+  "last": 655207,
+  "headers": 8,
+  "kinds": [
+   "v3-c29",
+   "v3-c31",
+   "v3-c32"
+  ]
+ },
+ {
+  "name": "hf2-last",
+  "first": 785984,
+  "last": 785991,
+  "headers": 8,
+  "kinds": [
+   "v3-c29",
+   "v3-c32"
+  ]
+ },
+ {
+  "name": "hf3-boundary",
+  "first": 786236,
+  "last": 786243,
+  "headers": 8,
+  "kinds": [
+   "v3-c29",
+   "v3-c32",
+   "v4-c32"
+  ]
+ },
+ {
+  "name": "hf3-c31",
+  "first": 786375,
+  "last": 786382,
+  "headers": 8,
+  "kinds": [
+   "v4-c31",
+   "v4-c32"
+  ]
+ },
+ {
+  "name": "hf3-mid",
+  "first": 917280,
+  "last": 917287,
+  "headers": 8,
+  "kinds": [
+   "v4-c29",
+   "v4-c32"
+  ]
+ },
+ {
+  "name": "hf3-last",
+  "first": 1048064,
+  "last": 1048071,
+  "headers": 8,
+  "kinds": [
+   "v4-c32"
+  ]
+ },
+ {
+  "name": "hf4-boundary",
+  "first": 1048316,
+  "last": 1048323,
+  "headers": 8,
+  "kinds": [
+   "v4-c32",
+   "v5-c32"
+  ]
+ },
+ {
+  "name": "hf4-early",
+  "first": 1056512,
+  "last": 1056519,
+  "headers": 8,
+  "kinds": [
+   "v5-c32"
+  ]
+ },
+ {
+  "name": "hf4-mid",
+  "first": 2581920,
+  "last": 2581927,
+  "headers": 8,
+  "kinds": [
+   "v5-c32"
+  ]
+ },
+ {
+  "name": "hf4-mid.bad-height",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "height"
+ },
+ {
+  "name": "hf4-mid.bad-version",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "version"
+ },
+ {
+  "name": "hf4-mid.bad-mmr-growth",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "outputs > prior_outputs"
+ },
+ {
+  "name": "hf4-mid.bad-total-work",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "difficulty"
+ },
+ {
+  "name": "hf4-mid.bad-proof-bytes",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "insufficient work"
+ },
+ {
+  "name": "hf4-mid.bad-field-under-pow",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "POW"
+ },
+ {
+  "name": "hf4-mid.bad-edge-bits",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "edge bits"
+ },
+ {
+  "name": "hf4-mid.bad-ctx-parent-hash",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "parent hash"
+ },
+ {
+  "name": "hf4-mid.bad-ctx-previous-root",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "previous MMR root"
+ },
+ {
+  "name": "hf4-mid.bad-ctx-timestamp",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "timestamp"
+ },
+ {
+  "name": "hf4-mid.bad-secondary-pow",
+  "valid_journal": "hf4-mid.expected",
+  "must_fail_with": "secondary PoW after HF4"
+ },
+ {
+  "name": "genesis",
+  "first": 1,
+  "last": 8,
+  "headers": 8,
+  "kinds": [
+   "v1-c29"
+  ]
+ },
+ {
+  "name": "genesis.bad-genesis",
+  "valid_journal": "genesis.expected",
+  "must_fail_with": "wrong Mainnet genesis"
+ }
+]

@@ -1,0 +1,875 @@
+{
+  "archive": "mainnet-chain-20261128.tar.gz",
+  "archive_bytes": 6680036321,
+  "archive_member": "chain_data/multi_lmdb/data.mdb",
+  "archive_member_bytes": 3124035584,
+  "archive_sha256": "d299ac83f9c079c56283bcef17203e7160349d40e3cca6d69a0aa81ad54cacc0",
+  "anchor_height": 4115520,
+  "anchor_hash": "000622ed34fb7c40c407c79d70b27bcf5841d1c2893da88c191779b7b4761482",
+  "genesis": "40adad0aec27797b48840aa9e00472015c21baea118ce7a2ff1a82c0f8f5bf82",
+  "counts_include_genesis": true,
+  "canonical_counts": [
+    {
+      "version": 1,
+      "edge_bits": 29,
+      "count": 206817
+    },
+    {
+      "version": 1,
+      "edge_bits": 31,
+      "count": 55263
+    },
+    {
+      "version": 2,
+      "edge_bits": 29,
+      "count": 147691
+    },
+    {
+      "version": 2,
+      "edge_bits": 31,
+      "count": 114387
+    },
+    {
+      "version": 2,
+      "edge_bits": 32,
+      "count": 2
+    },
+    {
+      "version": 3,
+      "edge_bits": 29,
+      "count": 89633
+    },
+    {
+      "version": 3,
+      "edge_bits": 31,
+      "count": 87979
+    },
+    {
+      "version": 3,
+      "edge_bits": 32,
+      "count": 84468
+    },
+    {
+      "version": 4,
+      "edge_bits": 29,
+      "count": 31176
+    },
+    {
+      "version": 4,
+      "edge_bits": 31,
+      "count": 91
+    },
+    {
+      "version": 4,
+      "edge_bits": 32,
+      "count": 230813
+    },
+    {
+      "version": 5,
+      "edge_bits": 32,
+      "count": 3067201
+    }
+  ],
+  "alternate_header_records": 29,
+  "physical_header_records_including_duplicates": 4115580,
+  "windows": {
+    "hf0-mid": {
+      "file": "hf0-mid.bin",
+      "first_context": 130978,
+      "first_batch": 131040,
+      "last_batch": 131295,
+      "sha256": "69262a5de2a8f371815f542211e52b4ef5354568974724037288b3a1926090f2",
+      "size": 128546,
+      "batch_counts": [
+        {
+          "version": 1,
+          "edge_bits": 29,
+          "count": 197
+        },
+        {
+          "version": 1,
+          "edge_bits": 31,
+          "count": 59
+        }
+      ],
+      "before_context": [
+        "56d71cf155778be6091a20a9b08db6945c4db3c2db1b9e3b19f3172aca23ad13",
+        "6a5a68580dbae43bfcd7ac0e2a40cd66b29a88e4501c81d3d1ac4db5e917040d",
+        "31afbd4a70c04c6a9343b04e6e9e50ca10f2677d90b24391ede98c523eb8587a",
+        "4a2c68785c8ee1a5622ed10c5ffbaa91cadec8c8c583846fc84044204e50eec9",
+        "0e51a0f231a79325bc76853fd67724fb11f0de7918c366d2bf4e47c66bc86784",
+        "1dd9b0e7a1dfa3a01aed38f6dde322a942bf290a7d8609dc372a1f4a23077ec6",
+        "f4e8a61124062fc4cb076f7d9862d84c9d7481eb66d9f2cb0c09a98a69bce449",
+        "ab528b0de44ab6357976ebbb2f8c77d4dcd5c44cd2aa5b6177cc5d87a369801a",
+        "7efd535e539975526f26fec336aae89090698089576781aacf7b787dfda34905",
+        "055ece7d3ec5b7113ed8c1360ad7166205c2b8cd934cf2b1392d5668bc5d59b8",
+        "9c798bdeb7111c4991cf3a582b7d197db16ce9a43a9b2cd1c131455ee8281869",
+        "93e7b231f96c27adebde0de2d29cbaaa83a28289734d2b1e8c302c2d9aecfd33"
+      ],
+      "before_batch": [
+        "56d71cf155778be6091a20a9b08db6945c4db3c2db1b9e3b19f3172aca23ad13",
+        "6a5a68580dbae43bfcd7ac0e2a40cd66b29a88e4501c81d3d1ac4db5e917040d",
+        "31afbd4a70c04c6a9343b04e6e9e50ca10f2677d90b24391ede98c523eb8587a",
+        "4a2c68785c8ee1a5622ed10c5ffbaa91cadec8c8c583846fc84044204e50eec9",
+        "0e51a0f231a79325bc76853fd67724fb11f0de7918c366d2bf4e47c66bc86784",
+        "1dd9b0e7a1dfa3a01aed38f6dde322a942bf290a7d8609dc372a1f4a23077ec6",
+        "f4e8a61124062fc4cb076f7d9862d84c9d7481eb66d9f2cb0c09a98a69bce449",
+        "ab528b0de44ab6357976ebbb2f8c77d4dcd5c44cd2aa5b6177cc5d87a369801a",
+        "7efd535e539975526f26fec336aae89090698089576781aacf7b787dfda34905",
+        "055ece7d3ec5b7113ed8c1360ad7166205c2b8cd934cf2b1392d5668bc5d59b8",
+        "d232c1e9930f7e07f382143b7cf71db0cb5b892ad1d15f92366bcc81eba391be",
+        "da82d1d8c319c35eec29080b9f5c675b462407117bb7e0fa32977d62015bf91b"
+      ]
+    },
+    "hf0-last": {
+      "file": "hf0-last.bin",
+      "first_context": 261762,
+      "first_batch": 261824,
+      "last_batch": 262079,
+      "sha256": "13810eb1b5231e5c1a0e6dbd923010c82f8ffac1d72fdb9bc6b058db1cca4bc3",
+      "size": 128926,
+      "batch_counts": [
+        {
+          "version": 1,
+          "edge_bits": 29,
+          "count": 169
+        },
+        {
+          "version": 1,
+          "edge_bits": 31,
+          "count": 87
+        }
+      ],
+      "before_context": [
+        "4e3429d44d551968a58de0ec23ecb1d9ef6efd61d84e1625b41bd31533e7c9d8",
+        "771dbccea30474f8d02b653c6e37d574a355e32638e86b80d25cf1038a37b97f",
+        "bc5732b00efa06f9bf06bdaf9d2ff5f5c5b436cccd5b760862e823c65b6de112",
+        "f2075ca58db6d232a06b55b6f621dd9c9a49cf997b8a227744b5bd9f79790e6f",
+        "6dc443969c1a2c308286a388d35c05a79eb2b7211529808fd428dc860b58144d",
+        "7a8a0254170702ea2c194da918479f5e5913b70b4919cb2a22b8c7220a276275",
+        "80cddccd769f06198cba0cd13285b01fd7c70d0189216f4e5e54e326640fb0f3",
+        "5aedb52362f3f610e5385182092aeb2da358dbdb0eb109d239cd12496ba1266c",
+        "d506a877821211e349076b7497a90eae1484508234c10bf5faf1faa97eeab6a1",
+        "45291c8ea29e36a44a80cb5b1d9fa22bed4c619b35168659f5a8aa4fffb728c5",
+        "dd95c2d9474d748aa0291efebe4108e741f3409b3be9ba5c2d313c2a4b08c924"
+      ],
+      "before_batch": [
+        "4e3429d44d551968a58de0ec23ecb1d9ef6efd61d84e1625b41bd31533e7c9d8",
+        "771dbccea30474f8d02b653c6e37d574a355e32638e86b80d25cf1038a37b97f",
+        "bc5732b00efa06f9bf06bdaf9d2ff5f5c5b436cccd5b760862e823c65b6de112",
+        "f2075ca58db6d232a06b55b6f621dd9c9a49cf997b8a227744b5bd9f79790e6f",
+        "6dc443969c1a2c308286a388d35c05a79eb2b7211529808fd428dc860b58144d",
+        "7a8a0254170702ea2c194da918479f5e5913b70b4919cb2a22b8c7220a276275",
+        "80cddccd769f06198cba0cd13285b01fd7c70d0189216f4e5e54e326640fb0f3",
+        "5aedb52362f3f610e5385182092aeb2da358dbdb0eb109d239cd12496ba1266c",
+        "d506a877821211e349076b7497a90eae1484508234c10bf5faf1faa97eeab6a1",
+        "45291c8ea29e36a44a80cb5b1d9fa22bed4c619b35168659f5a8aa4fffb728c5",
+        "cd24b477d525d23f641ea61c2a66eb0ebb1c5609f5a8a4da5a8f1de66aac401b"
+      ]
+    },
+    "hf1-boundary": {
+      "file": "hf1-boundary.bin",
+      "first_context": 261890,
+      "first_batch": 261952,
+      "last_batch": 262207,
+      "sha256": "6ec2f91babdd4c8683ed567350210a34ca371369a3fc6e3d0508885bf163b325",
+      "size": 128946,
+      "batch_counts": [
+        {
+          "version": 1,
+          "edge_bits": 29,
+          "count": 82
+        },
+        {
+          "version": 1,
+          "edge_bits": 31,
+          "count": 46
+        },
+        {
+          "version": 2,
+          "edge_bits": 29,
+          "count": 84
+        },
+        {
+          "version": 2,
+          "edge_bits": 31,
+          "count": 44
+        }
+      ],
+      "before_context": [
+        "4e3429d44d551968a58de0ec23ecb1d9ef6efd61d84e1625b41bd31533e7c9d8",
+        "771dbccea30474f8d02b653c6e37d574a355e32638e86b80d25cf1038a37b97f",
+        "bc5732b00efa06f9bf06bdaf9d2ff5f5c5b436cccd5b760862e823c65b6de112",
+        "f2075ca58db6d232a06b55b6f621dd9c9a49cf997b8a227744b5bd9f79790e6f",
+        "6dc443969c1a2c308286a388d35c05a79eb2b7211529808fd428dc860b58144d",
+        "7a8a0254170702ea2c194da918479f5e5913b70b4919cb2a22b8c7220a276275",
+        "80cddccd769f06198cba0cd13285b01fd7c70d0189216f4e5e54e326640fb0f3",
+        "5aedb52362f3f610e5385182092aeb2da358dbdb0eb109d239cd12496ba1266c",
+        "d506a877821211e349076b7497a90eae1484508234c10bf5faf1faa97eeab6a1",
+        "803d915f0a35b418998bc8047fd63425d5c1d298b29a42640705253b5fa8c3ed",
+        "0ff90621cdac624b3d1c63228b81864c15ca51bc12279e870c79f691e3a4d44a"
+      ],
+      "before_batch": [
+        "4e3429d44d551968a58de0ec23ecb1d9ef6efd61d84e1625b41bd31533e7c9d8",
+        "771dbccea30474f8d02b653c6e37d574a355e32638e86b80d25cf1038a37b97f",
+        "bc5732b00efa06f9bf06bdaf9d2ff5f5c5b436cccd5b760862e823c65b6de112",
+        "f2075ca58db6d232a06b55b6f621dd9c9a49cf997b8a227744b5bd9f79790e6f",
+        "6dc443969c1a2c308286a388d35c05a79eb2b7211529808fd428dc860b58144d",
+        "7a8a0254170702ea2c194da918479f5e5913b70b4919cb2a22b8c7220a276275",
+        "80cddccd769f06198cba0cd13285b01fd7c70d0189216f4e5e54e326640fb0f3",
+        "5aedb52362f3f610e5385182092aeb2da358dbdb0eb109d239cd12496ba1266c",
+        "d506a877821211e349076b7497a90eae1484508234c10bf5faf1faa97eeab6a1",
+        "803d915f0a35b418998bc8047fd63425d5c1d298b29a42640705253b5fa8c3ed",
+        "b89a2cd733422483dd71122d530c95d179776b07d0c4ebd025e40844d93961ac"
+      ]
+    },
+    "hf1-mid": {
+      "file": "hf1-mid.bin",
+      "first_context": 393058,
+      "first_batch": 393120,
+      "last_batch": 393375,
+      "sha256": "c7aa78eb2530300efc2d9d4c53c08ac57b66e5ad4fe7b67aa99c447a201d3f18",
+      "size": 129166,
+      "batch_counts": [
+        {
+          "version": 2,
+          "edge_bits": 29,
+          "count": 144
+        },
+        {
+          "version": 2,
+          "edge_bits": 31,
+          "count": 112
+        }
+      ],
+      "before_context": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "18f191dcf1175b782076c3455f67979f81e37780487d6edd011d5a91701f45f0",
+        "4453e10ece2ce8fbf8b151ef7825d7800fb2f7eab552859d12ace6791d3f2458",
+        "4ce2c6e18de37238e9cdb318d9abb317f0273bf1e2c016939601c283625d1b46",
+        "0edb3418cdce508bd8ef3565479a611c451887eaf6eec97565586fe4ee4d6837",
+        "f32682c5653172c1fff9357f50920a29e751bc5fe88721a5c509097d7807160a",
+        "10e59080af6e8d3e88a1c923925098ed1260d2a751d9a715a8b4756b5f71b616",
+        "354aa32b3b81d7b597cb2e49e7409e82ede4af1fdd37d72774f1e8ba51fdad59",
+        "9427e942c04679d9745d10909ee004e990adf7dc3209b5eb51b5e110d07bf6b5",
+        "6bccbde9ddf611545b4eb64e59492db2d2f6115c51e7a78900ae3d8e77fa5c06",
+        "3e0cd6fabc86e3294dabefdde2ae2d9ba77edf3aae870a720d61600d5a422856",
+        "f201067a493f8e1e2b8be2164435ae6983cce333b3fd5fe84e63d00bc1968224",
+        "4fd4e9cd489b59fe052000a13d2d6782ded0a1db1a26c36693eba8264f22c3af"
+      ],
+      "before_batch": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "18f191dcf1175b782076c3455f67979f81e37780487d6edd011d5a91701f45f0",
+        "4453e10ece2ce8fbf8b151ef7825d7800fb2f7eab552859d12ace6791d3f2458",
+        "4ce2c6e18de37238e9cdb318d9abb317f0273bf1e2c016939601c283625d1b46",
+        "0edb3418cdce508bd8ef3565479a611c451887eaf6eec97565586fe4ee4d6837",
+        "f32682c5653172c1fff9357f50920a29e751bc5fe88721a5c509097d7807160a",
+        "10e59080af6e8d3e88a1c923925098ed1260d2a751d9a715a8b4756b5f71b616",
+        "354aa32b3b81d7b597cb2e49e7409e82ede4af1fdd37d72774f1e8ba51fdad59",
+        "9427e942c04679d9745d10909ee004e990adf7dc3209b5eb51b5e110d07bf6b5",
+        "6bccbde9ddf611545b4eb64e59492db2d2f6115c51e7a78900ae3d8e77fa5c06",
+        "25646f0d7114d97d63b5c27ebd23abb6b733bbd67a0b5125be1f64b33e2e9460",
+        "0e0cfc2028839bc5ad9cc5b4a1256ca449920dc30e061150312b900a4fbab349"
+      ]
+    },
+    "hf1-c32": {
+      "file": "hf1-c32.bin",
+      "first_context": 430034,
+      "first_batch": 430096,
+      "last_batch": 430351,
+      "sha256": "8f8a239e71538fade230b28ceb08589c555da907866f09db3bb1bfc1314e143f",
+      "size": 129396,
+      "batch_counts": [
+        {
+          "version": 2,
+          "edge_bits": 29,
+          "count": 132
+        },
+        {
+          "version": 2,
+          "edge_bits": 31,
+          "count": 122
+        },
+        {
+          "version": 2,
+          "edge_bits": 32,
+          "count": 2
+        }
+      ],
+      "before_context": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "8e6633ad670c4dffff1dcef6de427e30961087384d72b8247847944acc7e89d8",
+        "e1262fba755f56160de1ee922332b9d1b4465a915b52280114eb2b0d2a744ac3",
+        "4f86f3712557eaeade88aba2084b6a9c44e3ce132bdab100bd9aae0864660f96",
+        "054957dc067ffa868a0ada4c10f57c8c3a22d940b02fff1c5aa59a49686e25dc",
+        "73e5f4a391607383440e5c8ae36e6de45dfa93b2a200b8d480e69ddec1df00f5",
+        "b0cd69cd388be7b4179abbd59b89a2d107d4c415b85c4ddb035993847f708710",
+        "c0e57a5a82370c4fb6ca88d0a4d129341ab2376f5faef466d7e48afd41ed26c2",
+        "69af6cad9d6c9163711ae65f494bc3bae4b7a362f724019f0fe288132258832d",
+        "eafb57602ae33c6ab859079052a3f77d673a1fc5d0480b6a0c0e2fedeb6ab39e",
+        "3f35ad00b66c910d4f29b380dc0bd67436bf2004edc91eb831b5d291e8c36a85"
+      ],
+      "before_batch": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "8e6633ad670c4dffff1dcef6de427e30961087384d72b8247847944acc7e89d8",
+        "e1262fba755f56160de1ee922332b9d1b4465a915b52280114eb2b0d2a744ac3",
+        "0e1358494fafd9b3e6701eff99c1c1365a0d8b8ea8145f166943adda9219fbd1",
+        "238a204f3c56b7bdac19e2761d5183ad59479d425fc7f6c5643332404cdea34e"
+      ]
+    },
+    "hf1-last": {
+      "file": "hf1-last.bin",
+      "first_context": 523842,
+      "first_batch": 523904,
+      "last_batch": 524159,
+      "sha256": "74111e04380b73b261b74d2487eaaba9bd7a842143c2bdd27e9aad0d99e42c9c",
+      "size": 129506,
+      "batch_counts": [
+        {
+          "version": 2,
+          "edge_bits": 29,
+          "count": 121
+        },
+        {
+          "version": 2,
+          "edge_bits": 31,
+          "count": 135
+        }
+      ],
+      "before_context": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "8e6633ad670c4dffff1dcef6de427e30961087384d72b8247847944acc7e89d8",
+        "117ad37e55bdd7372b703396ce04af5359dad81f2cdadce6b5f47417ef348d05",
+        "8b8e74e3e310240535ae2472b5c7b78906cdef0e1b7153c42b29b8f188b0ad65",
+        "6d24371061686457a688cb185557c1788f9ba1fe2c21d099963a0390910e4f18",
+        "f233c693e98609a3b9adc1b8cb5ee855f67569fbb49241773197bfaec0c09cfd",
+        "cd7f0026505105c8c554574097ae817dd6cb030c221b23da5ca0ef66d75fd6dc",
+        "db5ab00f9c953d23e7b850356296023eda8c74320f373d601d67bd9ddee7cc2e",
+        "a4949c40cab56482db29b35586cb2e4ef78cd0bedb4538a43c6b26ce4cccd168",
+        "a4ff2e221a7d82ab777951588690f088aaa8c2ee507105167737ac24e4c86911",
+        "c0916995ae622767717dbfce344bbba21ff03c2fcffa0403416198a505f352f0",
+        "3117b8d9dbd932d07bd0a980329fbe00bdd537b0bfe3f5c56ccb3b17590df937"
+      ],
+      "before_batch": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "8e6633ad670c4dffff1dcef6de427e30961087384d72b8247847944acc7e89d8",
+        "117ad37e55bdd7372b703396ce04af5359dad81f2cdadce6b5f47417ef348d05",
+        "8b8e74e3e310240535ae2472b5c7b78906cdef0e1b7153c42b29b8f188b0ad65",
+        "6d24371061686457a688cb185557c1788f9ba1fe2c21d099963a0390910e4f18",
+        "f233c693e98609a3b9adc1b8cb5ee855f67569fbb49241773197bfaec0c09cfd",
+        "cd7f0026505105c8c554574097ae817dd6cb030c221b23da5ca0ef66d75fd6dc",
+        "db5ab00f9c953d23e7b850356296023eda8c74320f373d601d67bd9ddee7cc2e",
+        "a4949c40cab56482db29b35586cb2e4ef78cd0bedb4538a43c6b26ce4cccd168",
+        "a4ff2e221a7d82ab777951588690f088aaa8c2ee507105167737ac24e4c86911",
+        "98ff1b753d88e3fad3bcb000785f630d31135dee8b5eb54d97794998bb6f543a"
+      ]
+    },
+    "hf2-boundary": {
+      "file": "hf2-boundary.bin",
+      "first_context": 523970,
+      "first_batch": 524032,
+      "last_batch": 524287,
+      "sha256": "b07f93d6933a6e85bef2d9229832b2e0fc72b393a4805058cce8f7cbd8d7c64e",
+      "size": 130056,
+      "batch_counts": [
+        {
+          "version": 2,
+          "edge_bits": 29,
+          "count": 62
+        },
+        {
+          "version": 2,
+          "edge_bits": 31,
+          "count": 66
+        },
+        {
+          "version": 3,
+          "edge_bits": 29,
+          "count": 7
+        },
+        {
+          "version": 3,
+          "edge_bits": 31,
+          "count": 121
+        }
+      ],
+      "before_context": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "8e6633ad670c4dffff1dcef6de427e30961087384d72b8247847944acc7e89d8",
+        "117ad37e55bdd7372b703396ce04af5359dad81f2cdadce6b5f47417ef348d05",
+        "8b8e74e3e310240535ae2472b5c7b78906cdef0e1b7153c42b29b8f188b0ad65",
+        "6d24371061686457a688cb185557c1788f9ba1fe2c21d099963a0390910e4f18",
+        "f233c693e98609a3b9adc1b8cb5ee855f67569fbb49241773197bfaec0c09cfd",
+        "cd7f0026505105c8c554574097ae817dd6cb030c221b23da5ca0ef66d75fd6dc",
+        "db5ab00f9c953d23e7b850356296023eda8c74320f373d601d67bd9ddee7cc2e",
+        "a4949c40cab56482db29b35586cb2e4ef78cd0bedb4538a43c6b26ce4cccd168",
+        "a4ff2e221a7d82ab777951588690f088aaa8c2ee507105167737ac24e4c86911",
+        "98ff1b753d88e3fad3bcb000785f630d31135dee8b5eb54d97794998bb6f543a",
+        "25e2309582051fc6fcae3f5bc4773754e8bc067c6ab69c390840b70b11f9dbf2",
+        "c0d470aea3608fbf5dea58a0bdec5c71af4ffcf60883a9c54400bcc0ae5027b2"
+      ],
+      "before_batch": [
+        "bfd93f884f7d67728f3079dfe332a3ccbfd4af89ab805529bdd1712e863f7bc4",
+        "8e6633ad670c4dffff1dcef6de427e30961087384d72b8247847944acc7e89d8",
+        "117ad37e55bdd7372b703396ce04af5359dad81f2cdadce6b5f47417ef348d05",
+        "8b8e74e3e310240535ae2472b5c7b78906cdef0e1b7153c42b29b8f188b0ad65",
+        "6d24371061686457a688cb185557c1788f9ba1fe2c21d099963a0390910e4f18",
+        "f233c693e98609a3b9adc1b8cb5ee855f67569fbb49241773197bfaec0c09cfd",
+        "cd7f0026505105c8c554574097ae817dd6cb030c221b23da5ca0ef66d75fd6dc",
+        "db5ab00f9c953d23e7b850356296023eda8c74320f373d601d67bd9ddee7cc2e",
+        "a4949c40cab56482db29b35586cb2e4ef78cd0bedb4538a43c6b26ce4cccd168",
+        "a4ff2e221a7d82ab777951588690f088aaa8c2ee507105167737ac24e4c86911",
+        "25d1b575cc2fd55b57e2ff5b2a80434ec0a38210535df03d45e24997233ee44c"
+      ]
+    },
+    "hf2-mid": {
+      "file": "hf2-mid.bin",
+      "first_context": 655138,
+      "first_batch": 655200,
+      "last_batch": 655455,
+      "sha256": "cf6e42392defd7d7116112d5fa31460c675e998bee3ee5df5852e89b5b036a35",
+      "size": 130366,
+      "batch_counts": [
+        {
+          "version": 3,
+          "edge_bits": 29,
+          "count": 85
+        },
+        {
+          "version": 3,
+          "edge_bits": 31,
+          "count": 113
+        },
+        {
+          "version": 3,
+          "edge_bits": 32,
+          "count": 58
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "e1ffa6282f4dc96ae5569aa0baff5306abcf301462057df4a9338d549d81cc8e",
+        "7c3efcdfafa2701178301d0b20ecce55e3d9d276d8a9f5342fc9a4c425f22ca6",
+        "d030490ff16d8320fcd0a5d9b911b45cb118d1366637ccf195257b3c97f21425",
+        "19e83c4f31ea9eaacabd7a413365d9cfb50a1b576c7dded1f73ba48c3cd97c4a",
+        "a76b52b4635b7e73829459808e25a1c13c78c35fc831b1a7b53e2de1b46a2a69",
+        "44a08d3f172ab701d80b64db1825ffc347a720c35a1cc64bed7980d081ffbd5b",
+        "933e43420dcfc384b727af515e52d2fad16ead4f230b4c8369a8881eb77395ae",
+        "be3e71abbeedb3ae34eb4d76c6e39641ec7fe6503083433b1c975dbb6049c7e8",
+        "cc196dddf33ac27e12e90adfec9d7036e0bda47ebd00fdccbdd6e59b9be5837a",
+        "7ce83c81086d13b0071109b1d18aac63d4a0c728ec9a4f2c93be85be9bac4731",
+        "b383f954713634321ec9749fcee3e6dfef0806af828336b4be71d16312de4a2f"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "e1ffa6282f4dc96ae5569aa0baff5306abcf301462057df4a9338d549d81cc8e",
+        "7c3efcdfafa2701178301d0b20ecce55e3d9d276d8a9f5342fc9a4c425f22ca6",
+        "d030490ff16d8320fcd0a5d9b911b45cb118d1366637ccf195257b3c97f21425",
+        "19e83c4f31ea9eaacabd7a413365d9cfb50a1b576c7dded1f73ba48c3cd97c4a",
+        "a76b52b4635b7e73829459808e25a1c13c78c35fc831b1a7b53e2de1b46a2a69",
+        "44a08d3f172ab701d80b64db1825ffc347a720c35a1cc64bed7980d081ffbd5b",
+        "933e43420dcfc384b727af515e52d2fad16ead4f230b4c8369a8881eb77395ae",
+        "be3e71abbeedb3ae34eb4d76c6e39641ec7fe6503083433b1c975dbb6049c7e8",
+        "cc196dddf33ac27e12e90adfec9d7036e0bda47ebd00fdccbdd6e59b9be5837a",
+        "72d082ef48d0aa72bc1cceb8d906b7e3af285c2e7f7b80965be865b6334fb26f",
+        "20e7ef84feeec346df9d76020a1717f24eb40c0f8736bd157268dc55dfe4b58d"
+      ]
+    },
+    "hf2-last": {
+      "file": "hf2-last.bin",
+      "first_context": 785922,
+      "first_batch": 785984,
+      "last_batch": 786239,
+      "sha256": "da3278b9856a687ebd9afb17c2e6f93e251de6d5bd05faea55c3c00fdd2a79f3",
+      "size": 131441,
+      "batch_counts": [
+        {
+          "version": 3,
+          "edge_bits": 29,
+          "count": 67
+        },
+        {
+          "version": 3,
+          "edge_bits": 31,
+          "count": 1
+        },
+        {
+          "version": 3,
+          "edge_bits": 32,
+          "count": 188
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "253e39516854b244a74c6f1e53a2c0348090712e6bc1784aebb1a44427667318",
+        "294a60a48ebb25121226216d5a1f90f9f71bae9ea63341fba641262c5d0d6997",
+        "4b2a7f9f95c13c1342cdcaa4c15013029e4b1a99cf54ff9c5486ebad52b2fa50",
+        "99427db54469de620cf775ab31cb7dffebeaee1d08b3786ddc9b7e7dc6b7513b",
+        "c094a9e7e61988f4e399ad7c311dfed5175d9f114a8e44e9c8f2c095a5987299",
+        "e768a972fddc2afffb5efd01576fe62a601cdc89af91c63cc5a5df6365eb047b",
+        "1163cc8f2e073af3c41cd9cb6d6f67a9d3d6b78f90e2b5b9561a3eded4bc7660",
+        "72a783ce536e92a15cf9cb1d9a4820654883cfb0d8a5cf07b18bd73f9cc4bb8f",
+        "ef60eecf096e6000c27eccf4c3212a528959aaeac84913cd4903bd992f2ec82b",
+        "8ba12547769f634b5fc6c17476178742028d447d8fceea0884049c09dea69413"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "253e39516854b244a74c6f1e53a2c0348090712e6bc1784aebb1a44427667318",
+        "294a60a48ebb25121226216d5a1f90f9f71bae9ea63341fba641262c5d0d6997",
+        "4b2a7f9f95c13c1342cdcaa4c15013029e4b1a99cf54ff9c5486ebad52b2fa50",
+        "99427db54469de620cf775ab31cb7dffebeaee1d08b3786ddc9b7e7dc6b7513b",
+        "c094a9e7e61988f4e399ad7c311dfed5175d9f114a8e44e9c8f2c095a5987299",
+        "e768a972fddc2afffb5efd01576fe62a601cdc89af91c63cc5a5df6365eb047b",
+        "1163cc8f2e073af3c41cd9cb6d6f67a9d3d6b78f90e2b5b9561a3eded4bc7660",
+        "72a783ce536e92a15cf9cb1d9a4820654883cfb0d8a5cf07b18bd73f9cc4bb8f",
+        "ef60eecf096e6000c27eccf4c3212a528959aaeac84913cd4903bd992f2ec82b",
+        "eb883b1f0e12c2d79d0c8d5fe54fe79446500a469427dd7aa1ce2b86cce163cf"
+      ]
+    },
+    "hf3-boundary": {
+      "file": "hf3-boundary.bin",
+      "first_context": 786050,
+      "first_batch": 786112,
+      "last_batch": 786367,
+      "sha256": "fe96116a65d8a9982c744f298c38fe2aa4dc0356ca9e73aa296c5f05f1a92766",
+      "size": 131701,
+      "batch_counts": [
+        {
+          "version": 3,
+          "edge_bits": 29,
+          "count": 39
+        },
+        {
+          "version": 3,
+          "edge_bits": 31,
+          "count": 1
+        },
+        {
+          "version": 3,
+          "edge_bits": 32,
+          "count": 88
+        },
+        {
+          "version": 4,
+          "edge_bits": 29,
+          "count": 5
+        },
+        {
+          "version": 4,
+          "edge_bits": 32,
+          "count": 123
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "253e39516854b244a74c6f1e53a2c0348090712e6bc1784aebb1a44427667318",
+        "294a60a48ebb25121226216d5a1f90f9f71bae9ea63341fba641262c5d0d6997",
+        "4b2a7f9f95c13c1342cdcaa4c15013029e4b1a99cf54ff9c5486ebad52b2fa50",
+        "99427db54469de620cf775ab31cb7dffebeaee1d08b3786ddc9b7e7dc6b7513b",
+        "c094a9e7e61988f4e399ad7c311dfed5175d9f114a8e44e9c8f2c095a5987299",
+        "e768a972fddc2afffb5efd01576fe62a601cdc89af91c63cc5a5df6365eb047b",
+        "1163cc8f2e073af3c41cd9cb6d6f67a9d3d6b78f90e2b5b9561a3eded4bc7660",
+        "72a783ce536e92a15cf9cb1d9a4820654883cfb0d8a5cf07b18bd73f9cc4bb8f",
+        "ef60eecf096e6000c27eccf4c3212a528959aaeac84913cd4903bd992f2ec82b",
+        "66b327f81d7ecf36341fe8cf964e07840126daf32bc0b85a3623c4c872a235fd",
+        "52c43919b95e17eec208efff6c08cd51a887fe91536277596f208490b316dcdd"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "253e39516854b244a74c6f1e53a2c0348090712e6bc1784aebb1a44427667318",
+        "294a60a48ebb25121226216d5a1f90f9f71bae9ea63341fba641262c5d0d6997",
+        "4b2a7f9f95c13c1342cdcaa4c15013029e4b1a99cf54ff9c5486ebad52b2fa50",
+        "99427db54469de620cf775ab31cb7dffebeaee1d08b3786ddc9b7e7dc6b7513b",
+        "c094a9e7e61988f4e399ad7c311dfed5175d9f114a8e44e9c8f2c095a5987299",
+        "e768a972fddc2afffb5efd01576fe62a601cdc89af91c63cc5a5df6365eb047b",
+        "1163cc8f2e073af3c41cd9cb6d6f67a9d3d6b78f90e2b5b9561a3eded4bc7660",
+        "72a783ce536e92a15cf9cb1d9a4820654883cfb0d8a5cf07b18bd73f9cc4bb8f",
+        "ef60eecf096e6000c27eccf4c3212a528959aaeac84913cd4903bd992f2ec82b",
+        "66b327f81d7ecf36341fe8cf964e07840126daf32bc0b85a3623c4c872a235fd",
+        "a04ce0e3c9f4bbc2ed159f181fdae8e80203ce5f122193ec8a14a59ea5e33e9f"
+      ]
+    },
+    "hf3-c31": {
+      "file": "hf3-c31.bin",
+      "first_context": 786306,
+      "first_batch": 786368,
+      "last_batch": 786623,
+      "sha256": "2f6d8dbaf88d22ef6ad1e56b63f0534803efd06af764080ed2e4610a7c95dce1",
+      "size": 132401,
+      "batch_counts": [
+        {
+          "version": 4,
+          "edge_bits": 29,
+          "count": 11
+        },
+        {
+          "version": 4,
+          "edge_bits": 31,
+          "count": 2
+        },
+        {
+          "version": 4,
+          "edge_bits": 32,
+          "count": 243
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "253e39516854b244a74c6f1e53a2c0348090712e6bc1784aebb1a44427667318",
+        "294a60a48ebb25121226216d5a1f90f9f71bae9ea63341fba641262c5d0d6997",
+        "4b2a7f9f95c13c1342cdcaa4c15013029e4b1a99cf54ff9c5486ebad52b2fa50",
+        "99427db54469de620cf775ab31cb7dffebeaee1d08b3786ddc9b7e7dc6b7513b",
+        "c094a9e7e61988f4e399ad7c311dfed5175d9f114a8e44e9c8f2c095a5987299",
+        "e768a972fddc2afffb5efd01576fe62a601cdc89af91c63cc5a5df6365eb047b",
+        "1163cc8f2e073af3c41cd9cb6d6f67a9d3d6b78f90e2b5b9561a3eded4bc7660",
+        "72a783ce536e92a15cf9cb1d9a4820654883cfb0d8a5cf07b18bd73f9cc4bb8f",
+        "ef60eecf096e6000c27eccf4c3212a528959aaeac84913cd4903bd992f2ec82b",
+        "df824e906c18a155eeb6fd393fd328dba9d7a25f48bc3fe429837567169c56a2",
+        "e1fc6e9013280703e2ffd2c12e624108b3f6526a4a0f636fae6eeed2f0519043",
+        "697387faac7b3d9c658309eaead8ed6f670135f2147f580f0c17785df8539ae9"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "253e39516854b244a74c6f1e53a2c0348090712e6bc1784aebb1a44427667318",
+        "294a60a48ebb25121226216d5a1f90f9f71bae9ea63341fba641262c5d0d6997",
+        "4b2a7f9f95c13c1342cdcaa4c15013029e4b1a99cf54ff9c5486ebad52b2fa50",
+        "99427db54469de620cf775ab31cb7dffebeaee1d08b3786ddc9b7e7dc6b7513b",
+        "c094a9e7e61988f4e399ad7c311dfed5175d9f114a8e44e9c8f2c095a5987299",
+        "e768a972fddc2afffb5efd01576fe62a601cdc89af91c63cc5a5df6365eb047b",
+        "1163cc8f2e073af3c41cd9cb6d6f67a9d3d6b78f90e2b5b9561a3eded4bc7660",
+        "72a783ce536e92a15cf9cb1d9a4820654883cfb0d8a5cf07b18bd73f9cc4bb8f",
+        "ef60eecf096e6000c27eccf4c3212a528959aaeac84913cd4903bd992f2ec82b",
+        "df824e906c18a155eeb6fd393fd328dba9d7a25f48bc3fe429837567169c56a2",
+        "e1fc6e9013280703e2ffd2c12e624108b3f6526a4a0f636fae6eeed2f0519043",
+        "822909556899120a7212947a2aa23ca904e160286faf0ad437f6adbdf92e3863"
+      ]
+    },
+    "hf3-mid": {
+      "file": "hf3-mid.bin",
+      "first_context": 917218,
+      "first_batch": 917280,
+      "last_batch": 917535,
+      "sha256": "117cb6caa2906382143e27bf525869655f73e55926a07a5ea0707396cdca16c1",
+      "size": 131961,
+      "batch_counts": [
+        {
+          "version": 4,
+          "edge_bits": 29,
+          "count": 33
+        },
+        {
+          "version": 4,
+          "edge_bits": 32,
+          "count": 223
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "12a603bf67acbd64a9b661a4705a6024490caf3c7e937e5a1cd05cd2ea5289fb",
+        "6e843dcf2bbf79334903966926523991599037e5e4f51cc84207f8acff72b969",
+        "4fbb079cef82a9c6f9e14ed3cd4be534309a362703d316eceed41d9cfca9b99b",
+        "8db76db02219f29b3ef7ff0b29600bb34a679b504fc1b8a0357fab18e578f7d4",
+        "9daf2684d7286cc23372d02b1c5fe91c308ce4f4e6d22c65b20d7726df7deb71",
+        "b64c8752cd84e387a70411c7c47e0c57b1d6295c7ee12299cabcf284f7b521b9",
+        "304b462c89599780c33cfe7192dc13ef6b7e816fd978aed2099b6c184df3e633",
+        "be768dcd4dd34035a460432bfdec6ef5c709217a996a592b42a9324415c50ae6",
+        "098a88d0b899d6daf7f313976ab9b3ed4d2c5af78e55ce154588e390b5a7bad0",
+        "2897ecf393555271dfe211c3bef8f04e37af257789c255bc1b02cf972c94233a",
+        "9acb4ab1b4f2ad86f3d5dd3175a08c1b0590dee5e730382d4b3982da463f3164",
+        "3a480930925cc6de66bb3c47c4bc6195ccad03b9d0dd03333bb332778eb70a72",
+        "f820825697546ee07f79aafd8c72b4d9750b5e7c310474abe2d2a4ab352f83d3"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "12a603bf67acbd64a9b661a4705a6024490caf3c7e937e5a1cd05cd2ea5289fb",
+        "6e843dcf2bbf79334903966926523991599037e5e4f51cc84207f8acff72b969",
+        "4fbb079cef82a9c6f9e14ed3cd4be534309a362703d316eceed41d9cfca9b99b",
+        "8db76db02219f29b3ef7ff0b29600bb34a679b504fc1b8a0357fab18e578f7d4",
+        "9daf2684d7286cc23372d02b1c5fe91c308ce4f4e6d22c65b20d7726df7deb71",
+        "b64c8752cd84e387a70411c7c47e0c57b1d6295c7ee12299cabcf284f7b521b9",
+        "304b462c89599780c33cfe7192dc13ef6b7e816fd978aed2099b6c184df3e633",
+        "be768dcd4dd34035a460432bfdec6ef5c709217a996a592b42a9324415c50ae6",
+        "098a88d0b899d6daf7f313976ab9b3ed4d2c5af78e55ce154588e390b5a7bad0",
+        "a9aa339da6f3785988ad36ba12ca70a988e549f34f113b40f3ffe2a0f7c371f2",
+        "94819efdb714bb8de92b2594db59d4577cb1014e84489d0cebbbc445111830c2"
+      ]
+    },
+    "hf3-last": {
+      "file": "hf3-last.bin",
+      "first_context": 1048002,
+      "first_batch": 1048064,
+      "last_batch": 1048319,
+      "sha256": "a99db9edbd55dee6b159edd2787ecaba2801b60cd63fa0b0312e7d312380bf9d",
+      "size": 132561,
+      "batch_counts": [
+        {
+          "version": 4,
+          "edge_bits": 29,
+          "count": 2
+        },
+        {
+          "version": 4,
+          "edge_bits": 32,
+          "count": 254
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "12a603bf67acbd64a9b661a4705a6024490caf3c7e937e5a1cd05cd2ea5289fb",
+        "a24ad949dc5b58121d1605125f97dd800ab8f5fe7c04e2e96b431c60540c36e1",
+        "8866b5f627573e4e4bf5bf477f87b5e740abb7ea21e95a540758f909bff4a199",
+        "4deeaa6e42b0598e12cf44aa68c00eb8115e7452cc076d148a1c8ce0e40a1c02",
+        "0d58fdc655c062183ff5d1b310a3755112aa063c9e9d0cd2f00f59f2d4e783ea",
+        "15b153f8f637db151f590fec559a7e61fd9de8e55664eb3aa5eb467f431ffa35",
+        "31aa31bb21e5d1ee416fc84f514735fc56737d854db0b53d574f362cfea05436",
+        "fc6a67a5022431fc9170f711da0d5bec71fe2d5417fe087178dffc04bbe58bb2",
+        "365a7243706a067db6c455225e3d38b577c0a1d7809be6d91127894858731914",
+        "30769184430eb10755c1baa4201c4a931ba437ef93a72b408c1cf9981b85137c",
+        "d9406759c0e59962cb9c2cf062a0a0573a0459628cdfe17c6dc18e2cad689945",
+        "fd436f11f942b7073502c3f79a19e9095eaebef62333f62da9da36693a30abda",
+        "d1b7b6522db06875ffe78ff7d5aeb866e467002f9f0058bc71d8adec9a2af52c"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "12a603bf67acbd64a9b661a4705a6024490caf3c7e937e5a1cd05cd2ea5289fb",
+        "a24ad949dc5b58121d1605125f97dd800ab8f5fe7c04e2e96b431c60540c36e1",
+        "8866b5f627573e4e4bf5bf477f87b5e740abb7ea21e95a540758f909bff4a199",
+        "4deeaa6e42b0598e12cf44aa68c00eb8115e7452cc076d148a1c8ce0e40a1c02",
+        "0d58fdc655c062183ff5d1b310a3755112aa063c9e9d0cd2f00f59f2d4e783ea",
+        "15b153f8f637db151f590fec559a7e61fd9de8e55664eb3aa5eb467f431ffa35",
+        "31aa31bb21e5d1ee416fc84f514735fc56737d854db0b53d574f362cfea05436",
+        "fc6a67a5022431fc9170f711da0d5bec71fe2d5417fe087178dffc04bbe58bb2",
+        "365a7243706a067db6c455225e3d38b577c0a1d7809be6d91127894858731914",
+        "9c89c141ab6fd730b1596dc1da56f51ddd4f7ab62ab537c8dac02553be607be2"
+      ]
+    },
+    "hf4-boundary": {
+      "file": "hf4-boundary.bin",
+      "first_context": 1048130,
+      "first_batch": 1048192,
+      "last_batch": 1048447,
+      "sha256": "26b1b167169610bebb4634f5c2aa1c0fb37755472bdf895b9d3fba991a6da159",
+      "size": 132576,
+      "batch_counts": [
+        {
+          "version": 4,
+          "edge_bits": 29,
+          "count": 1
+        },
+        {
+          "version": 4,
+          "edge_bits": 32,
+          "count": 127
+        },
+        {
+          "version": 5,
+          "edge_bits": 32,
+          "count": 128
+        }
+      ],
+      "before_context": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "12a603bf67acbd64a9b661a4705a6024490caf3c7e937e5a1cd05cd2ea5289fb",
+        "a24ad949dc5b58121d1605125f97dd800ab8f5fe7c04e2e96b431c60540c36e1",
+        "8866b5f627573e4e4bf5bf477f87b5e740abb7ea21e95a540758f909bff4a199",
+        "4deeaa6e42b0598e12cf44aa68c00eb8115e7452cc076d148a1c8ce0e40a1c02",
+        "0d58fdc655c062183ff5d1b310a3755112aa063c9e9d0cd2f00f59f2d4e783ea",
+        "15b153f8f637db151f590fec559a7e61fd9de8e55664eb3aa5eb467f431ffa35",
+        "31aa31bb21e5d1ee416fc84f514735fc56737d854db0b53d574f362cfea05436",
+        "fc6a67a5022431fc9170f711da0d5bec71fe2d5417fe087178dffc04bbe58bb2",
+        "365a7243706a067db6c455225e3d38b577c0a1d7809be6d91127894858731914",
+        "9c89c141ab6fd730b1596dc1da56f51ddd4f7ab62ab537c8dac02553be607be2",
+        "be4f7d618a91c65bb71f571853999c4827ae8e6d8d93ea7c9516525100e596a5",
+        "efcff1c96e9727e87fd106d90980f1376a08552050e32ab1d8133bae7408e288"
+      ],
+      "before_batch": [
+        "207d66bbd03c5cf6ace3dcdaf55a438dacf3392d23b85648b826be82f1055831",
+        "12a603bf67acbd64a9b661a4705a6024490caf3c7e937e5a1cd05cd2ea5289fb",
+        "a24ad949dc5b58121d1605125f97dd800ab8f5fe7c04e2e96b431c60540c36e1",
+        "8866b5f627573e4e4bf5bf477f87b5e740abb7ea21e95a540758f909bff4a199",
+        "4deeaa6e42b0598e12cf44aa68c00eb8115e7452cc076d148a1c8ce0e40a1c02",
+        "0d58fdc655c062183ff5d1b310a3755112aa063c9e9d0cd2f00f59f2d4e783ea",
+        "15b153f8f637db151f590fec559a7e61fd9de8e55664eb3aa5eb467f431ffa35",
+        "31aa31bb21e5d1ee416fc84f514735fc56737d854db0b53d574f362cfea05436",
+        "fc6a67a5022431fc9170f711da0d5bec71fe2d5417fe087178dffc04bbe58bb2",
+        "365a7243706a067db6c455225e3d38b577c0a1d7809be6d91127894858731914",
+        "9c89c141ab6fd730b1596dc1da56f51ddd4f7ab62ab537c8dac02553be607be2",
+        "2c1cb7765da4d31a1f0327ae2777b5510cfb926b7e2801839dc44ac64b1e21e5"
+      ]
+    },
+    "hf4-early": {
+      "file": "hf4-early.bin",
+      "first_context": 1056450,
+      "first_batch": 1056512,
+      "last_batch": 1056767,
+      "sha256": "87d0c0da3dc40805648fe8f20cff9082fbf907f50d361d902f92773b6cada4e7",
+      "size": 132606,
+      "batch_counts": [
+        {
+          "version": 5,
+          "edge_bits": 32,
+          "count": 256
+        }
+      ],
+      "before_context": [
+        "8a10290f80438a929e0fc4fd687e58d0587a86dba1dbbd4bad9d7a0965db6d94",
+        "47b5f849a5fdc911c73f51812ad063b223ecde83f3a30b09a1f51442cab0c187",
+        "44a4358df49632babd7c85b06650235a68bb8c35274ee8429dafe375253dddef",
+        "6967b74b78180af416dec100841c09283d8f23b4afbb0aa112596102e624e71a",
+        "4f831d501a978cb4696f7e519d4ab1365733f74cbf35c2a703c380f4efa22e09",
+        "ce6f2c837a019e3d47e3011a063c22297eb1324e9beb2b64404986c781666d57",
+        "8971b7d385b443e078e5b88faef91347b7f4fc94fa60dd7b0db903ed3029d5ce",
+        "b9336b49adfc9454b8551b18192ee4f5f33faf64ac9da4cb7a212dfb12803089"
+      ],
+      "before_batch": [
+        "8a10290f80438a929e0fc4fd687e58d0587a86dba1dbbd4bad9d7a0965db6d94",
+        "47b5f849a5fdc911c73f51812ad063b223ecde83f3a30b09a1f51442cab0c187",
+        "44a4358df49632babd7c85b06650235a68bb8c35274ee8429dafe375253dddef",
+        "6967b74b78180af416dec100841c09283d8f23b4afbb0aa112596102e624e71a",
+        "4f831d501a978cb4696f7e519d4ab1365733f74cbf35c2a703c380f4efa22e09",
+        "9c23877e737df85ffe95855ce98b5617f5d966c62a823992b99ae453f2feb12c"
+      ]
+    },
+    "hf4-mid": {
+      "file": "hf4-mid.bin",
+      "first_context": 2581858,
+      "first_batch": 2581920,
+      "last_batch": 2582175,
+      "sha256": "3fa674715b03029ae64dbcd0783d1884a12905bcd23a807e9a989f255c7c6113",
+      "size": 132606,
+      "batch_counts": [
+        {
+          "version": 5,
+          "edge_bits": 32,
+          "count": 256
+        }
+      ],
+      "before_context": [
+        "5b313ebacabd60940e4d96583238366c5d3d600d5f4be782f86717d18ee9158f",
+        "61f9e53aca6e4adde6b3de94a0978e319d1f2af6d1cdaf2bb7c97c66ab224a51",
+        "4cae192f1053c871ce04f7a2143924c12e900d4929f6e96c1ea5faf1fb8d2d0a",
+        "1a55c1db79c228fc12eb79af46fb6a499c481d417f0f3d93b0eadc326b034f03",
+        "38f2f63fbfbcea974384f872e9a1aefe7a174cb99b16ed06e7e6aa7025195b09",
+        "bbe590bee49138c154eff5604d475f1fe0581963881454eb11d22961cc0d5325",
+        "554dc5ed042c9dd8a498230eecf4f0bf60deb19920da880cbac788f646797ea1",
+        "fed01038320dc7ca444d4b7eb4611c9e288c618b64f979fde9580fb50b0d6ca1",
+        "d37d87286741edcf8cadb9a4edc281c435fef78ee01cfd85ddc062b4f9959f49",
+        "f22e73ff669702c8f83d707c038dcf5888165a213cbf13547c27fe486bea8598",
+        "728c5e959b7841aa191af128dca50566f5793ae90bd0a18059d10c2f1fd255b6"
+      ],
+      "before_batch": [
+        "5b313ebacabd60940e4d96583238366c5d3d600d5f4be782f86717d18ee9158f",
+        "61f9e53aca6e4adde6b3de94a0978e319d1f2af6d1cdaf2bb7c97c66ab224a51",
+        "4cae192f1053c871ce04f7a2143924c12e900d4929f6e96c1ea5faf1fb8d2d0a",
+        "1a55c1db79c228fc12eb79af46fb6a499c481d417f0f3d93b0eadc326b034f03",
+        "38f2f63fbfbcea974384f872e9a1aefe7a174cb99b16ed06e7e6aa7025195b09",
+        "bbe590bee49138c154eff5604d475f1fe0581963881454eb11d22961cc0d5325",
+        "554dc5ed042c9dd8a498230eecf4f0bf60deb19920da880cbac788f646797ea1",
+        "fed01038320dc7ca444d4b7eb4611c9e288c618b64f979fde9580fb50b0d6ca1",
+        "b2a01f1755745b2a306fd2d0a50db70f8a15261db64ade2df4c3ed9040af9d88",
+        "5076a139478f1bedffec8dc592c34c23adc8328d56851ee5385d9c823745d5a5"
+      ]
+    }
+  },
+  "window_bytes": 2092761
+}
