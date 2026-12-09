@@ -21,7 +21,7 @@
 //!
 //!   gszkr-node [--dir DIR] [--wallet-dir DIR | --no-anchor] [--pass PASSWORD]
 //!              [--dump-range-proofs FILE | --dump-kernels FILE | --dump-receipts DIR]
-//!              [--testnet] [--ui [PORT]]
+//!              [--testnet] [--ui [PORT]] [--open]
 //!
 //!   --dir         node folder (default ~/.gszkr/node); settings in DIR/gszkr.toml
 //!   --wallet-dir  the wallet whose seed signs the node's anchor record
@@ -37,6 +37,7 @@
 //!                 unless given): the node's state, and the wallet's everyday
 //!                 commands as buttons. Needs the wallet (its password is asked
 //!                 for even with --no-anchor). The address is printed at start.
+//!   --open        with --ui: also open the page in the default browser
 //!   --dump-kernels  once synced, write what a kernel receipt (M5) is made from
 //!                 to FILE, and stop; for state "full"
 //!   --dump-receipts  once synced, wait for a block that leaves an even number
@@ -81,6 +82,7 @@ fn run() -> Result<(), String> {
 	let mut dump: Option<PathBuf> = None;
 	let mut testnet = false;
 	let mut ui_port: Option<u16> = None;
+	let mut open_page = false;
 	let mut dump_kernels: Option<PathBuf> = None;
 	let mut dump_receipts: Option<PathBuf> = None;
 	let mut args = std::env::args().skip(1);
@@ -93,6 +95,7 @@ fn run() -> Result<(), String> {
 			"--no-anchor" => anchor = false,
 			"--testnet" => testnet = true,
 			"--ui" => ui_port = Some(3420),
+			"--open" => open_page = true,
 			port if ui_port == Some(3420) && port.parse::<u16>().is_ok() && !port.starts_with('-') => {
 				ui_port = port.parse().ok()
 			}
@@ -211,7 +214,11 @@ fn run() -> Result<(), String> {
 				about,
 			},
 		)?;
-		println!("test page:   http://127.0.0.1:{}/?t={}", port, token);
+		let url = format!("http://127.0.0.1:{}/?t={}", port, token);
+		println!("test page:   {}", url);
+		if open_page {
+			gszkr_shim::ui::open_in_browser(&url);
+		}
 	}
 
 	let mut last_line = String::new();

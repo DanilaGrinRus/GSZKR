@@ -77,6 +77,17 @@ pub fn serve(port: u16, token: String, ui: Ui) -> Result<(), String> {
 	Ok(())
 }
 
+/// Open an address in the default browser. Nothing happens if there is none.
+pub fn open_in_browser(url: &str) {
+	#[cfg(windows)]
+	let started = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+	#[cfg(target_os = "macos")]
+	let started = Command::new("open").arg(url).spawn();
+	#[cfg(all(unix, not(target_os = "macos")))]
+	let started = Command::new("xdg-open").arg(url).spawn();
+	let _ = started;
+}
+
 fn respond(stream: &mut TcpStream, code: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
 	write!(
 		stream,

@@ -34,6 +34,38 @@ side lives in `shim/`, which builds two programs:
 The points are compiled into both programs from `points/` at build time. There
 is no setting that takes a point from a file or from the network.
 
+## What is original and what is changed
+
+**The wallet is the original.** `upstream/grin-wallet/` is `mimblewimble/grin-wallet`, branch
+`staging`, commit `bd63ebb`, with not one line changed (compared with a fresh export of
+that commit).
+
+**The node is the original with one patch.** `upstream/grin-wallet/grin/` is
+`mimblewimble/grin`, branch `staging`, commit `b8904f9`, plus `patches/node.patch`. What
+the patch changes:
+
+| | Original node | This node |
+|---|---|---|
+| Headers | from genesis, 1.7 GB | from a ZK history point, 250 KB |
+| Old headers | all kept | its own anchor 2 880 blocks below the head; headers below it are dropped |
+| State download | everything | four modes: `full`, `light`, `minimal`, `gszk` |
+| Old kernels | downloaded and verified | a kernel receipt can stand for them |
+| Old range proofs | downloaded and verified | a range proof receipt can stand for them; a wallet scan gets the ones it needs on request |
+| Dumps | none | kernels and range proofs to a file, for making the receipts |
+| HTTP API | always on | can be off, for a node inside the wallet process |
+
+Networking, consensus, validation of new blocks and the transaction pool are the
+original code. Without a point and receipts (`receipts` without them, or Testnet) the
+node behaves as the original.
+
+**New code** is in `shim/`: starting the node, the settings in `gszkr.toml`, the anchor
+record signed with a key from the wallet seed, the test page. And in `zk-verify/`: the
+three receipt verifiers from the `main` branch of this repository.
+
+**Not from GrinSight.** No code of the GrinSight wallet is here. Shared with it are the
+history point file (the receipt of grin-rfcs#96, whose name starts with `GrinSight-`)
+and the order of the `gszk` state download, which was written anew in the node patch.
+
 ## Build and try
 
 Linux (or WSL 2):
@@ -247,8 +279,10 @@ finalize, cancel).
 
 ```
 ./run-node.sh -u                 # Windows: .\run-node.ps1 -Ui
-# or: gszkr-node --dir <node folder> --wallet-dir <wallet folder> --ui [port, default 3420]
+# or: gszkr-node --dir <node folder> --wallet-dir <wallet folder> --ui [port, default 3420] [--open]
 ```
+
+With `--open` the node also opens the page in the default browser.
 
 The node prints the address to open, `http://127.0.0.1:3420/?t=...`. It is a bench, not
 a wallet interface: every button runs `gszkr-wallet` as the command line would and shows
