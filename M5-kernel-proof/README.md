@@ -15,7 +15,7 @@ The idea here is a **second, independent receipt**, so the header program and it
   receipt. A wallet compares the two, takes the sum from the kernel receipt, and checks it against the unspent
   outputs it has downloaded anyway. Kernels after the endpoint it fetches and checks itself.
 
-Range proofs are not covered: a wallet that wants them checked still downloads and verifies them.
+Range proofs are not covered here: they are the subject of a third receipt, `../M6-rangeproof-proof`.
 
 ## Results (9 Dec 2026, RTX 4070 12 GB, r0vm 3.1.0, segments of 2^20 cycles)
 

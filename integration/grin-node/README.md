@@ -1,5 +1,7 @@
 # Grin node: starting from a ZK history point
 
+> **10 December 2026.** The node work goes on in the branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): one patch with what these three do, plus the state modes, the node's own anchor, a range proof receipt and a kernel receipt without a history point, and the wallet next to it. The three patches here stay as they were measured.
+
 Three patches for the Grin node, to be applied in order. Each one is a
 complete variant: stop after any of them and the node builds and works.
 

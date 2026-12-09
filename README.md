@@ -2,7 +2,7 @@
 
 Programs, prover and standalone verifier for the proof specified in [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96): one receipt of about 250 KB shows that every Grin Mainnet header from genesis to an endpoint passes the header rules, proof of work included. A wallet checks it in about 20 ms and does not download 1.7 GB of headers.
 
-State of 9 December 2026. Russian version of this file: `README.ru.md`.
+State of 10 December 2026. Russian version of this file: `README.ru.md`.
 
 | Folder | What it is | State |
 |---|---|---|
@@ -10,11 +10,15 @@ State of 9 December 2026. Russian version of this file: `README.ru.md`.
 | `M3-prover` | The prover: planning the extension of a point, cluster scripts, a demonstration | The Mainnet receipt was extended from 4 134 220 to 4 134 284 in 98 s on an RTX 4070. A third-party repeat has not been done yet |
 | `M4-verifier` | The standalone verifier (crate and CLI) with the code needed to build it | 8 tests on the real point pass; it accepts the new point 4 134 284 |
 | `RFC` | The text of the RFC (grin-rfcs #96) as of the day the package was assembled | a copy; the PR is the current text |
-| `M5-kernel-proof` | Experiment: a second receipt, for kernels (signatures and the sum of excesses) | A 49-kernel example with measurements; no receipt for the real chain |
-| `M6-rangeproof-proof` | Experiment: a third receipt, for range proofs (every unspent output of a header has a valid one) | An example on 48 real range proofs with measurements; no receipt for the real chain |
-| `integration/grin-node` | Three patches for the Grin node (`staging`), build and run scripts for Linux and Windows | Variant 1 runs on Mainnet; variants 2 and 3 build and have tests |
+| `M5-kernel-proof` | Experiment: a second receipt, for kernels (signatures and the sum of excesses) | A 49-kernel example with measurements; a node's dump of all 6 479 170 Mainnet kernels agrees with its header, the first 32 of them proved; no receipt for the real chain |
+| `M6-rangeproof-proof` | Experiment: a third receipt, for range proofs (every unspent output of a header has a valid one) | A demo receipt on 48 real range proofs; a node's dump of the Mainnet state agrees with its header, 7 real batches measured; no receipt for the real chain |
+| `integration/grin-node` | Three patches for the Grin node (`staging`), build and run scripts for Linux and Windows: the first form of the node work | Variant 1 runs on Mainnet; variants 2 and 3 build and have tests. Continued in the branch `wallet-base` (below) |
 
 The three variants side by side, with requirements, scripts and measurements: `VARIANTS.md`.
+
+## The node and the wallet: branch `wallet-base`
+
+The branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base) is a build of the Grin node and wallet made to take these receipts: the original `grin-wallet` (`staging`, unchanged), the original node (`staging`) with one patch, and the new code between them. The node starts from the ZK history point, downloads the state in one of four modes, keeps its own anchor, and reads a kernel receipt and a range proof receipt when the build has them; today the build has the header receipt only. There is a Windows build in the [releases](https://github.com/DanilaGrinRus/GSZKR/releases). What is original and what is changed, the settings and what was tested are in that branch's `README.md` and `TESTED.md`.
 
 ## Guides
 

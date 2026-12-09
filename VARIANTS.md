@@ -1,5 +1,7 @@
 # Three variants: what is generated, what the node does with it
 
+> **10 December 2026.** The node work goes on in the branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): one patch with what these three do, plus the state modes, the node's own anchor, a range proof receipt and a kernel receipt without a history point, and the wallet next to it. The three patches here stay as they were measured.
+
 State of 9 December 2026. Russian version: `ВАРИАНТЫ.md`.
 
 Each variant is a pair: a **generator** that makes a file with a proof, and a
