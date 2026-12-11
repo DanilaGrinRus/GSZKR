@@ -10,6 +10,20 @@ Russian version: `README.ru.md`. What was run and what was not: `TESTED.md`.
 The proof programs, the point generators and the standalone node patches are on
 the `main` branch of this repository.
 
+## What this branch is for
+
+A working way to check that a Grin node accepts a history point: build it,
+start it, and watch the node sync from the point and the wallet work on top of
+it. That is all it is meant to be for now.
+
+The changes are kept as small as possible on purpose. The wallet is untouched,
+the node gets one patch, and the rest is a thin layer in `shim/`. Reviewers see
+exactly what the point changes in Grin, and nothing else.
+
+If the community accepts the approach (grin-rfcs#96), the next step is a full
+base for wallets, built properly where this branch does the minimum, and not
+this compiled checker grown bigger.
+
 ## What is in this branch
 
 These are files, not forks or submodules: everything needed to build is here.
@@ -22,6 +36,7 @@ These are files, not forks or submodules: everything needed to build is here.
 | `shim/` | this project's own code: the layer between the wallet and the node | new |
 | `zk-verify/` | verifiers of the header receipt, the kernel receipt and the range proof receipt | `main`: `M4-verifier`, `M5-kernel-proof`, `M6-rangeproof-proof` |
 | `patches/node.patch` | every change made to the node, as one patch | new |
+| `patches/examples/` | example patches, not applied in the build | new |
 | `points/history.gsz` | the Mainnet history point, height 4 134 220 (250 KB) | `main` |
 
 The wallet's files are untouched. Everything this project adds on the wallet

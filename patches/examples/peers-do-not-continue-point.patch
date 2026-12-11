@@ -1,0 +1,110 @@
+diff --git a/servers/src/common/adapters.rs b/servers/src/common/adapters.rs
+index b0aa100..717b22d 100644
+--- a/servers/src/common/adapters.rs
++++ b/servers/src/common/adapters.rs
+@@ -16,11 +16,12 @@
+ //! events to consumers of those events.
+ 
+ use crate::util::RwLock;
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::fs::File;
+ use std::net::SocketAddr;
+ use std::panic::{catch_unwind, AssertUnwindSafe};
+ use std::path::PathBuf;
++use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{mpsc, Arc, Weak};
+ use std::thread;
+ use std::time::Instant;
+@@ -78,6 +79,9 @@ struct PihdHeaderCacheAnchor {
+ 	generation: u64,
+ }
+ 
++/// How many peers with more work and none of our headers raise the warning.
++const FOREIGN_CHAIN_ALARM: usize = 3;
++
+ /// Implementation of the NetAdapter for the . Gets notified when new
+ /// blocks and transactions are received and forwards to the chain and pool
+ /// implementations.
+@@ -96,6 +100,12 @@ where
+ 	pihd_header_cache_anchor: RwLock<Option<PihdHeaderCacheAnchor>>,
+ 	header_segment_requests: RwLock<HashMap<SocketAddr, (DateTime<Utc>, usize)>>,
+ 	tx: mpsc::SyncSender<NetAdapterWorkerMessage>,
++	/// Peers that claim more work than this node but hold none of its headers.
++	foreign_chain_peers: RwLock<HashSet<String>>,
++	/// Some peer answered a header request with headers that continue our chain.
++	chain_continued: AtomicBool,
++	/// The warning that no peer continues our chain was given.
++	chain_alarm: AtomicBool,
+ }
+ 
+ impl<B, P> p2p::ChainAdapter for NetToChainAdapter<B, P>
+@@ -335,8 +345,11 @@ where
+ 		);
+ 
+ 		if bhs.is_empty() {
++			self.note_foreign_chain_peer(peer_info);
+ 			return Ok(false);
+ 		}
++		// A peer answers a header request only from a header it shares with us.
++		self.chain_continued.store(true, Ordering::Relaxed);
+ 
+ 		// Read our sync_head if we are in header_sync.
+ 		// If not then we can ignore this batch of headers.
+@@ -786,6 +799,9 @@ where
+ 			pihd_header_cache_anchor: RwLock::new(None),
+ 			header_segment_requests: RwLock::new(HashMap::new()),
+ 			tx,
++			foreign_chain_peers: RwLock::new(HashSet::new()),
++			chain_continued: AtomicBool::new(false),
++			chain_alarm: AtomicBool::new(false),
+ 		};
+ 		adapter.spawn_net_adapter_worker(Arc::downgrade(&chain), rx);
+ 		adapter
+@@ -1140,6 +1156,46 @@ where
+ 		}
+ 	}
+ 
++	/// A node that started from a history point holds no headers below its floor.
++	/// A peer that claims more work than us but answers our header request with
++	/// none holds none of our headers: it does not continue the chain this node
++	/// keeps. One such peer is noise. Several, and none that continues our chain,
++	/// mean the point may be on an abandoned branch, or every peer is hostile.
++	fn note_foreign_chain_peer(&self, peer_info: &PeerInfo) {
++		let chain = self.chain();
++		let floor = chain.header_floor();
++		if floor == 0 {
++			return;
++		}
++		let ours = match chain.header_head() {
++			Ok(tip) => tip.total_difficulty,
++			Err(_) => return,
++		};
++		if peer_info.total_difficulty() <= ours {
++			return;
++		}
++		let count = {
++			let mut peers = self.foreign_chain_peers.write();
++			if !peers.insert(peer_info.addr.to_string()) {
++				return;
++			}
++			peers.len()
++		};
++		warn!(
++			"peer {} claims more work but holds none of our headers: it does not continue our chain from height {}",
++			peer_info.addr, floor
++		);
++		if count >= FOREIGN_CHAIN_ALARM
++			&& !self.chain_continued.load(Ordering::Relaxed)
++			&& !self.chain_alarm.swap(true, Ordering::Relaxed)
++		{
++			error!(
++				"{} peers with more work do not continue our chain from height {} and none does: the history point may be on an abandoned branch, or the peers are hostile. Compare its header hash with several sources (generators/check-point.sh in GSZKR); a newer point may be needed",
++				count, floor
++			);
++		}
++	}
++
+ 	// Find the first locator hash that refers to a known header on our main chain.
+ 	fn find_common_header(&self, locator: &[Hash]) -> Option<BlockHeader> {
+ 		let header_pmmr = self.chain().header_pmmr();
