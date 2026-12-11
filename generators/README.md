@@ -184,7 +184,8 @@ generators/check-point.sh <point.gspoint>
 3. E is at least 5 100 blocks below the tip of those peers.
 
 It prints `PASS` and the SHA-256 of the file. Publish the point with its SHA-256, height and header hash,
-and this log. A wallet repeats check 2 on its own peers. The SHA-256 names the file only: two provers of
+and this log. A wallet should repeat check 2 on its own peers (in `wallet-base` this is still an example
+patch). The SHA-256 names the file only: two provers of
 the same height may produce different bytes, so a point is named by its endpoint.
 
 What it does not catch: an error in the program itself, which a point made by that program carries with
