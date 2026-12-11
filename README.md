@@ -1,8 +1,8 @@
 # GSZKR wallet base
 
-A base to build a Grin wallet on: the stock `grin-wallet` and a Grin node that
-starts its header chain from a ZK history point (grin-rfcs#96) instead of
-genesis. The node then downloads the state from the network and validates it
+A minimal base for a Grin wallet, made to check that a node accepts a ZK
+history point (grin-rfcs#96): the stock `grin-wallet` and a Grin node that
+starts its header chain from that point instead of genesis. The node then downloads the state from the network and validates it
 itself. From an empty disk to a working wallet takes 5 to 35 minutes and 165 MB
 to 1.8 GB, depending on the mode chosen.
 
