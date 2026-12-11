@@ -169,6 +169,30 @@ For the header receipt from genesis the queue over SSH workers is `M3-prover/clu
 The points are built into the programs of `wallet-base` at build time: copy them to its `points/` folder as
 `history.gsz`, `kernels.gskpoint` and `rangeproofs.gsrpt` and build again (its README, "Receipts").
 
+## 7. Checking a point before it is published
+
+A point goes into a wallet release and is used for about a year. Before it is published or built in,
+whoever made it runs the same three checks (grin-rfcs#96 §6.4):
+
+```sh
+generators/check-point.sh <point.gspoint>
+```
+
+1. the standalone verifier accepts it, receipt and context;
+2. at least 3 Mainnet peers follow a chain that contains its endpoint E: asked for the headers after E,
+   they return headers that link to it;
+3. E is at least 5 100 blocks below the tip of those peers.
+
+It prints `PASS` and the SHA-256 of the file. Publish the point with its SHA-256, height and header hash,
+and this log. A wallet repeats check 2 on its own peers. The SHA-256 names the file only: two provers of
+the same height may produce different bytes, so a point is named by its endpoint.
+
+What it does not catch: an error in the program itself, which a point made by that program carries with
+it. That needs review and the test vectors.
+
+Checks 2 and 3 took one minute for the point 4 134 220 (3 of the first 6 peers answered). `NEED`, `DEPTH`
+and `TRIES` change their parameters; peer addresses given after the file are tried first.
+
 ## How long (one RTX 4070, measured on small runs and multiplied)
 
 | Work | Size on Mainnet, December 2026 | Per unit | Whole |
@@ -225,6 +249,7 @@ times it prints (`generators/test.sh all`): that is all it takes to turn this se
 | `test.sh` | one kernel proved; with `all`, also one range proof and four headers; with times |
 | `programs/` | the pinned programs of the kernel and range proof receipts, their image IDs, SHA-256 |
 | `place-programs.sh` | checks them and puts them where the tools look |
+| `check-point.sh`, `check-point-peers.py` | the three checks of a point before it is published |
 | `make-package.sh` | assembles the release archive |
 | `build/` | results (not in the repository): `cpu/bin/r0vm`, `bundle-cpu`, `bundle-cuda`, test folders |
 
