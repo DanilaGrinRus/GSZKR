@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 use blake2::{digest::consts::U32, Blake2b, Digest};
+use bincode::Options;
 use risc0_zkvm::{InnerReceipt, Receipt};
 use std::fmt;
 
@@ -108,7 +109,12 @@ pub fn verify(container: &[u8]) -> Result<VerifiedKernels, VerifyError> {
     if journal[40..40 + STATE] != empty_state() {
         return Err(VerifyError::NotFromTheFirstKernel);
     }
-    let receipt: Receipt = bincode::deserialize(receipt).map_err(|error| VerifyError::Proof(error.to_string()))?;
+    let receipt: Receipt = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_limit(MAX_RECEIPT as u64)
+        .reject_trailing_bytes()
+        .deserialize(receipt)
+        .map_err(|error| VerifyError::Proof(error.to_string()))?;
     if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
         return Err(VerifyError::Proof("not a succinct receipt".into()));
     }

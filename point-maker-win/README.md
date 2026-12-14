@@ -1,13 +1,61 @@
-# GSZKR Point Maker 0.3.0
+# GSZKR Point Maker 0.4.2 · Grin Mainnet
 
-Windows x64 and Linux x86-64 packages are separate. The launcher, native worker,
-M4 verifier, Point Check and data travel together. No runtime package manager,
-download of executables or system Python is used. Peers supply the selected Grin
-Mainnet headers and, when enabled, the successor after node start.
+This is an unsigned experimental test kit. Choose **Headers**, **Kernels** or
+**Both** in the Windows or Linux application. Data and workers stay next to
+the launcher. See [START.txt](START.txt) for a one-block test.
 
-[Download binaries, checksums and test evidence](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.3.0) · [Full build source bundle](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-source.zip)
+| Scope | Built-in base | Output | What is checked |
+|---|---:|---|---|
+| headers | 4,134,220 | .gspoint | History proof, fresh node start and optional next header |
+| kernels | 62 | .gskpoint | Kernel signatures, sum of excesses, kernel MMR root and size against the sample header |
+| headers+kernels | 62 | Both files with one stem | Both receipts and the same endpoint, followed by the header-based node check |
 
-## Verify a point
+## Combined absolute heights
+
+In 1 + 2 click Height. The app shows the median reported Mainnet height
+minus 5,100. At least three distinct peer IPs must report similar heights.
+Click Height again to refresh the estimate. Check the input before starting.
+Enter your own absolute target or use the presets.
+
+At one minute per block, 5,100 blocks are about 85 hours. The normal PIBD
+snapshot trails the body tip by 2,880–3,599 blocks. This leaves about 1,500
+or more additional blocks for rounding and reorgs. It is a suggested margin.
+It cannot guarantee finality or snapshot availability. Peer reports cannot
+replace cryptographic verification.
+
+The app compares peer headers through height 256 with the bundled reference.
+Above that, it requests full blocks from archival peers, extracts kernels,
+verifies signatures and checks MMR size and root at every header. DNS and
+outbound TCP 3414 are required. Peers see your IP. Reports contain peer
+addresses and traffic. Share the two points without logs for privacy.
+Above 256 a standalone offline kernel proof does not establish a height.
+Select Both with the matching .gspoint and .gskpoint for header binding.
+
+Millions of blocks can take many months. The target stays fixed during a run.
+In Height mode a pair is checkpointed every 64 blocks. After an interruption,
+use Choose point and Verify on resume-0.gspoint and resume-1.gspoint if present
+in GSZKR-resume-*. Keep each .gskpoint alongside its .gspoint. Resume from
+the highest valid pair and enter your target again. Ignore partial next.* files.
+
+The worker takes one verified pair at a time. It caps proving steps at 64
+headers and kernel leaves at 64 signatures. The UI confirms long targets.
+Reopening an independent kernel point above the reference for extension
+requires downloading the header chain from the end of the reference. This
+can be expensive. Use a pair for fast resumption. Only combined mode binds
+the M5 receipt to a verified M4 history proof. The two files
+remain independent. Point Check starts from the header point only, after the
+host checks the kernel point. Neither mode tests full state sync, UTXO
+balance or range proofs. No wallet or keys are required.
+
+## Recheck any mode offline
+
+Select Headers, Kernels or Both and press **Verify**. Headers accepts a .gsz or .gspoint. Both modes with headers also check offline node startup with zero peers at the proven height. The node closes after verification. For your own pair select its
+.gspoint with the matching .gskpoint in the same folder. For a second check
+use runtime/verify-kernels (Windows .exe) on the .gskpoint and runtime/verify
+on the .gspoint. The standalone M5 verifier verifies the proof and peaks.
+It needs an external header to establish the network and endpoint.
+
+## Verify a history point
 
 Open [VERIFY.html](VERIFY.html) locally for the bilingual test guide and optional
 offline file comparison. No external script, font or network request is needed.
@@ -23,11 +71,26 @@ The desktop Linux launcher needs GTK 3. The Linux CLI can run directly via
 ./runtime/point-driver on a headless machine. Linux was tested on Debian 13
 x86-64 via WSL 2. CUDA needs an NVIDIA driver and an sm_89 GPU. Auto chooses
 CPU if it cannot detect a matching device. Linux uses nvidia-smi for detection.
-Use +1 for the CPU test. From genesis has a minimum of 62 headers.
+Use +1 for the CPU test. From genesis starts at height 62 for headers or height 1 for kernels alone.
 
 ## Command line
 
 Capture stdout as JSON lines. Use an explicit local output folder.
+In combined mode, replace COUNT with --height=N for an absolute target.
+Use tip to query peers without generating a proof. Long-run JSON reports
+retain the plan, latest checkpoint and last step. Redirect stdout to retain
+all steps. The archive event counts block-request traffic separately.
+
+```text
+./GSZKR-Point-Maker --json points tip cpu local --scope=headers+kernels
+./GSZKR-Point-Maker --json points --height=63 auto live --scope=headers+kernels
+GSZKR-Point-Maker.exe --json points --height=63 auto live --scope=headers+kernels
+```
+
+Run python test_height.py PACKAGE_DIRECTORY --network for height validation.
+For the optional archive test, set GSZKR_HEADER_VECTOR to an absolute path to
+M2-programs/vectors-source/first-4100-headers.bin and run
+`cargo test --release --locked mainnet_archive_samples -- --ignored --nocapture`.
 
 ```text
 GSZKR-Point-Maker.exe --json points 1 cpu live
@@ -37,7 +100,25 @@ GSZKR-Point-Maker.exe --json points 62 auto live --genesis
 ./runtime/point-driver --json points 1 auto live points/GrinSight-Mainnet-62.gspoint
 ```
 
-COUNT ranges from 1 to 64 in extension mode. A custom full point can be a
+The optional flag after live/local is --scope=headers, --scope=kernels
+or --scope=headers+kernels. Omission selects headers. Use local with
+kernels. Replace COUNT with check and use local for offline verification
+of headers, kernels or a pair. Example commands for Linux and Windows follow.
+
+```text
+./GSZKR-Point-Maker --json points check cpu local --scope=headers
+./GSZKR-Point-Maker --json points 1 auto local --scope=kernels --genesis
+./GSZKR-Point-Maker --json points 1 auto live --scope=headers+kernels
+./GSZKR-Point-Maker --json points check cpu local --scope=headers+kernels points/GrinSight-Mainnet-63.gspoint
+GSZKR-Point-Maker.exe --json points 1 auto local --scope=kernels
+GSZKR-Point-Maker.exe --json points 1 auto live --scope=headers+kernels
+GSZKR-Point-Maker.exe --json points check cpu local --scope=kernels
+```
+
+Run python test_kernels.py PACKAGE_DIRECTORY to repeat the offline acceptance
+and rejection tests. No proof generation is involved.
+
+For the original header scope, COUNT ranges from 1 to 64 in extension mode. A custom full point can be a
 .gsz or .gspoint file. For --genesis use HEIGHT 62, 64, 80, 96, 128 or 256.
 The local option instead of live omits the successor check. Every calculation
 needs DNS and outbound TCP 3414. The process uses peers for header ranges,
@@ -68,14 +149,14 @@ Run cargo test --release --locked to check partial I/O and competing connections
 ## Layout and trust
 
 - runtime contains the platform-specific workers, verifier and checker.
-- data contains the sample proof and two immutable RISC Zero guest programs.
+- data contains history and kernel points, the early Mainnet sample and four pinned guest programs.
   The genesis header and its initial state are constants in the proving worker.
-  No downloaded test ranges are embedded. From genesis omits the sample.
+  From genesis starts with no prior receipt.
 - The root launcher checks SHA-256 pins before use. Linux checks the driver
   first, then the driver checks the workers and selected inputs. A checksum
   mismatch indicates a damaged or mismatched package. These are unsigned test
   binaries. Do not mix files from separate releases.
-- Runs use temporary work directories and a fresh Grin node. The node checks
+- Proving uses temporary directories. Header runs use a fresh Grin node. The node checks
   H before peering, then accepts H+1 only if prev_hash and prev_root match.
   There is no wallet, seed, signing key or transaction support.
 - src/history.rs implements the M3 wire model and guest inputs. src/peers.rs
@@ -96,7 +177,7 @@ Run cargo test --release --locked to check partial I/O and competing connections
 
 ## Rebuild
 
-Use the attached GSZKR-Point-Maker-0.3.0-source.zip for the rebuild instructions
+Use the attached GSZKR-Point-Maker-0.4.2-source.zip for the rebuild instructions
 below. If building from a repository checkout, extract the dependencies folder
 from that same asset into the checkout root. GitHub's automatic source archives
 do not include those release dependencies.
@@ -133,6 +214,22 @@ with CARGO_TARGET_DIR unset.
 unzip dependencies/GSZKR-Point-Check-source.zip -d node-source
 bash point-maker-win/linux/build.sh linux-out GSZKR-generators-0.1.0-linux-x64.tar.gz node-source
 ```
+
+For the local 0.4.2 Windows GPU build, the exact unmodified registry source of
+risc0-circuit-recursion-sys 4.1.0 was copied to a neutral folder next to
+point-maker-win. In the GPU build copy only, add the following entry under
+[patch.crates-io] and refresh the lock file offline before the locked build.
+This keeps the Cargo home path out of the CUDA source diagnostics.
+
+```toml
+risc0-circuit-recursion-sys = { path = "../risc0-circuit-recursion-sys-4.1.0" }
+```
+
+
+The original kernel_batch.elf (SHA-256
+6a4a40da373a67e0cf1aeb303cd2796422c00235d0c03ecd2ba1fb523fe4da03) already
+contains the original builder's path. It is the pinned program from GSZKR
+commit 4347408. Do not edit the ELF or substitute a different image.
 
 The build scripts produce the application and data files. Include the
 corresponding START.txt and license notices when making a distribution.

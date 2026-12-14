@@ -20,7 +20,10 @@ foreach ($guide in 'VERIFY.html','START.txt') {
 foreach ($file in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
   Copy-Item -LiteralPath (Join-Path $CrtDir $file) -Destination $runtime
 }
-foreach ($file in 'batch.elf','join.elf','GrinSight-Mainnet-4134220.gsz'){
+foreach ($file in 'kernel_batch.elf','kernel_join.elf'){
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot "..\generators\programs\$file") -Destination $data
+}
+foreach ($file in 'early.headers','early.kernels','base62.gspoint','base62.gskpoint','batch.elf','join.elf','GrinSight-Mainnet-4134220.gsz'){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot "assets\$file") -Destination $data
 }
 Copy-Item -LiteralPath $PointCheck -Destination (Join-Path $runtime 'check.exe')
@@ -37,6 +40,9 @@ try {
   cargo build --manifest-path ..\M4-verifier\Source\chain\history-verify\Cargo.toml --release --locked
   if ($LASTEXITCODE) {throw 'M4 build failed'}
   Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\grin-history-verify.exe') -Destination (Join-Path $runtime 'verify.exe')
+  cargo build --manifest-path ..\M5-kernel-proof\Source\verify\Cargo.toml --release --locked
+  if ($LASTEXITCODE) {throw 'M5 build failed'}
+  Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\grin-kernel-verify.exe') -Destination (Join-Path $runtime 'verify-kernels.exe')
   $env:CARGO_TARGET_DIR=Join-Path $Target 'cpu'
   $env:CXX='clang-cl'
   $env:CXXFLAGS='/EHsc /bigobj /std:c++17 /DNOMINMAX'

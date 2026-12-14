@@ -42,9 +42,15 @@ def check(path,traffic_required=False):
     h=res["height"]
     start=base["height"]
     count=h-start
-    assert begin["network_check"] and count==begin["headers"]==ev["device"]["count"]>0
+    assert begin["network_check"] and count==ev["device"]["count"]>0
+    if begin.get("target"):
+        assert begin["target"]==ev["plan"]["target"]==h
+        assert ev["plan"]["mode"]==begin["source"]
+        assert ev.get("checkpoint",ev["plan"])["height"]==start
+    else:
+        assert count==begin["headers"]
     assert base["target"]==h==node["height"]==nxt["height"]-1
-    if 0<=start<h<=256:
+    if 0<=start<h<len(headers)-2:
         archive=dict(enumerate(headers))
         assert base["hash"]==header_hash(archive[start])
     else:
@@ -65,13 +71,13 @@ def check(path,traffic_required=False):
             assert len(ev["device"]["worker_sha256"])==64
         else:
             assert ev["environment"]["os"]=="linux"
-        assert begin["source"]==base["mode"]
+        assert ("custom" if "checkpoint" in ev else begin["source"])==base["mode"]
         ranges=[(start+1,h)] if start else [(1,h//2),(h//2+1,h)]
         for k in ("batch","leaf_done"):
             assert [(r["first"],r["last"]) for r in log if r["event"]==k]==ranges
         if not start:
             assert base["mode"]=="genesis" and base["sha256"]==engine.PINS[engine.GENESIS]
-            assert res["hash"]==engine.ANCHORS[h]
+            if h in engine.ANCHORS:assert res["hash"]==engine.ANCHORS[h]
     assert ev["batch"]["ms"]<ev["join"]["ms"]<ev["verify"]["ms"]<=res["ms"]
     assert node["body_height"]==node["peers"]==0
     assert node["hash"]==res["hash"]==fetch["hash"]==header_hash(archive[h])==nxt["prev_hash"]==archive[h+1][18:50].hex()
@@ -85,6 +91,24 @@ def check(path,traffic_required=False):
     journal,receipt,peaks,frames=engine.module(root/"M3-prover/tools/extend-point.py").read_point(data)
     assert receipt and journal[8:40].hex()==res["image"]==ev["node_input"]["image"]==engine.IMAGE
     assert len(frames)==62 and frames[-1]==archive[h]
+    if begin.get("scope")=="headers+kernels":
+        kernel=ev["kernel_result"]
+        verified=ev["kernel_verified"]
+        sibling=point.with_suffix(".gskpoint")
+        n=kernel["count"]
+        assert n>=h+1 and n==verified["count"]
+        assert 2*n-bin(n).count("1")==kernel["mmr_size"]
+        prior=ev["kernel_input"]["first"]
+        assert 2*prior-bin(prior).count("1")==(int.from_bytes(archive[start][218:226],"big") if start else 0)
+        assert kernel["hash"]==res["hash"]==verified["hash"]
+        assert kernel["root"]==verified["root"]==archive[h][146:178].hex()
+        assert kernel["mmr_size"]==int.from_bytes(archive[h][218:226],"big")
+        assert kernel["sum"]==verified["sum"] and verified["paired"]
+        assert sibling.name==ev["kernel_saved"]["file"]
+        assert kernel["sha256"]==verified["sha256"]==engine.sha(sibling.read_bytes())
+        assert ev["kernel_input"]["bytes"]==114*(n-prior)
+        assert [row["height"] for row in log if row["event"]=="archive" and row["accepted"]]==list(range(max(257,start+1),h+1))
+        print("PASS paired M5",kernel["count"],kernel["root"])
     for idx,frame in enumerate(frames,h-61):
         if idx in archive:
             assert frame==archive[idx]

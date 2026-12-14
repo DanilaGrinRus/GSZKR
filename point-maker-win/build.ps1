@@ -9,7 +9,7 @@ $fx=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $generated=Join-Path $PSScriptRoot 'build'
 New-Item -ItemType Directory -Path $generated -Force | Out-Null
 $hashes=@('internal static class Pins { public static readonly System.Collections.Generic.Dictionary<string,string> Sha = new System.Collections.Generic.Dictionary<string,string> {')
-foreach($file in @("runtime/msvcp140.dll","runtime/vcruntime140.dll","runtime/vcruntime140_1.dll","runtime/cpu.exe","runtime/cuda.exe","runtime/check.exe","runtime/verify.exe","data/batch.elf","data/join.elf","data/GrinSight-Mainnet-4134220.gsz")) {
+foreach($file in @("runtime/msvcp140.dll","runtime/vcruntime140.dll","runtime/vcruntime140_1.dll","runtime/cpu.exe","runtime/cuda.exe","runtime/check.exe","runtime/verify.exe","data/batch.elf","data/join.elf","data/early.headers","data/early.kernels","data/base62.gspoint","data/base62.gskpoint","data/kernel_batch.elf","data/kernel_join.elf","data/GrinSight-Mainnet-4134220.gsz")) {
     $path=Join-Path $bin $file
     if($QA -and $file -eq 'runtime/cuda.exe' -and !(Test-Path -LiteralPath $path)) {continue}
     $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash

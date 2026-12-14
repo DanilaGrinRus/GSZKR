@@ -126,6 +126,11 @@ pub struct Kernels {
 }
 
 impl Kernels {
+    /// Left-to-right peaks to resume a verified checkpoint.
+    pub fn peaks(&self) -> &[Hash] {
+        &self.peaks
+    }
+
     /// The state from its parts: the number of kernels, the MMR peaks and the
     /// sum of excesses in compressed form (33 zero bytes before the first).
     pub fn new(leaves: u64, peaks: Vec<Hash>, total: &[u8]) -> Option<Self> {

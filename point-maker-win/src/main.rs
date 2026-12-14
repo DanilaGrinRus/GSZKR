@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 mod history;
+mod kernels;
 mod peers;
 use anyhow::{ensure, Context, Result};
 use bincode::Options;
@@ -107,6 +108,84 @@ fn prove(
     Ok(info.receipt)
 }
 fn run(stage: &mut &'static str) -> Result<()> {
+    let mut args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--tip") {
+        *stage = "tip";
+        peers::tip()?;
+        return Ok(());
+    }
+    let Some(raw) = args.first().and_then(|v| v.strip_prefix("--height=")) else {
+        return step_run(stage, &args);
+    };
+    *stage = "target";
+    ensure!(
+        args.len() == 4 && args[3] == "headers+kernels",
+        "height requires combined mode"
+    );
+    let goal = raw.parse::<u64>()?;
+    let mut height = match args[2].as_str() {
+        "genesis" => 0,
+        "bundled" => kernels::BASE,
+        "custom" => History::open(&read(Path::new("input.gsz"), 3 * 1024 * 1024)?)?
+            .0
+            .height(),
+        _ => anyhow::bail!("invalid base"),
+    };
+    ensure!(
+        goal >= 62 && goal > height,
+        "target must exceed the starting height and be at least 62"
+    );
+    ensure!(goal <= peers::tip()?, "target above reported Mainnet tip");
+    event(
+        "plan",
+        json!({"height":height,"target":goal,"mode":args[2]}),
+    );
+    let mut resume = None;
+    let mut slot = 0;
+    loop {
+        let count = (goal - height).min(64);
+        args[0] = count.to_string();
+        step_run(stage, &args)?;
+        height += count;
+        if height == goal {
+            return Ok(());
+        }
+        *stage = "checkpoint";
+        // Alternate slots. A stopped write leaves the previous verified pair intact.
+        if resume.is_none() {
+            let out = PathBuf::from(env::var_os("GSZKR_OUTPUT").context("output path")?);
+            ensure!(out.is_absolute(), "absolute output path required");
+            std::fs::create_dir_all(&out)?;
+            let job = env::current_dir()?;
+            let folder = out.join(format!(
+                "GSZKR-resume-{}",
+                job.file_name().context("job")?.to_string_lossy()
+            ));
+            std::fs::create_dir(&folder)?;
+            resume = Some(folder);
+        }
+        let dir = resume.as_ref().unwrap();
+        for (ext, name) in [("gskpoint", "input.gskpoint"), ("gspoint", "input.gsz")] {
+            let src = format!("result.{ext}");
+            let bytes = read(Path::new(&src), 3 * 1024 * 1024)?;
+            let tmp = dir.join(format!("next.{ext}"));
+            let mut f = File::create_new(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+            drop(f);
+            ensure!(read(&tmp, 3 * 1024 * 1024)? == bytes, "checkpoint copy");
+            std::fs::rename(tmp, dir.join(format!("resume-{slot}.{ext}")))?;
+            std::fs::rename(src, name)?;
+        }
+        event(
+            "checkpoint",
+            json!({"height":height,"target":goal,"folder":dir.file_name().unwrap().to_string_lossy(),"file":format!("resume-{slot}.gspoint")}),
+        );
+        slot ^= 1;
+        args[2] = "custom".into();
+    }
+}
+fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     macro_rules! step {
         ($name:literal,$v:expr) => {{
             *stage = $name;
@@ -117,13 +196,36 @@ fn run(stage: &mut &'static str) -> Result<()> {
         "environment",
         json!({"os":env::consts::OS,"arch":env::consts::ARCH})
     );
-    let args: Vec<_> = env::args().skip(1).collect();
-    let [n, device, mode] = &args[..] else {
+    if args.first().is_some_and(|s| s == "--audit-kernels") {
+        *stage = "audit";
+        ensure!(
+            (2..=3).contains(&args.len()),
+            "kernel point and optional history point required"
+        );
+        let exe = env::current_exe()?;
+        return kernels::audit(
+            exe.parent().and_then(Path::parent).context("app folder")?,
+            Path::new(&args[1]),
+            args.get(2).map(Path::new),
+        );
+    }
+    let scope = args.get(3).map(String::as_str).unwrap_or("headers");
+    ensure!(
+        args.len() <= 4 && matches!(scope, "headers" | "kernels" | "headers+kernels"),
+        "scope"
+    );
+    let only = scope == "kernels";
+    let with_k = scope != "headers";
+    let [n, device, mode, ..] = args else {
         anyhow::bail!("count, device and source required")
     };
     let count: usize = n.parse()?;
     let scratch = mode == "genesis";
-    let anchor = if scratch {
+    let anchor = if scratch && with_k && (62..=64).contains(&count) {
+        ANCHORS.iter().find(|(h, _)| *h == count).map(|(_, a)| *a)
+    } else if scratch && only && (1..=2).contains(&count) {
+        None
+    } else if scratch {
         Some(
             ANCHORS
                 .iter()
@@ -179,14 +281,36 @@ fn run(stage: &mut &'static str) -> Result<()> {
     let mut children = vec![];
     let (mut state, digest) = if scratch {
         (History::genesis()?, sha(GENESIS))
+    } else if only {
+        let p = if mode == "custom" {
+            PathBuf::from("input.gskpoint")
+        } else {
+            root.join("data/base62.gskpoint")
+        };
+        let bytes = read(&p, 3 * 1024 * 1024)?;
+        let k = grin_kernel_verify::open_point(&bytes)?;
+        let n = k.kernels.kernels();
+        ensure!(
+            mode == "custom" || n == kernels::BASE + 1,
+            "kernel starting height"
+        );
+        let state = kernels::recover(root, n, k.kernels.root())?;
+        (state, sha(&bytes))
     } else {
-        let path = if mode == "bundled" {
+        let path = if mode == "bundled" && with_k {
+            root.join("data/base62.gspoint")
+        } else if mode == "bundled" {
             root.join("data/GrinSight-Mainnet-4134220.gsz")
         } else {
             PathBuf::from("input.gsz")
         };
         let v = read(&path, 3 * 1024 * 1024)?;
-        if mode == "bundled" {
+        if mode == "bundled" && with_k {
+            ensure!(
+                sha(&v) == "538f0b1b53755abe95ee9bab874cb9f02962c78805c2b7a7efceb4421ce70f09",
+                "checkpoint checksum"
+            );
+        } else if mode == "bundled" {
             ensure!(
                 sha(&v) == "5ddc808eaef69753f9ee217b7cf71b142451db938dc7b9f39fedd4fbb8f1c7dc",
                 "sample checksum"
@@ -198,7 +322,28 @@ fn run(stage: &mut &'static str) -> Result<()> {
         (state, sha(&v))
     };
     let h = state.height();
-    let target = h + count as u64;
+    let target = h.checked_add(count as u64).context("target overflow")?;
+    if with_k && mode == "custom" {
+        kernels::audit(
+            root,
+            Path::new("input.gskpoint"),
+            if only {
+                None
+            } else {
+                Some(Path::new("input.gsz"))
+            },
+        )?;
+    }
+    let reference = if with_k && h <= kernels::EARLY {
+        let r = kernels::reference(root)?;
+        ensure!(
+            r[h as usize] == state.tip(),
+            "base outside Mainnet reference"
+        );
+        Some(r)
+    } else {
+        None
+    };
     step!(
         "base",
         json!({"height":h,"hash":hex::encode(id(state.tip())),"sha256":digest,"target":target,"mode":mode})
@@ -210,6 +355,13 @@ fn run(stage: &mut &'static str) -> Result<()> {
     let t = Instant::now();
     let download = peers::fetch(&state, count, anchor)?;
     let fresh = download.headers;
+    if let Some(r) = reference.as_ref() {
+        ensure!(
+            fresh[..(target.min(kernels::EARLY) - h) as usize]
+                == r[h as usize + 1..target.min(kernels::EARLY) as usize + 1],
+            "peer differs from Mainnet reference"
+        );
+    }
     let mut raw = Vec::new();
     for h in &fresh {
         wire(h, &mut raw);
@@ -223,9 +375,30 @@ fn run(stage: &mut &'static str) -> Result<()> {
         "headers",
         json!({"first":h+1,"last":target,"sha256":sha(&raw),"hash":tip,"count":count,"bytes":raw.len(),"peer":download.peer.to_string(),"traffic":download.transfer,"source":"Grin Mainnet P2P","fetch_ms":t.elapsed().as_millis()})
     );
+    let base = state.tip().to_vec();
+    let material = if with_k {
+        *stage = "archive";
+        Some(kernels::collect(root, &state, &fresh)?)
+    } else {
+        None
+    };
+    if only {
+        *stage = "kernels";
+        let k = kernels::make(
+            root,
+            &prover,
+            material.as_ref().unwrap(),
+            &base,
+            fresh.last().unwrap(),
+            false,
+        )?;
+        event("result", k);
+        return Ok(());
+    }
     let begin = Instant::now();
     let parts = if scratch { 2 } else { 1 };
-    for (idx, frames) in fresh.chunks_exact(count / parts).enumerate() {
+    for idx in 0..parts {
+        let frames = &fresh[idx * count / parts..(idx + 1) * count / parts];
         let first = state.height() + 1;
         let (input, journal) = state.batch(frames)?;
         let last = state.height();
@@ -266,6 +439,11 @@ fn run(stage: &mut &'static str) -> Result<()> {
     let path = Path::new("result.gspoint");
     File::create_new(path)?.write_all(&result)?;
     verify_m4(tools, path, &state)?;
+    if let Some(raw) = material {
+        *stage = "kernels";
+        kernels::make(root, &prover, &raw, &base, state.tip(), true)?;
+        kernels::audit(root, Path::new("result.gskpoint"), Some(path))?;
+    }
     step!(
         "result",
         json!({"height":target,"hash":tip,"root":hex::encode(state.mmr()),"sha256":sha(&result),"size":result.len(),"proof_ms":proof_ms,"image":IMAGE})
