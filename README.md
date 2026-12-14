@@ -1,5 +1,14 @@
 # GSZKR — ZK proof of the Grin header history
 
+## Point Maker 0.3.0 · Grin Mainnet
+
+[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-Linux-x64.tar.gz) · [Checksums](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-SHA256SUMS.txt) · [Test results](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-evidence.zip) · [Source and build instructions](point-maker-win/README.md)
+
+Extract the whole [test package](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.3.0), run **GSZKR-Point-Maker** and choose **Extend a point → +1 → Create point**. The app fetches Mainnet headers from peers and proves them locally. For the bundled example, the node should start at **4,134,221** with zero peers and then accept header **4,134,222**.
+
+Open **VERIFY.html** in the extracted folder to compare your point with public chain data, verify the proof offline and repeat the node start. The build is unsigned and checks header history only. No wallet or keys are required.
+
+
 Programs, prover and standalone verifier for the proof specified in [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96): one receipt of about 250 KB shows that every Grin Mainnet header from genesis to an endpoint passes the header rules, proof of work included. A wallet checks it in about 20 ms and does not download 1.7 GB of headers.
 
 State of 10 December 2026. Russian version of this file: `README.ru.md`.

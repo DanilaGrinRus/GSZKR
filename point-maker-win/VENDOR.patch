@@ -1,0 +1,299 @@
+--- a/risc0-build-kernel-2.0.1/src/lib.rs
++++ b/risc0-build-kernel-2.0.1/src/lib.rs
+@@ -198,6 +198,7 @@
+         build
+             .cuda(true)
+             .cudart(&cudart)
++            .flag("-std=c++17")
+             .debug(false)
+             .ccbin(env::var("NVCC_CCBIN").is_err())
+             .flag("-diag-suppress=177")
+@@ -205,7 +206,7 @@
+             .flag("-Xcudafe")
+             .flag("--display_error_number")
+             .flag("-Xcompiler")
+-            .flag("-Wno-missing-braces,-Wno-unused-function")
++            .flag("/EHsc,/bigobj,/DNOMINMAX")
+             .compile(output);
+     }
+ 
+--- a/risc0-circuit-keccak-4.1.0/build.rs
++++ b/risc0-circuit-keccak-4.1.0/build.rs
+@@ -35,8 +35,8 @@
+         let size = decoder.total_out();
+         writeln!(
+             &mut output,
+-            "(include_bytes!(\"{}\"), {size}),",
+-            zkr_path.display()
++            "(include_bytes!({:?}), {size}),",
++            zkr_path
+         )
+         .unwrap();
+     }
+--- a/risc0-circuit-keccak-sys-4.1.0/build.rs
++++ b/risc0-circuit-keccak-sys-4.1.0/build.rs
+@@ -28,6 +28,12 @@
+ }
+ 
+ fn build_cpu_kernels() {
++    // The generated layouts use designated initializers. Use clang-cl for
++    // the host-only C++ files and retain MSVC as the nvcc host compiler.
++    if cfg!(windows) {
++        env::set_var("CXX", "clang-cl");
++        env::set_var("CXXFLAGS", "/EHsc /bigobj /std:c++17 /DNOMINMAX");
++    }
+     rerun_if_changed("kernels/cxx");
+     KernelBuild::new(KernelType::Cpp)
+         .files(glob_paths("kernels/cxx/*.cpp"))
+@@ -60,15 +66,15 @@
+ 
+     let mut build = cc::Build::new();
+     build
+-        .cuda(true)
++        .cuda(true).ccbin(false)
+         .cudart("static")
+         .debug(false)
+         .flag("-diag-suppress=177")
+         .flag("-diag-suppress=550")
+         .flag("-diag-suppress=2922")
+-        .flag("-std=c++17")
++        .flag("-std=c++20")
+         .flag("-Xcompiler")
+-        .flag("-Wno-unused-function,-Wno-unused-parameter")
++        .flag("/EHsc,/bigobj,/DNOMINMAX")
+         .include(env::var("DEP_RISC0_SYS_CUDA_ROOT").unwrap())
+         .include(env::var("DEP_SPPARK_ROOT").unwrap());
+     if env::var_os("NVCC_PREPEND_FLAGS").is_none() && env::var_os("NVCC_APPEND_FLAGS").is_none() {
+--- a/risc0-circuit-rv32im-sys-4.1.0/build.rs
++++ b/risc0-circuit-rv32im-sys-4.1.0/build.rs
+@@ -28,6 +28,12 @@
+ }
+ 
+ fn build_cpu_kernels() {
++    // The generated layouts use designated initializers. Use clang-cl for
++    // the host-only C++ files and retain MSVC as the nvcc host compiler.
++    if cfg!(windows) {
++        env::set_var("CXX", "clang-cl");
++        env::set_var("CXXFLAGS", "/EHsc /bigobj /std:c++17 /DNOMINMAX");
++    }
+     rerun_if_changed("kernels/cxx");
+     KernelBuild::new(KernelType::Cpp)
+         .files(glob_paths("kernels/cxx/*.cpp"))
+@@ -63,17 +69,17 @@
+ 
+     let mut build = cc::Build::new();
+     build
+-        .cuda(true)
++        .cuda(true).ccbin(false)
+         .cudart("static")
+         .debug(false)
+         .flag("-diag-suppress=177")
+         .flag("-diag-suppress=550")
+         .flag("-diag-suppress=2922")
+-        .flag("-std=c++17")
++        .flag("-std=c++20")
+         .flag("-Xcompiler")
+-        .flag("-Wno-unused-function,-Wno-unused-parameter")
++        .flag("/EHsc,/bigobj,/DNOMINMAX")
+         .flag("-Xcompiler")
+-        .flag("-O3")
++        .flag("/O2")
+         .flag("-Xptxas")
+         .flag("-O3")
+         .include(env::var("DEP_RISC0_SYS_CUDA_ROOT").unwrap())
+--- a/risc0-sys-1.5.1/kernels/zkp/cuda/combos.cu
++++ b/risc0-sys-1.5.1/kernels/zkp/cuda/combos.cu
+@@ -23,7 +23,7 @@
+                                const FpExt* mix,
+                                const uint32_t checkSize,
+                                const uint32_t comboCount) {
+-  uint gid = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int gid = blockIdx.x * blockDim.x + threadIdx.x;
+   if (gid > 1) {
+     return;
+   }
+--- a/risc0-sys-1.5.1/kernels/zkp/cuda/eltwise.cu
++++ b/risc0-sys-1.5.1/kernels/zkp/cuda/eltwise.cu
+@@ -16,21 +16,21 @@
+ #include "fpext.h"
+ 
+ __global__ void eltwise_add_fp(Fp* out, const Fp* x, const Fp* y, const uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+     out[idx] = x[idx] + y[idx];
+   }
+ }
+ 
+ __global__ void eltwise_mul_factor_fp(Fp* io, Fp factor, const uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+     io[idx] = io[idx] * factor;
+   }
+ }
+ 
+ __global__ void eltwise_copy_fp(Fp* out, const Fp* in, const uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   // If the following check is not included, there is a SIGABRT that causes tests to fail
+   // cuda-memcheck also throws lots of out of bounds read errors if this check is omitted
+   if (idx < count) {
+@@ -46,7 +46,7 @@
+                                        const uint32_t fromStride,
+                                        const uint32_t intoOffset,
+                                        const uint32_t intoStride) {
+-  uint row = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int row = blockIdx.x * blockDim.x + threadIdx.x;
+   if (row < fromRows) {
+     for (uint32_t col = 0; col < fromCols; col++) {
+       into[intoOffset + row * intoStride + col] = from[fromOffset + row * fromStride + col];
+@@ -56,7 +56,7 @@
+ 
+ __global__ void
+ eltwise_sum_fpext(Fp* out, const FpExt* in, const uint32_t to_add, const uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+     FpExt tot;
+     for (size_t i = 0; i < to_add; i++) {
+@@ -70,7 +70,7 @@
+ }
+ 
+ __global__ void eltwise_zeroize_fp(Fp* elems, uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+       Fp val = elems[idx];
+       elems[idx] = val.zeroize();
+@@ -78,7 +78,7 @@
+ }
+ 
+ __global__ void eltwise_zeroize_fpext(FpExt* elems, uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+       FpExt val = elems[idx];
+       elems[idx] = val.zeroize();
+--- a/risc0-sys-1.5.1/kernels/zkp/cuda/kernels.cu
++++ b/risc0-sys-1.5.1/kernels/zkp/cuda/kernels.cu
+@@ -27,7 +27,7 @@
+ }
+ 
+ __global__ void batch_bit_reverse(Fp* io, const uint32_t nBits, const uint32_t count) {
+-  uint totIdx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int totIdx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (totIdx < count) {
+     uint32_t rowSize = 1 << nBits;
+     uint32_t idx = totIdx & (rowSize - 1);
+@@ -72,7 +72,7 @@
+ }
+ 
+ __global__ void fri_fold(Fp* out, const Fp* in, const FpExt* mix, const uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+     FpExt tot;
+     FpExt curMix(1);
+@@ -94,7 +94,7 @@
+ 
+ __global__ void gather_sample(
+     Fp* dst, const Fp* src, const uint32_t idx, const uint32_t size, const uint32_t stride) {
+-  uint gid = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int gid = blockIdx.x * blockDim.x + threadIdx.x;
+   if (gid < size) {
+     dst[gid] = src[gid * stride + idx];
+   }
+@@ -105,7 +105,7 @@
+                         const uint32_t* offsets,
+                         const Fp* values,
+                         const uint32_t count) {
+-  uint gid = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int gid = blockIdx.x * blockDim.x + threadIdx.x;
+   if (gid < count) {
+     for (uint32_t idx = index[gid]; idx < index[gid + 1]; idx++) {
+       into[offsets[idx]] = values[idx];
+@@ -120,7 +120,7 @@
+                                 const FpExt* mix,
+                                 const uint32_t inputSize,
+                                 const uint32_t count) {
+-  uint idx = blockIdx.x * blockDim.x + threadIdx.x;
++  unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+   if (idx < count) {
+     FpExt cur = *mixStart;
+     for (size_t i = 0; i < inputSize; i++) {
+--- a/risc0-zkvm-3.1.0/Cargo.toml
++++ b/risc0-zkvm-3.1.0/Cargo.toml
+@@ -56,10 +56,8 @@
+ ]
+ cuda = [
+     "prove",
+-    "risc0-circuit-keccak/cuda",
+     "risc0-circuit-recursion/cuda",
+     "risc0-circuit-rv32im/cuda",
+-    "risc0-groth16/cuda",
+     "risc0-zkp/cuda",
+ ]
+ default = [
+--- a/risc0-zkvm-3.1.0/src/host/client/prove/mod.rs
++++ b/risc0-zkvm-3.1.0/src/host/client/prove/mod.rs
+@@ -14,7 +14,6 @@
+ 
+ #[cfg(feature = "bonsai")]
+ pub(crate) mod bonsai;
+-pub(crate) mod default;
+ pub(crate) mod external;
+ #[cfg(feature = "prove")]
+ pub(crate) mod local;
+@@ -28,7 +27,7 @@
+ #[cfg(feature = "bonsai")]
+ use self::bonsai::BonsaiProver;
+ 
+-use self::{default::DefaultProver, external::ExternalProver, opts::ProverOpts};
++use self::{external::ExternalProver, opts::ProverOpts};
+ 
+ use crate::{
+     get_version, host::prove_info::ProveInfo, ExecutorEnv, Receipt, SessionInfo, VerifierContext,
+@@ -184,7 +183,6 @@
+     let explicit = std::env::var("RISC0_PROVER").unwrap_or_default();
+     if !explicit.is_empty() {
+         return match explicit.to_lowercase().as_str() {
+-            "actor" => Rc::new(DefaultProver::new(get_r0vm_path().unwrap()).unwrap()),
+             #[cfg(feature = "bonsai")]
+             "bonsai" => Rc::new(BonsaiProver::new("bonsai")),
+             "ipc" => Rc::new(ExternalProver::new("ipc", get_r0vm_path().unwrap())),
+--- a/risc0-zkvm-3.1.0/src/lib.rs
++++ b/risc0-zkvm-3.1.0/src/lib.rs
+@@ -129,7 +129,6 @@
+         client::{
+             env::{ExecutorEnv, ExecutorEnvBuilder},
+             prove::{
+-                default::DefaultProver,
+                 default_executor, default_prover,
+                 external::ExternalProver,
+                 opts::{ProverOpts, ReceiptKind},
+--- a/sppark-0.1.12/sppark/ntt/kernels.cu
++++ b/sppark-0.1.12/sppark/ntt/kernels.cu
+@@ -95,8 +95,10 @@
+                 regs[i].zero();
+         }
+ 
++#if !defined(__CUDACC__)
+         asm("" : "+v"(base_idx));
+         asm("" : "+v"(base_rev));
++#endif
+ #endif
+ 
+         (Z_COUNT > warpSize) ? __syncthreads() : __syncwarp();
+--- a/sppark-0.1.12/sppark/ntt/ntt.cuh
++++ b/sppark-0.1.12/sppark/ntt/ntt.cuh
+@@ -273,8 +273,7 @@
+         }
+ 
+         stream.launch_coop(LDE_spread_distribute_powers,
+-                        {dim3(num_blocks), dim3(block_size),
+-                         sizeof(fr_t) * block_size},
++                        launch_params_t(num_blocks, block_size, sizeof(fr_t) * block_size),
+                         ext_domain_data, domain_data, gen_powers,
+                         lg_domain_size, lg_blowup, perform_shift, ext_pow);
+     }

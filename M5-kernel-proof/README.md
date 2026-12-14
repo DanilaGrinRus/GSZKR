@@ -133,6 +133,7 @@ the CPU and keeps it in `build/run/plan/`.
 ```sh
 (cd ../M2-programs && ./reproduce.sh)                 # once: installs the guest compiler
 ./build.sh
+../generators/place-programs.sh                       # back to the pinned programs, see below
 export RISC0_SERVER_PATH=<r0vm 3.1.0>
 ./measure.sh                                          # cycles per kernel, on the CPU
 RISC0_SERVER_PATH=<r0vm built with CUDA> ./measure.sh prove     # seconds per kernel on the GPU
@@ -141,3 +142,9 @@ RISC0_SERVER_PATH=<r0vm built with CUDA> ./demo.sh              # the 49-kernel 
 
 `build.sh` uses the RISC Zero toolchain `grin-history-197` that `M2-programs/reproduce.sh` installs; another
 installed RISC Zero toolchain can be named with `TOOLCHAIN=...`.
+
+`build.sh` compiles the two programs again, and the build is not reproducible yet: your `kernel_batch.elf` and
+`kernel_join.elf` can have other image IDs than the pinned ones. A receipt made with them is a valid proof, but
+`grin-kernel-verify` and the node, which pin the join image of `../generators/programs`, refuse it, and so does
+the last step of `demo.sh`. `../generators/place-programs.sh` puts the pinned programs back into `build/`.
+`../generators/setup.sh` does all of this without compiling the programs at all.

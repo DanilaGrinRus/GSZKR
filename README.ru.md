@@ -1,5 +1,14 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Point Maker 0.3.0 · Grin Mainnet
+
+[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-Linux-x64.tar.gz) · [Контрольные суммы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-SHA256SUMS.txt) · [Журнал проверок](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-evidence.zip) · [Исходники и сборка](point-maker-win/README.md)
+
+Распакуйте [тестовый комплект](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.3.0) целиком, запустите **GSZKR-Point-Maker** и выберите **Продлить точку → +1 → Создать точку**. Программа получит заголовки Mainnet от пиров и построит доказательство на вашем компьютере. Для встроенного примера нода должна стартовать на **4 134 221** с нулём пиров и принять заголовок **4 134 222**.
+
+Откройте **VERIFY.html** в распакованной папке. В инструкции показано, как сверить точку с внешними данными, проверить доказательство без интернета и повторить старт ноды. Сборка без подписи, проверяется только история заголовков. Кошелёк и ключи не нужны.
+
+
 Программы, прувер и отдельный верификатор для доказательства из [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96): одна квитанция около 250 КБ показывает, что каждый заголовок Grin Mainnet от genesis до конечной точки проходит правила заголовков, включая доказательство работы. Кошелёк проверяет её примерно за 20 мс и не качает 1,7 ГБ заголовков.
 
 Состояние на 10 декабря 2026. Основная версия этого файла — английская, `README.md`. README внутри папок написаны по-английски.

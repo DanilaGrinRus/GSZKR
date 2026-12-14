@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>GSZKR • Проверка точки / Verify a point</title>
+<style>
+*{box-sizing:border-box} html{color-scheme:dark;scroll-padding:1rem} body{margin:0;background:#101417;color:#edf3f5;font:16px/1.53 "Segoe UI",system-ui,sans-serif}main{width:min(100% - 32px,916px);margin:0 auto 56px}
+html[lang=ru] .en,html[lang=en] .ru,[hidden]{display:none!important}
+header,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:26px 0 18px;border-bottom:1px solid #344048}header strong{font-size:20px;letter-spacing:.02em}header button{margin-left:auto}
+svg,.lime,a{color:#d6f66e}a{text-underline-offset:3px;overflow-wrap:anywhere}a:hover{color:white}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,5vw,41px);line-height:1.18;letter-spacing:-.025em;margin:31px 0 12px}h2{font-size:23px;line-height:1.3;margin-bottom:12px;letter-spacing:-.01em}h2 i{font-size:.73em;font-style:normal;color:#d6f66e;margin-right:12px;font-variant-numeric:tabular-nums}h3{font-size:16px;margin-top:16px}p,ol,ul{margin:10px 0;color:#c5d1d8}ol,ul{padding-left:23px}li{padding:3px 0}b{color:#f3f6f7}small,.muted{color:#afbec8;font-size:14px}nav{margin:22px 0 12px;font-size:14px;gap:8px 20px}
+button,.pick{display:inline-block;font:600 14px/1.35 "Segoe UI",system-ui,sans-serif;background:#29333a;color:#edf3f5;border:1px solid #414f57;border-radius:9px;padding:10px 15px;cursor:pointer}button:hover,.pick:hover{border-color:#d6f66e}button[aria-pressed=true],.pick{background:#d6f66e;border-color:#d6f66e;color:#101607}button:focus-visible,a:focus-visible,.pick:focus-within{outline:3px solid #fff;outline-offset:3px}
+section{margin:19px 0;padding:clamp(16px,3vw,26px);border:1px solid #334047;border-radius:16px;background:#191f23}
+section>:last-child{margin-bottom:0}section>:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);background:#11171a;border-radius:12px;margin:19px 0;gap:1px}.grid div{padding:16px 20px;border-left:1px solid #344048}.grid div:first-child{border:none}.grid strong{display:block;font-size:clamp(19px,3.4vw,29px);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+code,pre,.hash,textarea{font:14px/1.55 Consolas,"Liberation Mono",monospace;overflow-wrap:anywhere}code{color:#e2edfa}pre,.panel,textarea{padding:14px;background:#0e1417;border-radius:9px;margin:12px 0;color:#e7eef3;white-space:pre-wrap}textarea{width:100%;min-height:83px;border:1px solid #52626b} .hash{display:block;user-select:all;color:#e5f2ff;margin-bottom:9px}
+details{padding:13px 0;border-top:1px solid #38454b;margin-top:16px}details:last-child{padding-bottom:0}summary{font-weight:600;cursor:pointer;color:#eaf2f6}summary::marker{color:#d6f66e}.note{border-left:3px solid #ffcf7d;padding-left:14px;color:#dfd5c0}.ok{color:#d6f66e}.bad{color:#ffac9b}.wait{color:#ffcf7d}.panel{white-space:pre-wrap;overflow-wrap:anywhere}.pick input{position:absolute;width:1px;height:1px;opacity:0}
+@media(max-width:620px){main{width:calc(100% - 22px)}body{font-size:15px}.grid{grid-template-columns:1fr}.grid div{padding:10px 14px;border:0;border-top:1px solid #344048;display:flex;justify-content:space-between;align-items:center}.row{gap:7px}header small{display:none}h2{font-size:20px}button,.pick{padding:9px 10px}}
+@media print{*{color:black!important;background:white!important}button,.pick,textarea,nav{display:none!important}section{break-inside:auto}pre,.grid,.hash{break-inside:avoid}details>*{display:block}main{width:100%}}
+</style></head><body><main>
+<header><svg width="34" height="34" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linejoin="round" aria-hidden="true"><path d="M19 2 35 11 19 20 3 11Z M3 18 19 27 35 18 M3 25 19 34 35 25"/><circle cx="19" cy="11" r="1.8"/></svg><strong>GSZKR</strong><small>Point Maker 0.3.0　/　Grin Mainnet</small><button id="lang">English</button></header>
+<h1><span class="ru">Как проверить точку истории</span><span class="en" lang="en">How to verify a history point</span></h1>
+<p><span class="ru">Начните с одного блока. Сверьте результат с реальной цепочкой Grin, проверьте файл на другом компьютере и повторите старт ноды без интернета.</span><span class="en" lang="en">Start with one block. Compare the result with Grin Mainnet, verify the file on another computer and repeat the node start without internet access.</span></p>
+<nav><a href="#run"><span class="ru">Запуск</span><span class="en" lang="en">Run</span></a><a href="#compare"><span class="ru">Сверка файлов</span><span class="en" lang="en">Compare files</span></a><a href="#chain"><span class="ru">Данные Mainnet</span><span class="en" lang="en">Mainnet records</span></a><a href="#proof"><span class="ru">Доказательство</span><span class="en" lang="en">Proof</span></a><a href="#node"><span class="ru">Старт ноды</span><span class="en" lang="en">Node start</span></a><a href="#control"><span class="ru">Контрольный тест</span><span class="en" lang="en">Negative test</span></a></nav>
+<section id="run">
+<h2><i>01</i><span class="ru">Что должно произойти</span><span class="en" lang="en">What to expect</span></h2>
+<div class="row" id="cases"><button data-h="4134221" aria-pressed="true"><span class="ru">Продлить на 1</span><span class="en" lang="en">Extend by 1</span></button><button data-h="62" aria-pressed="false"><span class="ru">С нуля до 62</span><span class="en" lang="en">Genesis to 62</span></button><button data-h="4134224" aria-pressed="false"><span class="ru">Продлить на 4</span><span class="en" lang="en">Extend by 4</span></button></div>
+<div class="grid"><div><small><span class="ru">Исходная высота</span><span class="en" lang="en">Starting height</span></small><strong id="base">4 134 220</strong></div><div><small><span class="ru">Точка и старт ноды</span><span class="en" lang="en">Point and node start</span></small><strong class="lime" id="height">4 134 221</strong></div><div><small><span class="ru">Принят заголовок</span><span class="en" lang="en">Accepted header</span></small><strong id="next">4 134 222</strong></div></div>
+<p id="scenario"></p>
+<ol>
+<li><span class="ru">Распакуйте весь архив. Оставьте папки runtime и data рядом с программой. В Windows запустите</span><span class="en" lang="en">Extract the entire archive and keep runtime and data next to the launcher. On Windows run</span> <code>GSZKR-Point-Maker.exe</code><span class="ru">, в Linux —</span><span class="en" lang="en">, on Linux run</span> <code>./GSZKR-Point-Maker</code>.</li>
+<li><span class="ru">Выберите режим из подсказки выше. Оставьте включённой проверку следующего заголовка и нажмите «Создать точку». Кошелёк и ключи не нужны.</span><span class="en" lang="en">Choose the indicated mode. Leave the next-header check on and click Create point. No wallet or keys are needed.</span></li>
+<li><span class="ru">Сначала появятся адрес пира и вес заголовка. Затем начнётся расчёт. После сохранения нода должна показать высоту точки до соединения с пирами и принять следующий заголовок из сети.</span><span class="en" lang="en">Look for a peer address and header size, followed by proving. After saving, the node should start at the point height before peering, then accept the next header from the network.</span></li>
+<li><span class="ru">Нажмите «Открыть папку». Найдите новую пару файлов с одинаковым именем, включая возможный суффикс</span><span class="en" lang="en">Click Open folder. Find the new pair with the same base name, including any suffix</span> <code>-2</code>. <b>.gspoint</b> <span class="ru">содержит доказательство и контекст,</span><span class="en" lang="en">contains the proof and context,</span> <b>.gspoint.json</b> <span class="ru">содержит журнал запуска.</span><span class="en" lang="en">is the run log.</span></li>
+</ol>
+<div class="panel" id="names"></div>
+<p class="muted"><span class="ru">Переключатели на этой странице меняют только пример. Для первого теста на CPU выберите +1. Для расчёта с нуля и +4 рекомендуется совместимая видеокарта. Расчёт с нуля на CPU может занять часы.</span><span class="en" lang="en">These buttons change the example in this guide only. Use +1 on CPU. A compatible GPU is recommended for genesis and +4. Genesis can take hours on CPU.</span></p>
+<details><summary><span class="ru">Что видно за пределами программы</span><span class="en" lang="en">What to look for outside the app</span></summary>
+<p><span class="ru">В Windows откройте монитор ресурсов (resmon), вкладку «Сеть». В Linux можно запустить в терминале</span><span class="en" lang="en">On Windows open Resource Monitor (resmon), Network tab. On Linux you can run</span> <code>watch -n 0.5 'ss -tnp | grep :3414'</code>. <span class="ru">При загрузке ищите исходящие TCP-соединения на порт 3414. Сверьте адрес с полем headers.peer. Соединения короткие, их легко пропустить. При проверке продолжения нода может выбрать других пиров.</span><span class="en" lang="en">During download, look for outbound TCP connections to port 3414. Compare the address with headers.peer. These connections can disappear quickly. The later node check can use different peers.</span></p>
+<p><span class="ru">В диспетчере задач или через nvidia-smi видна нагрузка вычислителя. Для +1 из комплекта вес заголовка — 415 байт, локальный буфер — 417 байт с учётом длины. Счётчики Grin P2P включают служебные сообщения и лишние заголовки. «Все пиры» суммирует оба направления и параллельные запросы. DNS, заголовки TCP/IP и трафик отдельной ноды сюда не входят. Знак ≥ означает нижнюю границу. Нагрузка и трафик сами по себе не подтверждают доказательство.</span><span class="en" lang="en">Task Manager or nvidia-smi can show prover activity. For the bundled +1 test the header is 415 bytes and its local length-prefixed buffer is 417 bytes. Grin P2P counters include messages and surplus headers. All peers includes both directions across competing connections. DNS, TCP/IP overhead and the separate node check are excluded. ≥ marks a lower bound. Activity alone cannot establish proof validity.</span></p>
+</details>
+<details><summary><span class="ru">Перед запуском проверьте комплект</span><span class="en" lang="en">Check the package before running</span></summary>
+<p><span class="ru">Сравните SHA-256 архива с опубликованным отдельно значением из доверенного источника. В PowerShell используйте</span><span class="en" lang="en">Compare the archive SHA-256 with a value obtained separately from a trusted source. In PowerShell use</span> <code>Get-FileHash .\GSZKR-Point-Maker-0.3.0-Windows-x64.zip</code><span class="ru">, в Linux —</span><span class="en" lang="en">, on Linux use</span> <code>sha256sum GSZKR-Point-Maker-0.3.0-Linux-x64.tar.gz</code>. <span class="ru">Внутренний SHA256SUMS.txt помогает найти повреждения файлов. Сборки без подписи. Подмену архива вместе с контрольными суммами такая проверка не обнаружит.</span><span class="en" lang="en">The internal SHA256SUMS.txt helps detect damaged files. Builds are unsigned. Replacing both the archive and the checksums defeats this test.</span></p>
+</details></section>
+<section id="compare">
+<h2><i>02</i><span class="ru">Сверьте файл с его журналом</span><span class="en" lang="en">Match the file to its log</span></h2>
+<p><span class="ru">Выберите одновременно точку и её JSON. Страница прочитает поля из файла, вычислит SHA-256 и сверит события. Всё выполняется в браузере без отправки файлов. Можно сразу перейти к шагу 03.</span><span class="en" lang="en">Select the point and its JSON together. This page reads the file fields, computes SHA-256 and checks the event sequence locally in your browser. No upload. You can also skip to step 03.</span></p>
+<div class="row"><label class="pick"><span class="ru">Выбрать два файла</span><span class="en" lang="en">Select two files</span><input id="files" type="file" multiple accept=".json,.gspoint"></label><button id="clear"><span class="ru">Очистить</span><span class="en" lang="en">Clear</span></button></div>
+<div id="out" class="panel" aria-live="polite"></div>
+<p class="note"><span class="ru">Согласованный журнал можно подделать. Подлинность данных цепочки проверяйте по внешнему источнику, а криптографическое доказательство — отдельным верификатором.</span><span class="en" lang="en">Consistent logs can be fabricated. Use an external chain source to check the headers and a separate verifier to check the cryptographic proof.</span></p>
+<details><summary><span class="ru">Как проверить журнал вручную</span><span class="en" lang="en">How to read the log manually</span></summary>
+<ol><li><code>result.sha256 = node_input.sha256</code> <span class="ru">и оба совпадают с SHA-256 вашего файла. Разные прогоны могут дать разные файлы на одной высоте.</span><span class="en" lang="en">must both match your file SHA-256. Different runs at the same height may produce different files.</span></li>
+<li><code>result.height = node_proof.height = node_started.height</code>. <span class="ru">Хеши всех трёх событий совпадают. В момент старта</span><span class="en" lang="en">All three hashes match. At startup</span> <code>peers = 0</code>, <code>body_height = 0</code>.</li>
+<li><code>node_successor.height = result.height + 1</code>. <span class="ru">Сравните поля prev_hash и prev_root по шагу 03.</span><span class="en" lang="en">Check prev_hash and prev_root as in step 03.</span></li>
+<li><code>node_done.status = live</code>, <code>finish.code = 0</code>, <code>finish.saved = true</code>. <span class="ru">При отключённой сетевой проверке код 0 возможен и без продолжения. Проверьте наличие node_successor.</span><span class="en" lang="en">With the network check disabled, a zero exit code is possible without a successor. Look for node_successor.</span></li></ol>
+</details></section>
+<section id="chain"><h2><i>03</i><span class="ru">Сравните с независимым источником</span><span class="en" lang="en">Compare with an independent source</span></h2>
+<p><span class="ru">Откройте оба заголовка GrinScan по ссылкам ниже. В ответах найдите раздел header. Сравнивайте все 64 символа, включая начальные нули. Внешний сайт получит запрос по высоте и ваш IP. Файл точки ему не нужен.</span><span class="en" lang="en">Open both GrinScan headers below. Find the header object in each response. Compare all 64 characters including leading zeros. The external site receives the height request and your IP. It needs no point file.</span></p>
+<div class="row"><a id="linkH" target="_blank" rel="noopener noreferrer"></a><a id="linkN" target="_blank" rel="noopener noreferrer"></a></div>
+<div class="panel"><small>H · hash = H+1 · previous = node_successor.prev_hash</small><code class="hash" id="refHash"></code><small>H+1 · prev_root = result.root = header_mmr_root</small><code class="hash" id="refRoot"></code><small>H+1 · hash = node_successor.hash</small><code class="hash" id="refNext"></code></div>
+<p><span class="ru">H — высота точки. Поле previous следующего блока ссылается на хеш H. Поле prev_root того же следующего блока фиксирует корень истории заголовков по H включительно. Поле prev_root самого H относится к предыдущей высоте.</span><span class="en" lang="en">H is the point height. The next block’s previous field links to the hash at H. Its prev_root commits to the header history through H. The prev_root field at H belongs to the preceding height.</span></p>
+<p class="muted"><span class="ru">Выше приведены контрольные значения, сверенные с GrinScan 14 декабря 2026 года. Страница не обновляет их автоматически. Если обозреватель недоступен, проверьте те же высоты через свою ноду.</span><span class="en" lang="en">Reference values above were cross-checked with GrinScan on 14 December 2026. This page does not refresh them automatically. If the explorer is unavailable, query the same heights on your own node.</span></p>
+<details><summary><span class="ru">Через свою синхронизированную ноду Grin</span><span class="en" lang="en">Use your own synced Grin node</span></summary>
+<p><span class="ru">На отдельной обычной ноде Mainnet с высотой от H+1 вызовите get_header через Foreign API v2. Пример для локальной ноды с типовой авторизацией. Выполните каждую команду в своём терминале. При запросе пароля введите локальный секрет Foreign API. Не вставляйте его в страницу, командную строку или отчёт.</span><span class="en" lang="en">On a separate ordinary Mainnet node synced through H+1, call get_header via Foreign API v2. This example assumes local default authentication. Run each command in your terminal. At the password prompt enter your local Foreign API secret. Keep it out of this page, the command line and reports.</span></p>
+<h3>Windows · PowerShell</h3><pre id="ps"></pre><h3>Linux · Bash</h3><pre id="sh"></pre>
+<p><span class="ru">Смотрите поля height, hash, previous и prev_root в result.Ok. При ошибке авторизации или недоступности данных проверка остаётся незавершённой. Обычная нода даёт независимые заголовки, импорт .gspoint выполняет специальная сборка из комплекта.</span><span class="en" lang="en">Read height, hash, previous and prev_root in result.Ok. Authentication or data errors leave this check incomplete. The regular node supplies independent headers. The package’s modified node imports .gspoint.</span></p>
+<p><a href="https://docs.grin.mw/wiki/api/node-api/" target="_blank" rel="noopener noreferrer">Grin Node API</a> · <a href="https://docs.grin.mw/grin-rfcs/text/0007-node-api-v2/#get_header" target="_blank" rel="noopener noreferrer">get_header</a></p>
+</details></section>
+<section id="proof"><h2><i>04</i><span class="ru">Проверьте доказательство без сети</span><span class="en" lang="en">Verify the proof offline</span></h2>
+<p><span class="ru">На другом компьютере с проверенным комплектом создайте отдельную папку для теста. Скопируйте туда только свой .gspoint и назовите копию point.gspoint. Откройте терминал в папке комплекта и укажите путь к копии. Примеры предполагают, что копия лежит в этой папке. Верификатору журнал не нужен.</span><span class="en" lang="en">On another computer with a trusted package, copy just your .gspoint and name the copy point.gspoint. Open a terminal in the package folder and set the path to that copy. The examples assume it is in that folder. The verifier does not need the log.</span></p>
+<h3>Windows · PowerShell</h3><pre>$p = (Resolve-Path .\point.gspoint).Path
+Get-FileHash -LiteralPath $p -Algorithm SHA256
+.\runtime\verify.exe $p</pre>
+<h3>Linux · Bash</h3><pre>p="$PWD/point.gspoint"
+sha256sum "$p"
+./runtime/verify "$p"</pre>
+<p><span class="ru">Сравните SHA-256 на двух компьютерах. Для одного и того же файла значения должны совпасть. Ожидайте код 0 и первую строку</span><span class="en" lang="en">Compare the SHA-256 values on both machines. Copies of the same file must match. Expect exit code 0 and the first line</span> <b>VALID point (receipt + context)</b>. <span class="ru">Проверьте height, header_hash и header_mmr_root по шагу 03. Для версии 0.3.0 программа доказательства имеет идентификатор</span><span class="en" lang="en">Compare height, header_hash and header_mmr_root with step 03. For version 0.3.0 the program identifier is</span></p>
+<pre>image_id  8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7</pre>
+<p class="muted"><span class="ru">Сообщение receipt only не подтверждает контекст. При REJECTED или несовпадении хотя бы одного поля остановитесь. Повторный запуск проверяет файл, но использует тот же код верификации.</span><span class="en" lang="en">A receipt-only result does not confirm context. Stop on REJECTED or any mismatched field. Re-running the bundled verifier uses the same verification code.</span></p>
+<details><summary><span class="ru">Как собрать верификатор самостоятельно</span><span class="en" lang="en">Build the verifier yourself</span></summary>
+<p><span class="ru">Получите исходники из проверенного источника и посмотрите</span><span class="en" lang="en">Obtain source from a trusted source and review</span> <a href="https://github.com/DanilaGrinRus/GSZKR/tree/4347408c5ddc4e5a42f4a48a16ec4b7eadcfa4ca/M4-verifier/Source/chain/history-verify" target="_blank" rel="noopener noreferrer">GSZKR M4 · 4347408</a>. <span class="ru">Из корня исходников с установленными Rust и инструментами сборки выполните команды. Первая сборка может потребовать скачивания зависимостей.</span><span class="en" lang="en">Run these commands from the source root with Rust and build tools installed. The first build may download dependencies.</span></p>
+<pre>cd M4-verifier/Source/chain/history-verify
+cargo build --release --locked</pre>
+<p><span class="ru">Сохраните абсолютный путь к точке в переменной из команд выше. Затем запустите в той же оболочке</span><span class="en" lang="en">Keep the absolute path set above. Then run in the same shell</span></p>
+<pre>Windows   .\target\release\grin-history-verify.exe $p
+Linux     ./target/release/grin-history-verify "$p"</pre>
+<p><span class="ru">Сверьте вывод. Так вы исключаете подмену готового верификатора при условии доверия к исходникам и сборочной среде. Обе сборки используют одну реализацию. Для аудита правил отдельно проверьте исходники гостевых программ M2 и привязку image_id.</span><span class="en" lang="en">Compare the output. This avoids relying on a supplied executable if you trust the source and build environment. Both builds share one implementation. Auditing the rules also requires reviewing the M2 guest programs and the pinned image ID.</span></p>
+</details></section>
+<section id="node">
+<h2><i>05</i><span class="ru">Повторите запуск ноды</span><span class="en" lang="en">Repeat the node start</span></h2>
+<p><span class="ru">Оставьте переменную p из шага 04. Для самого наглядного опыта отключите сеть на тестовом компьютере. Выполните первую строку, затем восстановите сеть и выполните вторую. Повторный расчёт доказательства не нужен.</span><span class="en" lang="en">Keep the variable p from step 04. For a visible control, disconnect the test machine from the internet. Run the first line, reconnect and run the second line. No new proof is computed.</span></p>
+<h3>Windows · PowerShell</h3><pre>.\runtime\check.exe --json $p --offline | Out-Host
+.\runtime\check.exe --json $p | Out-Host</pre>
+<h3>Linux · Bash</h3><pre>./runtime/check "$p" --offline
+./runtime/check "$p"</pre>
+<ol><li><b><span class="ru">Без сети.</span><span class="en" lang="en">Offline.</span></b> <span class="ru">Посмотрите событие started. Значения height и hash должны совпасть с выводом verify. Пиров пока нет. В конце ожидается done со статусом offline и кодом 2. Сам по себе код 2 не подтверждает старт.</span><span class="en" lang="en">Find the started event. Its height and hash must match verify. There are zero peers. Expect done with status offline and exit code 2. Code 2 alone does not confirm a start.</span></li>
+<li><b><span class="ru">С сетью.</span><span class="en" lang="en">Online.</span></b> <span class="ru">После started с нулём пиров найдите successor с высотой H+1, prev_hash и prev_root из шага 03. Успех — done со статусом live и код 0. Значение observed_head иногда выше H+1, поскольку пир прислал несколько заголовков.</span><span class="en" lang="en">After started with zero peers, find successor at H+1 with prev_hash and prev_root from step 03. Success requires done with status live and exit code 0. The observed_head may be higher because a peer returned more than one header.</span></li></ol>
+<p><span class="ru">В журнале Point Maker те же события имеют префикс node_. Если через 90 секунд статус incomplete, проверьте DNS и исходящий TCP 3414. Повторите только вторую команду. Подтверждение продолжения пока отсутствует.</span><span class="en" lang="en">In the Point Maker log these events have a node_ prefix. If the status is incomplete after 90 seconds, check DNS and outbound TCP 3414. Repeat only the second command. The successor remains unconfirmed.</span></p>
+<p class="note"><span class="ru">Специальная нода запускает цепочку заголовков. Нулевая высота тел блоков ожидаема. Эти тесты не подтверждают баланс, состояние UTXO, полную синхронизацию до вершины или выбор лучшей ветви. Для них не нужен настоящий кошелёк.</span><span class="en" lang="en">The modified node starts the header chain. A zero body height is expected. These tests do not establish balances, UTXO state, full synchronization to the tip or best-chain selection. No real wallet is involved.</span></p>
+</section>
+<section id="control"><h2><i>06</i><span class="ru">Убедитесь, что ошибка обнаруживается</span><span class="en" lang="en">Check that a bad copy is rejected</span></h2>
+<p><span class="ru">Продолжайте в том же терминале после успешного шага 04. Команды создают временную копию. В Windows меняется один бит доказательства, в Linux добавляется лишний байт в конце контекста.</span><span class="en" lang="en">Continue in the same terminal after a successful step 04. These commands create a temporary copy. Windows flips one proof bit. Linux appends an extra byte after the context.</span></p>
+<h3>Windows · PowerShell</h3><pre>$bad = [IO.Path]::GetTempFileName()
+$b = [IO.File]::ReadAllBytes($p)
+$b[30000] = $b[30000] -bxor 1
+[IO.File]::WriteAllBytes($bad, $b)
+.\runtime\verify.exe $bad</pre>
+<h3>Linux · Bash</h3><pre>bad=$(mktemp) &amp;&amp; cp "$p" "$bad" &amp;&amp; printf X &gt;&gt; "$bad" &amp;&amp; ./runtime/verify "$bad"</pre>
+<p><span class="ru">Ожидается REJECTED и код 1. Ошибка чтения файла проверку не заменяет. Повторите шаг 04 на оригинале. Он должен снова пройти проверку, его SHA-256 останется прежним. Если повреждённая копия принята, прекратите тест и сохраните вывод.</span><span class="en" lang="en">Expect REJECTED and exit code 1. A file read error is inconclusive. Repeat step 04 on the original. It should still pass with the same SHA-256. If the damaged copy passes, stop testing and save the output.</span></p>
+</section>
+<section><h2><span class="ru">Что передать другому тестировщику</span><span class="en" lang="en">What to share with another tester</span></h2>
+<p><span class="ru">Для независимого повтора хватит файла .gspoint, его SHA-256 и ожидаемой высоты. Пусть получатель проверит файл своим верификатором, сверит две высоты с Mainnet и повторит шаг 05. В отчёте укажите версию, ОС, устройство CPU или GPU, высоту старта, хеш, корень MMR и статус следующего заголовка. В JSON есть IP-адреса пиров. Публикуйте журнал только после просмотра.</span><span class="en" lang="en">For a repeat test, share the .gspoint, its SHA-256 and expected height. Ask the recipient to use their own verifier, check both Mainnet heights and repeat step 05. Record version, operating system, CPU or GPU, start height, hash, MMR root and successor status. Review the JSON before sharing it because it contains peer addresses.</span></p></section>
+<footer class="muted">GSZKR 0.3.0　·　<a href="https://docs.grin.mw/wiki/blocks/block-header/" target="_blank" rel="noopener noreferrer">Grin header</a>　·　<a href="https://grinscan.org/api.html" target="_blank" rel="noopener noreferrer">GrinScan API</a>　·　<a href="https://github.com/mimblewimble/grin-rfcs/pull/96" target="_blank" rel="noopener noreferrer">RFC #96</a></footer>
+</main>
+<script>
+'use strict';
+const refs={"62":["00000aae555da4eab5a955eaf4b9ac3ca9bd9daccdaad018db2c623b0d9b2215","cca846f396cdb0d126fe5f67b2af82fd9f3c778e616345d2d445613218882939","000017bc4255f8a153b177aaf3a7262158fd2ffbccf2168795cec3179b7c8824"],"4134221":["0008f300accbae676ecf527b13c9cf07492089d8a01f56c29aff843e4678e5d1","7b6f616a709d53547beccb1ed4c2764cd1ba3ea54fab3c740e0b3487f15cee62","0004fb028d7a1fbccd4935c0625de636b2f1beb680915cf1c7b1fbe674e07a1c"],"4134224":["00090e9631edcd81333c852f370ec2d3284f29769e56dc17ad020e69254ed874","09a11e296ec47c11bacd94d37a80976958655c50c84f68ec49e3564bdacf47c7","00011c9b5fde837ffb6a8e1a48653e5c74e63bec02adca15f7696af6bad9d47f"]};
+const $=id=>document.getElementById(id);
+let ru=true,h=4134221,ticket=0;
+const t=(a,b)=>ru?a:b;
+const num=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'\u202f');
+function display(){
+ document.documentElement.lang=ru?'ru':'en';
+ $('lang').textContent=t('English','Русский');
+ for(const b of $('cases').children)b.setAttribute('aria-pressed',String(Number(b.dataset.h)===h));
+ $('base').textContent=num(h===62?0:4134220);
+ $('height').textContent=num(h);
+ $('next').textContent=num(h+1);
+ $('scenario').textContent=h===62?t('Выберите «С нуля» и высоту 62. Программа докажет диапазоны 1–31 и 32–62.','Select From genesis and height 62. The prover covers 1–31 and 32–62.'):t('Выберите «Продлить точку», исходную точку из комплекта и +','Choose Extend a point, the bundled sample and +')+(h-4134220)+'.';
+ const file='GrinSight-Mainnet-'+h+'.gspoint';
+ $('names').textContent=file+'\n'+file+'.json';
+ ['refHash','refRoot','refNext'].forEach((id,i)=>$(id).textContent=refs[h][i]);
+ for(const [id,n] of [['linkH',h],['linkN',h+1]]){
+   $(id).href='https://grinscan.org/api/block/'+n;
+   $(id).textContent='GrinScan · '+num(n)+' ↗';
+ }
+ const payload=n=>JSON.stringify({jsonrpc:'2.0',id:1,method:'get_header',params:[n,null,null]});
+ const tail='--user grin -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:3413/v2/foreign';
+ $('ps').textContent=[h,h+1].map(n=>"'"+payload(n)+"' | curl.exe "+tail).join('\n\n');
+ $('sh').textContent=[h,h+1].map(n=>"printf '%s' '"+payload(n)+"' | curl "+tail).join('\n\n');
+ inspect();
+}
+function checked(test,message){if(!test)throw new Error(message)}
+const hex=a=>Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');
+function at(a,k){return hex(a.subarray(k,k+32))}
+async function compare(list){
+ const point=list.find(f=>/\.gspoint$/i.test(f.name)),report=list.find(f=>/\.gspoint\.json$/i.test(f.name));
+ checked(list.length===2&&point&&report&&report.name===point.name+'.json',t('Выберите одну точку и одноимённый журнал вместе.','Select a point and its matching log together.'));
+ checked(point.size>284&&point.size<=3145728&&report.size>1&&report.size<=1048576,t('Проверьте размер файлов.','Check file sizes.'));
+ const data=new Uint8Array(await point.arrayBuffer()),view=new DataView(data.buffer);
+ const tag=(i,s)=>s.split('').every((c,j)=>data[i+j]===c.charCodeAt(0));
+ const ctx=12+view.getUint32(8);
+ checked(tag(0,'GRINPT1\0')&&tag(12,'GRINGP1\0')&&tag(20,'GRINR01\0')&&ctx>284&&tag(ctx,'GRINCTX1')&&data[ctx+9]===62,'GRINPT1 / GRINCTX1');
+ const n=Number(view.getBigUint64(172)),hash=at(data,180),root=at(data,220),image=at(data,28);
+ const genesis='40adad0aec27797b48840aa9e00472015c21baea118ce7a2ff1a82c0f8f5bf82';
+ checked(at(data,68)===genesis&&image==='8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7','Mainnet / image_id');
+ checked(Number.isSafeInteger(n)&&n>=62&&n<Number.MAX_SAFE_INTEGER,'height');
+ checked(globalThis.crypto&&crypto.subtle,t('Нужен браузер с Web Crypto.','This check requires Web Crypto.'));
+ const sum=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',data)));
+ const events=JSON.parse(await report.text());
+ checked(Array.isArray(events)&&events.length<=1000&&events.every(e=>e&&typeof e.event==='string'),'JSON');
+ let pos=-1;
+ function one(name){
+  const i=events.findIndex(e=>e.event===name);
+  checked(i>pos&&events.filter(e=>e.event===name).length===1,name);
+  pos=i;return events[i];
+ }
+ const begin=one('begin'),base=one('base'),headers=one('headers'),result=one('result'),saved=one('saved'),input=one('node_input'),proof=one('node_proof'),start=one('node_started');
+ checked(begin.version==='0.3.0'&&Number.isSafeInteger(begin.headers)&&begin.headers>0&&base.height+begin.headers===n&&base.target===n&&headers.first===base.height+1&&headers.last===n&&headers.count===begin.headers&&headers.hash===hash,'base / headers');
+ checked(result.sha256===sum&&input.sha256===sum&&result.size===data.length&&input.bytes===data.length,'SHA-256 / size');
+ checked(input.genesis===genesis&&input.image===image&&result.image===image&&proof.root===root&&result.root===root,'genesis / image / root');
+ checked([result,proof,start].every(e=>e.height===n&&e.hash===hash)&&proof.work===start.work&&start.peers===0&&start.body_height===0,'node_started / node_proof');
+ const has=events.some(e=>e.event==='node_successor'),next=has?one('node_successor'):null;
+ const done=one('node_done'),finish=one('finish');
+ const live=done.status==='live';
+ checked(finish.saved===true&&typeof saved.file==='string'&&has===live,'saved / node_successor');
+ if(live){
+  checked(begin.network_check===true&&finish.code===0&&next.height===n+1&&next.prev_hash===hash&&next.prev_root===root&&/^[a-f0-9]{64}$/.test(next.hash),'node_successor / finish');
+ }else{
+  checked((done.status==='offline'&&begin.network_check===false&&finish.code===0)||(done.status==='incomplete'&&begin.network_check===true&&finish.code===2),'node_done / finish');
+ }
+ const ref=refs[n];
+ if(ref)checked(ref[0]===hash&&ref[1]===root&&(!live||ref[2]===next.hash),'Mainnet · '+n+' / '+(n+1));
+ const lines=[t('Файл и журнал согласованы.','File and log agree.'),'SHA-256  '+sum,'H  '+num(n)+'   ·   peers 0','hash  '+hash,'root  '+root,
+  live?t('Журнал подтверждает приём заголовка ','Log records acceptance of header ')+num(n+1):t('Продолжение не подтверждено. ','Successor unconfirmed. ')+done.status];
+ if(live)lines.push('H+1  '+next.hash);
+ if(ref)lines.push(t('Поля совпадают с сохранёнными значениями GrinScan.','Fields match the saved GrinScan reference.'));
+ else lines.push(t('Для этой высоты нет сохранённого образца. Проверьте H и H+1 на своей ноде.','No reference for this height. Check H and H+1 on your own node.'));
+ if(n!==h)lines.push(t('В шаге 01 выбран другой пример.','Step 01 shows a different example.'));
+ lines.push(t('Осталось проверить доказательство в шаге 04.','Verify the proof in step 04.'));
+ return {text:lines.join('\n'),style:live&&ref&&n===h?'ok':'wait'};
+}
+async function inspect(){
+ const k=++ticket,files=Array.from($('files').files),out=$('out');
+ out.className='panel';
+ out.textContent=files.length?t('Сверяю…','Checking…'):t('Файлы не выбраны.','No files selected.');
+ if(!files.length)return;
+ try{
+  const state=await compare(files);
+  if(k!==ticket)return;
+  out.textContent=state.text;out.classList.add(state.style);
+ }catch(err){
+  if(k!==ticket)return;
+  out.classList.add('bad');out.textContent=t('Сверка не пройдена. Проверьте ','Comparison failed. Check ')+(err instanceof SyntaxError?'JSON':err.message);
+ }
+}
+$('files').addEventListener('change',inspect);
+$('clear').onclick=()=>{$('files').value='';inspect()};
+$('lang').onclick=()=>{ru=!ru;display()};
+for(const b of $('cases').children)b.onclick=()=>{h=Number(b.dataset.h);display()};
+display();
+</script></body></html>
