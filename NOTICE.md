@@ -10,6 +10,10 @@ Included so that the programs and the verifier build in place. Each keeps its ow
 
 Grin is copyright of The Grin Developers; its licence text is `LICENSE-APACHE`.
 
-Crates fetched at build time (RISC Zero and others) are not stored here; their versions are pinned in the `Cargo.lock` files and their licences are those of the crates.
+Point Maker includes selected Apache-2.0 crates from RISC Zero and SPPARK
+in [point-maker-win/vendor](point-maker-win/vendor). See [VENDOR.patch](point-maker-win/VENDOR.patch)
+for the Windows portability changes. The release packages include the Rust dependency
+inventory and third-party notices under licenses/. Other crates are fetched at build
+time with versions pinned in Cargo.lock. Each retains its own licence.
 
 Mainnet headers in `vectors/`, `vectors-source/` and `demo/` are public chain data.

@@ -1,0 +1,6 @@
+/build/
+/target/
+/linux/target/
+/linux/driver.h
+/linux/src/pins.txt
+__pycache__/

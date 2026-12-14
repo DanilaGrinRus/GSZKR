@@ -1,0 +1,119 @@
+GSZKR Point Maker 0.3.0   /   Grin Mainnet
+Русский   ·   English below
+
+Как проверить результат — откройте VERIFY.html в браузере.
+How to verify your result — open VERIFY.html in a browser.
+
+Windows 10/11 x64   ·   .NET Framework 4.8
+Распакуйте весь ZIP и запустите GSZKR-Point-Maker.exe.
+Папка результатов — %LOCALAPPDATA%\GSZKR\Points.
+WSL, установка Python и CUDA Toolkit для запуска не нужны.
+
+Оставьте runtime и data рядом с программой. Переносите папку целиком.
+Нужны интернет, DNS и исходящий TCP 3414. Программа получает заголовки у
+обычных пиров Grin. Пиры видят ваш IP и запрошенный диапазон. Файл точки,
+вычисления и проверка остаются локальными.
+
+После загрузки видны адрес пира, номера блоков и вес заголовка в байтах.
+Для нескольких блоков выводится их суммарный вес без служебных данных.
+«От пира» и «Отправлено пиру» показывают трафик выбранного соединения.
+Общий объём включает обмен со всеми пирами загрузки, служебные сообщения и лишние
+заголовки в ответе. Знак ≥ означает, что известна только нижняя граница.
+DNS, накладные расходы TCP/IP и последующая проверка нодой сюда не входят.
+Адреса пиров и точные счётчики сохраняются в .gspoint.json. Если хотите
+поделиться только доказательством, достаточно файла .gspoint.
+
+Проверка на одном блоке
+
+1. Оставьте «Продлить точку» и +1.
+2. Выберите «Только CPU» или оставьте автоматический выбор.
+3. Нажмите «Создать точку». После расчёта откройте папку результатов.
+
+Встроенная точка заканчивается на 4 134 220. Для +1 ожидается старт ноды
+на 4 134 221 до подключения к пирам и приём заголовка 4 134 222.
+На процессоре расчёт может занять десятки минут и потребовать много памяти.
+
+Как убедиться, что точка работает
+
+Откройте VERIFY.html рядом с программой. Для сверки выберите вместе
+.gspoint и одноимённый .gspoint.json. Страница читает их локально.
+Для теста +1 сравните полные значения с двумя заголовками Mainnet.
+https://grinscan.org/api/block/4134221
+https://grinscan.org/api/block/4134222
+
+Поле hash блока 4134221 должно совпасть с result.hash и node_started.hash.
+У блока 4134222 поле previous должно равняться тому же хешу, prev_root —
+значению result.root. Сверьте hash блока 4134222 с node_successor.hash.
+
+Передайте только .gspoint на второй компьютер. Проверьте доказательство
+без сети и запустите ноду с нулём пиров по шагам 04–05 из VERIFY.html.
+Отдельно проверьте, что изменённая копия отклонена. Сверка с обозревателем
+подтверждает заголовки. Для проверки самого доказательства нужен шаг 04.
+
+Начало от genesis
+
+Выберите «С нуля» и высоту 62. Готовая точка для этого режима не читается.
+Программа скачает заголовки 1–62, докажет диапазоны 1–31 и 32–62 и объединит
+оба доказательства. Нода должна стартовать на высоте 62 и принять заголовок 63.
+При импорте нужны 62 заголовка контекста после genesis. Высоты для теста
+равны 62, 64, 80, 96, 128 и 256. Для этого режима рекомендуем видеокарту.
+На CPU расчёт может занять несколько часов.
+
+Авто выбирает совместимую NVIDIA sm_89, например RTX 4070, или CPU.
+Для CUDA требуется установленный драйвер NVIDIA. В Linux автоопределение
+использует nvidia-smi. Для продолжения выберите «Продлить результат».
+Имеющиеся файлы не перезаписываются.
+
+Файл .gspoint содержит доказательство и контекст. Рядом появится отчёт
+.gspoint.json. Скачивание новых заголовков обязательно. Флажок в окне
+управляет дополнительной проверкой следующего заголовка. Если за 90 секунд
+нет подтверждения, созданный файл сохранится. Его можно открыть в Point Check.
+
+Проверяется только история заголовков. Проверка не устанавливает актуальный
+баланс, состояние UTXO или выбор лучшей ветви. Кошелёк и ключи не нужны.
+Тестовая сборка без цифровой подписи.
+
+─────────────────────────────────────────────────────────────────────
+
+Windows 10/11 x64 with .NET Framework 4.8. Extract the entire ZIP.
+Run GSZKR-Point-Maker.exe. Files go to %LOCALAPPDATA%\GSZKR\Points.
+WSL, Python and the CUDA Toolkit are not required.
+
+Keep runtime and data next to the launcher. Move the whole directory together.
+Internet access, DNS and outbound TCP 3414 are required. Mainnet peers see
+your IP and a header request. Your point and proving work stay local.
+
+After download, the window shows the peer address, block heights and
+the selected header size in bytes. From peer and To peer count the chosen connection.
+All peers includes both directions, protocol messages and
+surplus headers, including competing responses. A ≥ sign marks a lower bound.
+DNS, TCP/IP overhead and the later node check are excluded. The .gspoint.json
+report records peer addresses. Share only the .gspoint to omit that metadata.
+
+1. Select Extend a point, +1 and CPU only, or leave the device on Auto.
+2. Click Create point. Keep the next-header check enabled for a live test.
+3. Open folder to find the new .gspoint and .gspoint.json report.
+
+With the built-in point expect a node start at 4,134,221 before peering and
+a successor at 4,134,222. From genesis at 62 generates both receipts locally,
+without a prior proof. It should start at 62 and accept 63. The node needs
+62 post-genesis context headers. Choose Extend result for the next step.
+Saved points are retained if the last network check times out after 90 s.
+
+Auto selects an NVIDIA sm_89 GPU such as RTX 4070 or CPU. GPU proving needs
+an NVIDIA driver. Linux detection uses nvidia-smi. CPU proving may take
+tens of minutes for one block and hours from genesis. Expect high RAM use.
+
+Check your result
+
+Open VERIFY.html and select the .gspoint and matching .gspoint.json together.
+Files are read locally. For +1 compare the entire 4134221 header hash with
+result.hash, node_started.hash and the previous field at height 4134222.
+The latter header's prev_root must equal result.root and its hash must equal
+node_successor.hash. Verify the proof offline on another computer and test
+node startup with zero peers. Follow steps 04–06 for the commands and the
+damaged-copy control. An explorer only confirms chain data.
+
+This is an unsigned test build for header history and node startup. It does
+not validate balances, the full UTXO set or global best chain. No wallet or
+keys are required.
