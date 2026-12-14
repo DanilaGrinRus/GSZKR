@@ -48,6 +48,7 @@ struct Job {
     log: Vec<Value>,
     gui: bool,
     saved: Option<PathBuf>,
+    output: PathBuf,
 }
 impl Job {
     fn emit(&mut self, e: Value) {
@@ -65,7 +66,14 @@ impl Job {
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 val("event"),
                 val("height"),
-                val("first"),
+                if matches!(
+                    e["event"].as_str(),
+                    Some("kernel_verified" | "kernel_result")
+                ) {
+                    val("count")
+                } else {
+                    val("first")
+                },
                 val("last"),
                 val("device"),
                 val("file"),
@@ -81,6 +89,10 @@ impl Job {
             println!("{e}");
         }
         let _ = io::stdout().flush();
+        if e["event"] == "checkpoint" {
+            self.log
+                .retain(|v| v["event"] == "begin" || v["event"] == "plan");
+        }
         if e["event"] != "node_waiting" {
             self.log.push(e);
         }
@@ -106,6 +118,7 @@ impl Job {
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", self.dir.path())
             .env("TMPDIR", self.dir.path())
+            .env("GSZKR_OUTPUT", &self.output)
             .env(
                 "RAYON_NUM_THREADS",
                 thread::available_parallelism()?.get().min(12).to_string(),
@@ -125,14 +138,14 @@ impl Job {
                 }
             }
         });
-        let start = Instant::now();
+        let mut start = Instant::now();
         let timeout = Duration::from_secs(if node { 145 } else { 90600 });
         let mut stage = Instant::now();
         let mut fetching = false;
         loop {
             if STOP.load(Ordering::Relaxed)
                 || start.elapsed() > timeout
-                || (fetching && stage.elapsed().as_secs() > 66)
+                || (fetching && stage.elapsed().as_secs() > 110)
             {
                 // The child leads a private process group containing only this job.
                 unsafe {
@@ -145,6 +158,9 @@ impl Job {
                 Ok(mut v) => {
                     if node {
                         v["event"] = json!(format!("node_{}", v["event"].as_str().unwrap()));
+                    }
+                    if v["event"] == "checkpoint" || v["event"] == "kernel_batch" {
+                        start = Instant::now();
                     }
                     fetching = v["event"] == "fetch";
                     stage = Instant::now();
@@ -160,9 +176,48 @@ impl Job {
             }
         }
     }
+    fn audit_history(&mut self, pair: bool) -> Result<()> {
+        let sha = digest(&self.dir.path().join("input.gsz"))?;
+        let rc = self.call(true, &["input.gsz", "--offline"])?;
+        let node = self.get("node_started")?;
+        let p = self.get("node_proof")?;
+        let input = self.get("node_input")?;
+        ensure!(
+            rc == 2
+                && self.get("node_done")?["status"] == "offline"
+                && node["peers"] == 0
+                && input["sha256"] == sha
+                && input["chain"] == "Grin Mainnet"
+                && node["height"].as_u64().is_some_and(|h| h >= 62)
+                && node["height"] == p["height"]
+                && node["hash"] == p["hash"]
+                && p["hash"].as_str().is_some_and(|s| s.len() == 64)
+                && p["root"].as_str().is_some_and(|s| s.len() == 64)
+                && node["work"] == p["work"],
+            "header proof or offline start mismatch"
+        );
+        if pair {
+            let k = self.get("kernel_verified")?;
+            ensure!(
+                k["height"] == node["height"] && k["hash"] == node["hash"],
+                "kernel endpoint mismatch"
+            );
+        }
+        Ok(())
+    }
     fn run(&mut self, args: &[String]) -> Result<i32> {
         let out = PathBuf::from(&args[2]);
-        let n = args[3].parse::<u64>()?;
+        let audit = args[3] == "check";
+        let tip = args[3] == "tip";
+        let target = args[3]
+            .strip_prefix("--height=")
+            .map(str::parse::<u64>)
+            .transpose()?;
+        let mut n = if audit || tip || target.is_some() {
+            1
+        } else {
+            args[3].parse::<u64>()?
+        };
         let dev = match args[4].as_str() {
             "auto" => {
                 if has_cuda() {
@@ -180,20 +235,36 @@ impl Job {
             "local" => false,
             _ => bail!("mode"),
         };
-        let mode = match args.get(6).map(String::as_str) {
+        let (scope, source) = match args.get(6).and_then(|v| v.strip_prefix("--scope=")) {
+            Some(s) => (s, 7),
+            None => ("headers", 6),
+        };
+        let pair = scope == "headers+kernels";
+        let only = scope == "kernels";
+        ensure!(
+            args.len() <= source + 1 && (scope == "headers" || only || pair) && !(only && online),
+            "invalid scope or live check for kernels"
+        );
+        let mode = match args.get(source).map(String::as_str) {
             Some("--genesis") => "genesis",
             None => "bundled",
             _ => "custom",
         };
         ensure!(
-            if mode == "genesis" {
-                [62, 64, 80, 96, 128, 256].contains(&n)
+            if let Some(goal) = target {
+                pair && (62..=i64::MAX as u64).contains(&goal)
+            } else if mode == "genesis" {
+                [62, 64, 80, 96, 128, 256].contains(&n) || only && matches!(n, 1 | 2)
             } else {
                 (1..=64).contains(&n)
             },
             "range"
         );
-        self.emit(json!({"event":"begin","version":"0.3.0","source":mode,"headers":n,"network_check":online,"device":dev}));
+        self.emit(json!({"event":"begin","version":"0.4.2","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
+        ensure!(
+            !audit || (mode != "genesis" && !online),
+            "check needs a point and local mode"
+        );
         let mut pins = 0;
         for line in include_str!("pins.txt").lines() {
             let (sha, path) = line.split_once("  ").context("pin")?;
@@ -209,23 +280,87 @@ impl Job {
             );
             pins += 1;
         }
-        ensure!(pins == if mode == "bundled" { 7 } else { 6 }, "pin count");
-        if mode == "custom" {
-            let p = Path::new(&args[6]);
-            let file = fs::symlink_metadata(p)?;
+        ensure!(pins == if mode == "bundled" { 13 } else { 12 }, "pin count");
+        if tip {
+            ensure!(self.call(false, &["--tip"])? == 0, "no peer agreement");
             ensure!(
-                file.is_file() && (12..=3 * 1024 * 1024).contains(&file.len()),
-                "input"
+                self.get("tip")?["peers"].as_u64().unwrap_or(0) >= 3,
+                "no peer agreement"
             );
-            let mut data = Vec::new();
-            File::open(p)?
-                .take(3 * 1024 * 1024 + 1)
-                .read_to_end(&mut data)?;
-            ensure!(data.len() <= 3 * 1024 * 1024, "input");
-            fs::write(self.dir.path().join("input.gsz"), data)?;
+            return Ok(0);
+        }
+        if target.is_some() {
+            self.output = env::current_dir()?.join(&out);
+        }
+        if mode == "custom" {
+            let file = Path::new(&args[source]);
+            for name in if pair {
+                vec!["input.gsz", "input.gskpoint"]
+            } else if only {
+                vec!["input.gskpoint"]
+            } else {
+                vec!["input.gsz"]
+            } {
+                let other = file.with_extension("gskpoint");
+                let p = if pair && name == "input.gskpoint" {
+                    other.as_path()
+                } else {
+                    file
+                };
+                let file = fs::symlink_metadata(p)?;
+                ensure!(
+                    file.is_file() && (12..=3 * 1024 * 1024).contains(&file.len()),
+                    "input"
+                );
+                let mut data = Vec::new();
+                File::open(p)?
+                    .take(3 * 1024 * 1024 + 1)
+                    .read_to_end(&mut data)?;
+                ensure!(data.len() <= 3 * 1024 * 1024, "input");
+                fs::write(self.dir.path().join(name), data)?;
+            }
+        }
+        if audit {
+            if scope == "headers" {
+                if mode == "bundled" {
+                    fs::copy(
+                        self.root.join("data/GrinSight-Mainnet-4134220.gsz"),
+                        self.dir.path().join("input.gsz"),
+                    )?;
+                }
+                self.audit_history(false)?;
+                return Ok(0);
+            }
+            if mode == "bundled" {
+                fs::copy(
+                    self.root.join("data/base62.gskpoint"),
+                    self.dir.path().join("input.gskpoint"),
+                )?;
+                if pair {
+                    fs::copy(
+                        self.root.join("data/base62.gspoint"),
+                        self.dir.path().join("input.gsz"),
+                    )?;
+                }
+            }
+            let mut params = vec!["--audit-kernels", "input.gskpoint"];
+            if pair {
+                params.push("input.gsz");
+            }
+            ensure!(self.call(false, &params)? == 0, "audit failed");
+            let v = self.get("kernel_verified")?;
+            ensure!(
+                v["paired"] == pair
+                    && v["sha256"] == digest(&self.dir.path().join("input.gskpoint"))?,
+                "audit result"
+            );
+            if pair {
+                self.audit_history(true)?;
+            }
+            return Ok(0);
         }
         ensure!(
-            self.call(false, &[&args[3], dev, mode])? == 0,
+            self.call(false, &[&args[3], dev, mode, scope])? == 0,
             "worker failed"
         );
         let result = self.get("result")?.clone();
@@ -233,8 +368,21 @@ impl Job {
         let h = result["height"].as_u64().context("height")?;
         let base = self.get("base")?;
         ensure!(
-            base["mode"] == mode
-                && base["height"].as_u64().and_then(|x| x.checked_add(n)) == Some(h)
+            if let Some(goal) = target {
+                let plan = self.get("plan")?;
+                let cp = self.get("checkpoint").ok();
+                let from = cp.unwrap_or(plan)["height"]
+                    .as_u64()
+                    .context("step height")?;
+                n = goal.checked_sub(from).context("target below base")?;
+                (1..=64).contains(&n)
+                    && plan["mode"] == mode
+                    && plan["target"] == h
+                    && h == goal
+                    && base["mode"] == if cp.is_some() { "custom" } else { mode }
+            } else {
+                base["mode"] == mode
+            } && base["height"].as_u64().and_then(|x| x.checked_add(n)) == Some(h)
                 && header["first"] == h - n + 1
                 && header["last"] == h
                 && header["count"] == n
@@ -243,7 +391,26 @@ impl Job {
                 && header["source"] == "Grin Mainnet P2P",
             "worker output"
         );
-        let path = self.dir.path().join("result.gspoint");
+        let ext = if only { "gskpoint" } else { "gspoint" };
+        let kp = self.dir.path().join("result.gskpoint");
+        if pair || only {
+            let k = self.get("kernel_result")?;
+            ensure!(
+                k["height"] == h
+                    && k["hash"] == result["hash"]
+                    && k["count"].as_u64().unwrap_or(0) >= h + 1
+                    && digest(&kp)? == k["sha256"],
+                "kernel mismatch"
+            );
+            if pair {
+                let verified = self.get("kernel_verified")?;
+                ensure!(
+                    verified["paired"] == true && verified["sha256"] == k["sha256"],
+                    "pair mismatch"
+                );
+            }
+        }
+        let path = self.dir.path().join(format!("result.{ext}"));
         ensure!(digest(&path)? == result["sha256"], "file digest");
         fs::create_dir_all(&out)?;
         let mut part = tempfile::NamedTempFile::new_in(&out)?;
@@ -256,16 +423,43 @@ impl Job {
         let file = (1..10_000)
             .map(|i| {
                 if i == 1 {
-                    format!("GrinSight-Mainnet-{h}.gspoint")
+                    format!("GrinSight-Mainnet-{h}.{ext}")
                 } else {
-                    format!("GrinSight-Mainnet-{h}-{i}.gspoint")
+                    format!("GrinSight-Mainnet-{h}-{i}.{ext}")
                 }
             })
-            .find(|s| !out.join(s).exists() && !out.join(format!("{s}.json")).exists())
+            .find(|s| {
+                !out.join(s).exists()
+                    && (!pair || !out.join(s).with_extension("gskpoint").exists())
+                    && !out.join(format!("{s}.json")).exists()
+            })
             .context("output folder")?;
-        part.persist_noclobber(out.join(&file))?;
+        let sibling = out.join(&file).with_extension("gskpoint");
+        if pair {
+            let mut k = tempfile::NamedTempFile::new_in(&out)?;
+            io::copy(&mut File::open(kp)?, &mut k)?;
+            k.as_file().sync_all()?;
+            ensure!(
+                digest(k.path())? == self.get("kernel_result")?["sha256"]
+                    && !STOP.load(Ordering::Relaxed),
+                "kernel copy"
+            );
+            k.persist_noclobber(&sibling)?;
+        }
+        if let Err(e) = part.persist_noclobber(out.join(&file)) {
+            if pair {
+                fs::remove_file(&sibling)?;
+            }
+            return Err(e.into());
+        }
+        if pair {
+            self.emit(json!({"event":"kernel_saved","file":sibling.file_name().unwrap().to_string_lossy()}));
+        }
         self.saved = Some(out.join(&file));
         self.emit(json!({"event":"saved","file":file}));
+        if only {
+            return Ok(0);
+        }
         let status = self.call(
             true,
             if online {
@@ -308,8 +502,8 @@ impl Job {
 }
 fn execute() -> Result<i32> {
     let args: Vec<_> = env::args().collect();
-    if !matches!(args.len(), 6 | 7) || !matches!(args[1].as_str(), "--json" | "--gui") {
-        eprintln!("--json OUTPUT COUNT auto|cpu|cuda live|local [--genesis|POINT]");
+    if !matches!(args.len(), 6..=8) || !matches!(args[1].as_str(), "--json" | "--gui") {
+        eprintln!("--json OUTPUT COUNT|--height=N|tip|check auto|cpu|cuda live|local [--scope=headers|kernels|headers+kernels] [--genesis|POINT]");
         return Ok(64);
     }
     unsafe {
@@ -327,6 +521,7 @@ fn execute() -> Result<i32> {
         log: vec![],
         gui: args[1] == "--gui",
         saved: None,
+        output: PathBuf::new(),
     };
     let code = job.run(&args).unwrap_or_else(|e| {
         eprintln!("{e:#}");
@@ -344,7 +539,13 @@ fn execute() -> Result<i32> {
     }
     job.emit(json!({"event":"finish","code":code,"saved":job.saved.is_some()}));
     if let Some(path) = job.saved {
-        let mut f = File::create_new(path.with_extension("gspoint.json"))?;
+        let mut f = File::create_new(path.with_extension(
+            if path.extension().is_some_and(|e| e == "gskpoint") {
+                "gskpoint.json"
+            } else {
+                "gspoint.json"
+            },
+        ))?;
         serde_json::to_writer_pretty(&mut f, &job.log)?;
         f.write_all(b"\n")?;
     }

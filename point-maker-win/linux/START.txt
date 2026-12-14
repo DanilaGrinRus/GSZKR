@@ -1,121 +1,116 @@
-GSZKR Point Maker 0.3.0   /   Grin Mainnet
+GSZKR Point Maker 0.4.2   /   Grin Mainnet   /   Linux x86-64
 Русский   ·   English below
 
-Как проверить результат — откройте VERIFY.html в браузере.
-How to verify your result — open VERIFY.html in a browser.
+1. Распакуйте tar.gz и запустите ./GSZKR-Point-Maker. Нужна GTK 3.
+   Оставьте папки data и runtime рядом с программой.
+2. Выберите «1 Заголовки», «2 Ядра» или «1 + 2». Оставьте «Продлить точку».
+   Нажмите «Проверить» для локальной проверки своего файла или примера.
+   В режиме 1 встроенная точка запускает ноду на высоте 4 134 220.
+   Для расчёта двух точек выберите «1 + 2» и +1.
+   «Проверить» сверит готовую пару на высоте 62 без сети и пересчёта.
+3. Нажмите «Создать обе точки». Для теста продолжения включите проверку
+   следующего заголовка. В конце нажмите «Открыть папку».
+   Результаты — ~/.local/share/GSZKR/Points или $XDG_DATA_HOME/GSZKR/Points.
 
-Linux x86-64   ·   проверено в Debian 13   ·   для окна требуется GTK 3
-Распакуйте весь tar.gz и запустите ./GSZKR-Point-Maker.
-Папка результатов — ~/.local/share/GSZKR/Points или $XDG_DATA_HOME/GSZKR/Points.
-Без графической среды запустите из каталога комплекта
-./runtime/point-driver --json ./points 1 cpu live
+Режимы и ожидаемый результат
 
-Оставьте runtime и data рядом с программой. Переносите папку целиком.
-Нужны интернет, DNS и исходящий TCP 3414. Программа получает заголовки у
-обычных пиров Grin. Пиры видят ваш IP и запрошенный диапазон. Файл точки,
-вычисления и проверка остаются локальными.
+1   Заголовки. От 4 134 220 до 4 134 221, следующий заголовок 4 134 222.
+    Получите .gspoint. Подробное руководство по этому режиму в VERIFY.html.
+2   Ядра. От 62 до 63. Получите .gskpoint для 64 ядер, включая генезис.
+    Проверяются подписи, сумма эксцессов, корень и размер дерева ядер.
+    В этом режиме запуск ноды и новое доказательство PoW не выполняются.
+1+2 Оба файла на одной высоте. Программа проверит оба доказательства,
+    привязку ядер к заголовку и запустит временную ноду по .gspoint.
+    Ожидайте старт на 63 без пиров. При включённой проверке нода должна
+    принять заголовок 64 от сети. Состояние UTXO и тела блоков не загружаются.
 
-После загрузки видны адрес пира, номера блоков и вес заголовка в байтах.
-Для нескольких блоков выводится их суммарный вес без служебных данных.
-«От пира» и «Отправлено пиру» показывают трафик выбранного соединения.
-Общий объём включает обмен со всеми пирами загрузки, служебные сообщения и лишние
-заголовки в ответе. Знак ≥ означает, что известна только нижняя граница.
-DNS, накладные расходы TCP/IP и последующая проверка нодой сюда не входят.
-Адреса пиров и точные счётчики сохраняются в .gspoint.json. Если хотите
-поделиться только доказательством, достаточно файла .gspoint.
+Проверка своего результата
 
-Проверка на одном блоке
+В «Заголовки» выберите .gspoint или .gsz. В «Ядра» выберите .gskpoint. В «1 + 2» выберите .gspoint, рядом оставьте
+одноимённый .gskpoint. Нажмите «Проверить». Для дальнейшего продления
+нажмите «Создать точку» или «Создать обе точки». Для старта с нуля в «Ядра»
+минимальная высота 1. Для заголовков и пары минимальная высота 62.
+На CPU начните с +1. Длинные расчёты могут занять часы. Авто выбирает
+NVIDIA sm_89 или CPU. Кошелёк и ключи не нужны. Сборка тестовая, без подписи.
 
-1. Оставьте «Продлить точку» и +1.
-2. Выберите «Только CPU» или оставьте автоматический выбор.
-3. Нажмите «Создать точку». После расчёта откройте папку результатов.
+В режиме «1 + 2» нажмите «Высота». Программа спросит пиров Mainnet и покажет
+медиану их ответов минус 5 100. Для оценки нужны как минимум три разных IP
+с близкими ответами. Повторное нажатие обновляет оценку. Проверьте поле
+перед стартом. Можно вписать свою высоту или вернуться к быстрым кнопкам.
 
-Встроенная точка заканчивается на 4 134 220. Для +1 ожидается старт ноды
-на 4 134 221 до подключения к пирам и приём заголовка 4 134 222.
-На процессоре расчёт может занять десятки минут и потребовать много памяти.
+Почему 5 100? При минуте на блок это примерно 85 часов. Обычный снимок
+PIBD строится на 2 880–3 599 блоков ниже вершины тела цепи. Отступ оставляет
+ещё около 1 500 блоков или больше на округление и возможные реорганизации.
+Это ориентир для теста. Он не гарантирует финальность или доступность снимка.
+Сведения пиров не заменяют проверку доказательств.
 
-Как убедиться, что точка работает
+До высоты 256 программа сверяет заголовки с образцом в комплекте. Дальше
+она запрашивает полные блоки у архивных пиров, извлекает ядра, проверяет
+подписи и сверяет размер и корень MMR с каждым заголовком. Нужны DNS и
+исходящий TCP 3414. Пиры видят ваш IP. Журнал включает адреса и трафик.
+Для передачи достаточно двух файлов без журнала. После 256 отдельный файл
+ядер подтверждает доказательство без привязки к высоте. Для привязки
+выберите оба режима и откройте .gspoint рядом с .gskpoint.
 
-Откройте VERIFY.html рядом с программой. Для сверки выберите вместе
-.gspoint и одноимённый .gspoint.json. Страница читает их локально.
-Для теста +1 сравните полные значения с двумя заголовками Mainnet.
-https://grinscan.org/api/block/4134221
-https://grinscan.org/api/block/4134222
+Миллионы блоков могут занять многие месяцы. Цель фиксируется при запуске.
+При расчёте по высоте каждые 64 блока сохраняется промежуточная пара.
+Если расчёт прерван, в GSZKR-resume-* проверьте «Своя точка» → «Проверить»
+для resume-0.gspoint и resume-1.gspoint, если они есть. Продолжайте с большей
+из подтверждённых высот. Держите .gskpoint рядом. Укажите конечную высоту
+заново. Файлы next.* могут быть неполными.
 
-Поле hash блока 4134221 должно совпасть с result.hash и node_started.hash.
-У блока 4134222 поле previous должно равняться тому же хешу, prev_root —
-значению result.root. Сверьте hash блока 4134222 с node_successor.hash.
+Отдельная проверка без окна и контрольные значения приведены в VERIFY.html.
 
-Передайте только .gspoint на второй компьютер. Проверьте доказательство
-без сети и запустите ноду с нулём пиров по шагам 04–05 из VERIFY.html.
-Отдельно проверьте, что изменённая копия отклонена. Сверка с обозревателем
-подтверждает заголовки. Для проверки самого доказательства нужен шаг 04.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Начало от genesis
+1. Extract the tar.gz and run ./GSZKR-Point-Maker. GTK 3 is required.
+   Keep data and runtime next to the launcher.
+2. Choose Headers, Kernels or 1 + 2. Keep Extend a point and click Verify.
+   Headers starts a local node at 4,134,220 with the built-in point.
+   In 1 + 2, select +1. Verify checks the built-in pair at 62
+   offline without recomputing either proof.
+3. Click Create both points. Enable the next-header check for a live test.
+   Click Open folder to see your results in
+   ~/.local/share/GSZKR/Points or $XDG_DATA_HOME/GSZKR/Points.
 
-Выберите «С нуля» и высоту 62. Готовая точка для этого режима не читается.
-Программа скачает заголовки 1–62, докажет диапазоны 1–31 и 32–62 и объединит
-оба доказательства. Нода должна стартовать на высоте 62 и принять заголовок 63.
-При импорте нужны 62 заголовка контекста после genesis. Высоты для теста
-равны 62, 64, 80, 96, 128 и 256. Для этого режима рекомендуем видеокарту.
-На CPU расчёт может занять несколько часов.
+1   Headers. From 4,134,220 to 4,134,221. Next header 4,134,222.
+    Output .gspoint. See VERIFY.html for a detailed walk-through.
+2   Kernels. From 62 to 63. The .gskpoint covers 64 kernels including genesis.
+    Checks signatures, the sum of excesses, the kernel MMR root and size.
+    No node start or new header PoW proof in this mode.
+1+2 Both files at the same endpoint. The app checks both proofs, binds the
+    kernel point to the header, then starts a temporary node from .gspoint.
+    Expect height 63 before peering. With the live check enabled, the node
+    should accept header 64. The test does not sync bodies or the UTXO set.
 
-Авто выбирает совместимую NVIDIA sm_89, например RTX 4070, или CPU.
-Для CUDA требуется установленный драйвер NVIDIA. В Linux автоопределение
-использует nvidia-smi. Для продолжения выберите «Продлить результат».
-Имеющиеся файлы не перезаписываются.
+Choose .gspoint or .gsz for Headers. Choose your .gskpoint for Kernels. For Both select the .gspoint with its
+matching .gskpoint next to it. Click Verify to check the input offline or
+Create to extend it. From genesis starts at height 1 for Kernels and 62 for
+Headers or Both. Try +1 on CPU. Longer runs may take hours. Auto uses an
+NVIDIA sm_89 GPU or CPU. Unsigned test build. No wallet or keys needed.
 
-Файл .gspoint содержит доказательство и контекст. Рядом появится отчёт
-.gspoint.json. Скачивание новых заголовков обязательно. Флажок в окне
-управляет дополнительной проверкой следующего заголовка. Если за 90 секунд
-нет подтверждения, созданный файл сохранится. Его можно открыть в Point Check.
+In 1 + 2 click Height. The app shows the median reported Mainnet height
+minus 5,100. At least three distinct peer IPs must report similar heights.
+Click Height again to refresh the estimate. Check the input before starting.
+Enter your own absolute target or use the presets.
 
-Проверяется только история заголовков. Проверка не устанавливает актуальный
-баланс, состояние UTXO или выбор лучшей ветви. Кошелёк и ключи не нужны.
-Тестовая сборка без цифровой подписи.
+At one minute per block, 5,100 blocks are about 85 hours. The normal PIBD
+snapshot trails the body tip by 2,880–3,599 blocks. This leaves about 1,500
+or more additional blocks for rounding and reorgs. It is a suggested margin.
+It cannot guarantee finality or snapshot availability. Peer reports cannot
+replace cryptographic verification.
 
-─────────────────────────────────────────────────────────────────────
+The app compares peer headers through height 256 with the bundled reference.
+Above that, it requests full blocks from archival peers, extracts kernels,
+verifies signatures and checks MMR size and root at every header. DNS and
+outbound TCP 3414 are required. Peers see your IP. Reports contain peer
+addresses and traffic. Share the two points without logs for privacy.
+Above 256 a standalone offline kernel proof does not establish a height.
+Select Both with the matching .gspoint and .gskpoint for header binding.
 
-Linux x86-64, tested on Debian 13. Extract the entire tar.gz.
-Run ./GSZKR-Point-Maker on a GTK 3 desktop. Output goes to
-$XDG_DATA_HOME/GSZKR/Points or ~/.local/share/GSZKR/Points.
-For the headless interface use ./runtime/point-driver --json ./points 1 cpu live
-
-Keep runtime and data next to the launcher. Move the whole directory together.
-Internet access, DNS and outbound TCP 3414 are required. Mainnet peers see
-your IP and a header request. Your point and proving work stay local.
-
-After download, the window shows the peer address, block heights and
-the selected header size in bytes. From peer and To peer count the chosen connection.
-All peers includes both directions, protocol messages and
-surplus headers, including competing responses. A ≥ sign marks a lower bound.
-DNS, TCP/IP overhead and the later node check are excluded. The .gspoint.json
-report records peer addresses. Share only the .gspoint to omit that metadata.
-
-1. Select Extend a point, +1 and CPU only, or leave the device on Auto.
-2. Click Create point. Keep the next-header check enabled for a live test.
-3. Open folder to find the new .gspoint and .gspoint.json report.
-
-With the built-in point expect a node start at 4,134,221 before peering and
-a successor at 4,134,222. From genesis at 62 generates both receipts locally,
-without a prior proof. It should start at 62 and accept 63. The node needs
-62 post-genesis context headers. Choose Extend result for the next step.
-Saved points are retained if the last network check times out after 90 s.
-
-Auto selects an NVIDIA sm_89 GPU such as RTX 4070 or CPU. GPU proving needs
-an NVIDIA driver. Linux detection uses nvidia-smi. CPU proving may take
-tens of minutes for one block and hours from genesis. Expect high RAM use.
-
-Check your result
-
-Open VERIFY.html and select the .gspoint and matching .gspoint.json together.
-Files are read locally. For +1 compare the entire 4134221 header hash with
-result.hash, node_started.hash and the previous field at height 4134222.
-The latter header's prev_root must equal result.root and its hash must equal
-node_successor.hash. Verify the proof offline on another computer and test
-node startup with zero peers. Follow steps 04–06 for the commands and the
-damaged-copy control. An explorer only confirms chain data.
-
-This is an unsigned test build for header history and node startup. It does
-not validate balances, the full UTXO set or global best chain. No wallet or
-keys are required.
+Millions of blocks can take many months. The target stays fixed during a run.
+In Height mode a pair is checkpointed every 64 blocks. After an interruption,
+use Choose point and Verify on resume-0.gspoint and resume-1.gspoint if present
+in GSZKR-resume-*. Keep each .gskpoint alongside its .gspoint. Resume from
+the highest valid pair and enter your target again. Ignore partial next.* files.
+See VERIFY.html for independent checks.

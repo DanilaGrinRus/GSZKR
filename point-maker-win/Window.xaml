@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="GSZKR    /    Point Maker" Width="806" Height="828" MinWidth="704" MinHeight="460"
+ Title="GSZKR    /    Point Maker" Width="806" Height="954" MinWidth="704" MinHeight="460"
  WindowStartupLocation="CenterScreen" Background="#101417" Foreground="#F3F6F7"
  FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
  AllowDrop="True">
@@ -61,6 +61,11 @@
    <TextBlock Name="Intro" Style="{StaticResource Hint}" Margin="0,0,0,17"/>
    <Border Name="Inputs" Background="#191F23" CornerRadius="14" Padding="19,15,19,16" BorderBrush="#374249" BorderThickness="1">
     <StackPanel>
+     <UniformGrid Rows="1" Margin="0,0,0,10">
+      <Button Name="Headers" Margin="0,0,4,0" Padding="5,8"/>
+      <Button Name="Kernels" Margin="4,0" Padding="5,8"/>
+      <Button Name="Both" Margin="4,0,0,0" Padding="5,8"/>
+     </UniformGrid>
      <UniformGrid Rows="1" Margin="0,0,0,14">
       <Button Name="Extend" Margin="0,0,4,0" Padding="8,8"/>
       <Button Name="Genesis" Margin="4,0,0,0" Padding="8,8"/>
@@ -86,6 +91,14 @@
       <TextBlock Text="↓" FontWeight="SemiBold" FontSize="17" Foreground="#D6F66E" VerticalAlignment="Center" Margin="0,0,8,0"/>
       <TextBlock Name="Download" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#D6F66E"/>
      </DockPanel>
+     <StackPanel Name="HeightPanel" Margin="0,10,0,0" Visibility="Collapsed">
+      <DockPanel>
+       <Button Name="HeightMode" Padding="14,7" MinWidth="90"/>
+       <TextBox Name="Goal" Width="112" Margin="8,0,12,0" FontFamily="Consolas" FontSize="16" MaxLength="18" Padding="8,5" VerticalContentAlignment="Center" Foreground="White" CaretBrush="White" Background="#101417" BorderBrush="#44515B"/>
+       <TextBlock Name="Tip" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#D6F66E"/>
+      </DockPanel>
+      <TextBlock Name="Reason" Margin="0,5,0,0" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+     </StackPanel>
      <CheckBox Name="Online" Margin="1,8,0,1" Foreground="#D3DBE1" VerticalContentAlignment="Center" Cursor="Hand" IsChecked="True"/>
     </StackPanel>
    </Border>
@@ -130,6 +143,7 @@
   <StackPanel Grid.Row="2" Margin="0,13,0,0">
    <DockPanel LastChildFill="False">
     <Button Name="Start" Background="#D6F66E" Foreground="#141A0D" Padding="22,11" FontSize="15"/>
+    <Button Name="Audit" Margin="8,0,0,0" Padding="12,11"/>
     <Button Name="Folder" DockPanel.Dock="Right" Padding="15,11"/>
     <Button Name="Continue" DockPanel.Dock="Right" Padding="15,11" Margin="0,0,10,0"/>
    </DockPanel>

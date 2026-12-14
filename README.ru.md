@@ -1,13 +1,12 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
-## Point Maker 0.3.0 · Grin Mainnet
+## Point Maker 0.4.2 · Grin Mainnet
 
-[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-Linux-x64.tar.gz) · [Контрольные суммы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-SHA256SUMS.txt) · [Журнал проверок](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.3.0/GSZKR-Point-Maker-0.3.0-evidence.zip) · [Исходники и сборка](point-maker-win/README.md)
+[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Linux-x64.tar.gz) · [Инструкция](point-maker-win/GUIDE-0.4.2.md) · [Журнал испытаний](point-maker-win/TEST-0.4.2-RU.md) · [Примеры и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-evidence.zip) · [Контрольные суммы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-SHA256SUMS.txt) · [Сборка](point-maker-win/README.md)
 
-Распакуйте [тестовый комплект](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.3.0) целиком, запустите **GSZKR-Point-Maker** и выберите **Продлить точку → +1 → Создать точку**. Программа получит заголовки Mainnet от пиров и построит доказательство на вашем компьютере. Для встроенного примера нода должна стартовать на **4 134 221** с нулём пиров и принять заголовок **4 134 222**.
+Распакуйте [комплект](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.2) целиком и запустите **GSZKR-Point-Maker**. Выберите **«1 + 2» → «Проверить»** для автономной проверки пары заголовков и ядер на высоте **62**. Для сетевого теста выберите **+1**, включите проверку следующего заголовка и нажмите **«Создать обе точки»**. Нода должна стартовать на **63** с нулём пиров и принять заголовок **64**.
 
-Откройте **VERIFY.html** в распакованной папке. В инструкции показано, как сверить точку с внешними данными, проверить доказательство без интернета и повторить старт ноды. Сборка без подписи, проверяется только история заголовков. Кошелёк и ключи не нужны.
-
+Кнопка **«Высота»** позволяет задать цель. Программа показывает ориентир на 5 100 блоков ниже вершины по данным пиров. Заголовки и ядра сохраняются в двух файлах. Инструкция **VERIFY.html** входит в комплект. Это тестовая сборка без подписи. Кошелёк и ключи не нужны.
 
 Программы, прувер и отдельный верификатор для доказательства из [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96): одна квитанция около 250 КБ показывает, что каждый заголовок Grin Mainnet от genesis до конечной точки проходит правила заголовков, включая доказательство работы. Кошелёк проверяет её примерно за 20 мс и не качает 1,7 ГБ заголовков.
 

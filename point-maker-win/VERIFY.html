@@ -20,8 +20,91 @@ details{padding:13px 0;border-top:1px solid #38454b;margin-top:16px}details:last
 @media(max-width:620px){main{width:calc(100% - 22px)}body{font-size:15px}.grid{grid-template-columns:1fr}.grid div{padding:10px 14px;border:0;border-top:1px solid #344048;display:flex;justify-content:space-between;align-items:center}.row{gap:7px}header small{display:none}h2{font-size:20px}button,.pick{padding:9px 10px}}
 @media print{*{color:black!important;background:white!important}button,.pick,textarea,nav{display:none!important}section{break-inside:auto}pre,.grid,.hash{break-inside:avoid}details>*{display:block}main{width:100%}}
 </style></head><body><main>
-<header><svg width="34" height="34" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linejoin="round" aria-hidden="true"><path d="M19 2 35 11 19 20 3 11Z M3 18 19 27 35 18 M3 25 19 34 35 25"/><circle cx="19" cy="11" r="1.8"/></svg><strong>GSZKR</strong><small>Point Maker 0.3.0　/　Grin Mainnet</small><button id="lang">English</button></header>
-<h1><span class="ru">Как проверить точку истории</span><span class="en" lang="en">How to verify a history point</span></h1>
+<header><svg width="34" height="34" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linejoin="round" aria-hidden="true"><path d="M19 2 35 11 19 20 3 11Z M3 18 19 27 35 18 M3 25 19 34 35 25"/><circle cx="19" cy="11" r="1.8"/></svg><strong>GSZKR</strong><small>Point Maker 0.4.2　/　Grin Mainnet</small><button id="lang">English</button></header>
+<h1><span class="ru">Проверка точек Grin Mainnet</span><span class="en">Verify Grin Mainnet points</span></h1>
+<section>
+<h2><i>1</i> <span class="ru">Заголовки</span><span class="en">Headers</span></h2>
+<p class="ru">Выберите «1 Заголовки» → «Продлить точку» → «Проверить». Можно выбрать свой файл .gspoint или .gsz. Встроенный пример должен показать высоту 4 134 220 и ноль пиров. В режиме 1 + 2 после проверки обеих точек нода также стартует без сети. После проверки она закрывается.</p>
+<p class="en">Select Headers → Extend a point → Verify. You can select your own .gspoint or .gsz. Expect height 4,134,220 and zero peers for the built-in sample. In 1 + 2 the node also starts offline after checking both points. It closes automatically after the check.</p>
+<h2><i>2</i> <span class="ru">Ядра</span><span class="en">Kernels</span>　 <i>1 + 2</i> <span class="ru">Заголовки и ядра</span><span class="en">Headers and kernels</span></h2>
+<p class="ru">Для быстрой проверки без сети выберите режим, оставьте «Продлить точку» и нажмите «Проверить». Встроенная пара заканчивается на блоке 62. Для своего файла выберите «Своя точка». В режиме 2 укажите <code>.gskpoint</code>. В режиме 1 + 2 укажите <code>.gspoint</code> и положите рядом одноимённый <code>.gskpoint</code>.</p>
+<p class="en">For an offline test, select a mode, keep Extend a point and click Verify. The built-in pair ends at height 62. To test your own file click Choose point. Select the <code>.gskpoint</code> in mode 2. In mode 1 + 2 select the <code>.gspoint</code> and keep the matching <code>.gskpoint</code> beside it.</p>
+<h3><span class="ru">Как задать высоту</span><span class="en">Choosing a height</span></h3>
+<p class="ru">В режиме «1 + 2» нажмите «Высота». Программа спросит пиров Mainnet и покажет
+медиану их ответов минус 5 100. Для оценки нужны как минимум три разных IP
+с близкими ответами. Повторное нажатие обновляет оценку. Проверьте поле
+перед стартом. Можно вписать свою высоту или вернуться к быстрым кнопкам.</p>
+<p class="ru">Почему 5 100? При минуте на блок это примерно 85 часов. Обычный снимок
+PIBD строится на 2 880–3 599 блоков ниже вершины тела цепи. Отступ оставляет
+ещё около 1 500 блоков или больше на округление и возможные реорганизации.
+Это ориентир для теста. Он не гарантирует финальность или доступность снимка.
+Сведения пиров не заменяют проверку доказательств.</p>
+<p class="ru">До высоты 256 программа сверяет заголовки с образцом в комплекте. Дальше
+она запрашивает полные блоки у архивных пиров, извлекает ядра, проверяет
+подписи и сверяет размер и корень MMR с каждым заголовком. Нужны DNS и
+исходящий TCP 3414. Пиры видят ваш IP. Журнал включает адреса и трафик.
+Для передачи достаточно двух файлов без журнала. После 256 отдельный файл
+ядер подтверждает доказательство без привязки к высоте. Для привязки
+выберите оба режима и откройте .gspoint рядом с .gskpoint.</p>
+<p class="ru">Миллионы блоков могут занять многие месяцы. Цель фиксируется при запуске.
+При расчёте по высоте каждые 64 блока сохраняется промежуточная пара.
+Если расчёт прерван, в GSZKR-resume-* проверьте «Своя точка» → «Проверить»
+для resume-0.gspoint и resume-1.gspoint, если они есть. Продолжайте с большей
+из подтверждённых высот. Держите .gskpoint рядом. Укажите конечную высоту
+заново. Файлы next.* могут быть неполными.</p>
+<p class="en">In 1 + 2 click Height. The app shows the median reported Mainnet height
+minus 5,100. At least three distinct peer IPs must report similar heights.
+Click Height again to refresh the estimate. Check the input before starting.
+Enter your own absolute target or use the presets.</p>
+<p class="en">At one minute per block, 5,100 blocks are about 85 hours. The normal PIBD
+snapshot trails the body tip by 2,880–3,599 blocks. This leaves about 1,500
+or more additional blocks for rounding and reorgs. It is a suggested margin.
+It cannot guarantee finality or snapshot availability. Peer reports cannot
+replace cryptographic verification.</p>
+<p class="en">The app compares peer headers through height 256 with the bundled reference.
+Above that, it requests full blocks from archival peers, extracts kernels,
+verifies signatures and checks MMR size and root at every header. DNS and
+outbound TCP 3414 are required. Peers see your IP. Reports contain peer
+addresses and traffic. Share the two points without logs for privacy.
+Above 256 a standalone offline kernel proof does not establish a height.
+Select Both with the matching .gspoint and .gskpoint for header binding.</p>
+<p class="en">Millions of blocks can take many months. The target stays fixed during a run.
+In Height mode a pair is checkpointed every 64 blocks. After an interruption,
+use Choose point and Verify on resume-0.gspoint and resume-1.gspoint if present
+in GSZKR-resume-*. Keep each .gskpoint alongside its .gspoint. Resume from
+the highest valid pair and enter your target again. Ignore partial next.* files.</p>
+<p class="ru">Для расчёта выберите встроенную пару, +1 и «Создать обе точки». Заголовок загрузится у пира. Ядра блоков 0–256 уже в комплекте. В этом примере проверка точки ядер опирается на эталонные заголовки. Режим 1 + 2 дополнительно проверяет доказательство истории и PoW. Затем нода запускается по точке заголовков. Тест не проверяет синхронизацию тел блоков, баланс UTXO или доказательства диапазона.</p>
+<p class="en">To prove a new pair use the built-in sample, +1 and Create both points. A peer supplies the header. Kernels for blocks 0–256 are bundled. In this example, kernel-only verification uses reference headers. Mode 1 + 2 also checks a history proof including PoW, then starts a node from the header point. This does not test body sync, UTXO balance or range proofs.</p>
+<div class="grid">
+<div><small class="ru">Старт ноды в 1 + 2</small><small class="en">Node start in 1 + 2</small><strong>63</strong></div>
+<div><small class="ru">Ядер с генезисом</small><small class="en">Kernels incl. genesis</small><strong>64</strong></div>
+<div><small class="ru">Размер MMR ядер</small><small class="en">Kernel MMR size</small><strong>127</strong></div></div>
+<p class="ru">Сверьте значения ниже с независимым узлом Grin на блоке 63. После старта с нулём пиров в режиме 1 + 2 включённая сетевая проверка должна принять заголовок 64. Его <code>previous</code> должен равняться хешу блока 63.</p>
+<p class="en">Compare these values with an independent Grin node at block 63. In mode 1 + 2 the live test should start with zero peers and accept header 64. Its <code>previous</code> must equal the block 63 hash.</p>
+<pre>header_hash
+000017bc4255f8a153b177aaf3a7262158fd2ffbccf2168795cec3179b7c8824
+kernel_root
+3f6c5d31a899db2aae5d70d9f1fe30d3dc23caa3d40fcfd71237b1745999c5fc
+excess_sum
+03700982a86fce0456ba7d83ad13ed137fa356351ad5832dc4b3df40648d8cccaf</pre>
+<details><summary><span class="ru">Проверка отдельными программами M4 и M5</span><span class="en">Check with the standalone M4 and M5 programs</span></summary>
+<p class="ru">Откройте терминал в каталоге комплекта. Подставьте свои пути. Ожидайте код завершения 0 и строку VALID от каждой программы. Сравните <code>mmr_root</code> программы M5 с <code>kernel_root</code> заголовка. Это другое поле, чем <code>header_mmr_root</code> программы M4. Само доказательство ядер не устанавливает его принадлежность к Mainnet.</p>
+<p class="en">Run these commands from the kit folder, substituting your paths. Expect exit code 0 and VALID from each verifier. Match M5’s <code>mmr_root</code> to the header’s <code>kernel_root</code>. M4’s <code>header_mmr_root</code> is a different field. A kernel proof alone does not establish Mainnet membership.</p>
+<pre>Windows PowerShell
+$p = "$env:LOCALAPPDATA\GSZKR\Points\GrinSight-Mainnet-63"
+.\runtime\verify-kernels.exe "$p.gskpoint"
+.\runtime\verify.exe "$p.gspoint"
+.\runtime\cpu.exe --audit-kernels "$p.gskpoint" "$p.gspoint"
+
+Linux
+p="$HOME/.local/share/GSZKR/Points/GrinSight-Mainnet-63"
+./runtime/verify-kernels "$p.gskpoint"
+./runtime/verify "$p.gspoint"
+./runtime/point-worker --audit-kernels "$p.gskpoint" "$p.gspoint"</pre>
+<p class="ru">Для отрицательного теста возьмите копии файлов разных высот и дайте им одно имя с разными расширениями. Программа должна отклонить пару, даже если оба файла по отдельности корректны. Если вы сравниваете независимые расчёты, сверяйте высоту, корень и сумму. SHA-256 двух заново вычисленных доказательств может различаться.</p>
+<p class="en">For a negative test, copy two valid files at different heights under one stem. The pair must fail verification. For independent runs compare the height, root and sum. Regenerated proofs can have different SHA-256 digests.</p>
+</details></section>
+<h2><i>1</i> <span class="ru">Заголовки · проверка точки истории</span><span class="en">Headers · history point checks</span></h2>
 <p><span class="ru">Начните с одного блока. Сверьте результат с реальной цепочкой Grin, проверьте файл на другом компьютере и повторите старт ноды без интернета.</span><span class="en" lang="en">Start with one block. Compare the result with Grin Mainnet, verify the file on another computer and repeat the node start without internet access.</span></p>
 <nav><a href="#run"><span class="ru">Запуск</span><span class="en" lang="en">Run</span></a><a href="#compare"><span class="ru">Сверка файлов</span><span class="en" lang="en">Compare files</span></a><a href="#chain"><span class="ru">Данные Mainnet</span><span class="en" lang="en">Mainnet records</span></a><a href="#proof"><span class="ru">Доказательство</span><span class="en" lang="en">Proof</span></a><a href="#node"><span class="ru">Старт ноды</span><span class="en" lang="en">Node start</span></a><a href="#control"><span class="ru">Контрольный тест</span><span class="en" lang="en">Negative test</span></a></nav>
 <section id="run">
@@ -42,7 +125,7 @@ details{padding:13px 0;border-top:1px solid #38454b;margin-top:16px}details:last
 <p><span class="ru">В диспетчере задач или через nvidia-smi видна нагрузка вычислителя. Для +1 из комплекта вес заголовка — 415 байт, локальный буфер — 417 байт с учётом длины. Счётчики Grin P2P включают служебные сообщения и лишние заголовки. «Все пиры» суммирует оба направления и параллельные запросы. DNS, заголовки TCP/IP и трафик отдельной ноды сюда не входят. Знак ≥ означает нижнюю границу. Нагрузка и трафик сами по себе не подтверждают доказательство.</span><span class="en" lang="en">Task Manager or nvidia-smi can show prover activity. For the bundled +1 test the header is 415 bytes and its local length-prefixed buffer is 417 bytes. Grin P2P counters include messages and surplus headers. All peers includes both directions across competing connections. DNS, TCP/IP overhead and the separate node check are excluded. ≥ marks a lower bound. Activity alone cannot establish proof validity.</span></p>
 </details>
 <details><summary><span class="ru">Перед запуском проверьте комплект</span><span class="en" lang="en">Check the package before running</span></summary>
-<p><span class="ru">Сравните SHA-256 архива с опубликованным отдельно значением из доверенного источника. В PowerShell используйте</span><span class="en" lang="en">Compare the archive SHA-256 with a value obtained separately from a trusted source. In PowerShell use</span> <code>Get-FileHash .\GSZKR-Point-Maker-0.3.0-Windows-x64.zip</code><span class="ru">, в Linux —</span><span class="en" lang="en">, on Linux use</span> <code>sha256sum GSZKR-Point-Maker-0.3.0-Linux-x64.tar.gz</code>. <span class="ru">Внутренний SHA256SUMS.txt помогает найти повреждения файлов. Сборки без подписи. Подмену архива вместе с контрольными суммами такая проверка не обнаружит.</span><span class="en" lang="en">The internal SHA256SUMS.txt helps detect damaged files. Builds are unsigned. Replacing both the archive and the checksums defeats this test.</span></p>
+<p><span class="ru">Сравните SHA-256 архива с опубликованным отдельно значением из доверенного источника. В PowerShell используйте</span><span class="en" lang="en">Compare the archive SHA-256 with a value obtained separately from a trusted source. In PowerShell use</span> <code>Get-FileHash .\GSZKR-Point-Maker-0.4.2-Windows-x64.zip</code><span class="ru">, в Linux —</span><span class="en" lang="en">, on Linux use</span> <code>sha256sum GSZKR-Point-Maker-0.4.2-Linux-x64.tar.gz</code>. <span class="ru">Внутренний SHA256SUMS.txt помогает найти повреждения файлов. Сборки без подписи. Подмену архива вместе с контрольными суммами такая проверка не обнаружит.</span><span class="en" lang="en">The internal SHA256SUMS.txt helps detect damaged files. Builds are unsigned. Replacing both the archive and the checksums defeats this test.</span></p>
 </details></section>
 <section id="compare">
 <h2><i>02</i><span class="ru">Сверьте файл с его журналом</span><span class="en" lang="en">Match the file to its log</span></h2>
@@ -76,7 +159,7 @@ Get-FileHash -LiteralPath $p -Algorithm SHA256
 <h3>Linux · Bash</h3><pre>p="$PWD/point.gspoint"
 sha256sum "$p"
 ./runtime/verify "$p"</pre>
-<p><span class="ru">Сравните SHA-256 на двух компьютерах. Для одного и того же файла значения должны совпасть. Ожидайте код 0 и первую строку</span><span class="en" lang="en">Compare the SHA-256 values on both machines. Copies of the same file must match. Expect exit code 0 and the first line</span> <b>VALID point (receipt + context)</b>. <span class="ru">Проверьте height, header_hash и header_mmr_root по шагу 03. Для версии 0.3.0 программа доказательства имеет идентификатор</span><span class="en" lang="en">Compare height, header_hash and header_mmr_root with step 03. For version 0.3.0 the program identifier is</span></p>
+<p><span class="ru">Сравните SHA-256 на двух компьютерах. Для одного и того же файла значения должны совпасть. Ожидайте код 0 и первую строку</span><span class="en" lang="en">Compare the SHA-256 values on both machines. Copies of the same file must match. Expect exit code 0 and the first line</span> <b>VALID point (receipt + context)</b>. <span class="ru">Проверьте height, header_hash и header_mmr_root по шагу 03. Для версии 0.4.2 программа доказательства имеет идентификатор</span><span class="en" lang="en">Compare height, header_hash and header_mmr_root with step 03. For version 0.4.2 the program identifier is</span></p>
 <pre>image_id  8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7</pre>
 <p class="muted"><span class="ru">Сообщение receipt only не подтверждает контекст. При REJECTED или несовпадении хотя бы одного поля остановитесь. Повторный запуск проверяет файл, но использует тот же код верификации.</span><span class="en" lang="en">A receipt-only result does not confirm context. Stop on REJECTED or any mismatched field. Re-running the bundled verifier uses the same verification code.</span></p>
 <details><summary><span class="ru">Как собрать верификатор самостоятельно</span><span class="en" lang="en">Build the verifier yourself</span></summary>
@@ -112,7 +195,7 @@ $b[30000] = $b[30000] -bxor 1
 </section>
 <section><h2><span class="ru">Что передать другому тестировщику</span><span class="en" lang="en">What to share with another tester</span></h2>
 <p><span class="ru">Для независимого повтора хватит файла .gspoint, его SHA-256 и ожидаемой высоты. Пусть получатель проверит файл своим верификатором, сверит две высоты с Mainnet и повторит шаг 05. В отчёте укажите версию, ОС, устройство CPU или GPU, высоту старта, хеш, корень MMR и статус следующего заголовка. В JSON есть IP-адреса пиров. Публикуйте журнал только после просмотра.</span><span class="en" lang="en">For a repeat test, share the .gspoint, its SHA-256 and expected height. Ask the recipient to use their own verifier, check both Mainnet heights and repeat step 05. Record version, operating system, CPU or GPU, start height, hash, MMR root and successor status. Review the JSON before sharing it because it contains peer addresses.</span></p></section>
-<footer class="muted">GSZKR 0.3.0　·　<a href="https://docs.grin.mw/wiki/blocks/block-header/" target="_blank" rel="noopener noreferrer">Grin header</a>　·　<a href="https://grinscan.org/api.html" target="_blank" rel="noopener noreferrer">GrinScan API</a>　·　<a href="https://github.com/mimblewimble/grin-rfcs/pull/96" target="_blank" rel="noopener noreferrer">RFC #96</a></footer>
+<footer class="muted">GSZKR 0.4.2　·　<a href="https://docs.grin.mw/wiki/blocks/block-header/" target="_blank" rel="noopener noreferrer">Grin header</a>　·　<a href="https://grinscan.org/api.html" target="_blank" rel="noopener noreferrer">GrinScan API</a>　·　<a href="https://github.com/mimblewimble/grin-rfcs/pull/96" target="_blank" rel="noopener noreferrer">RFC #96</a></footer>
 </main>
 <script>
 'use strict';
@@ -167,8 +250,14 @@ async function compare(list){
   checked(i>pos&&events.filter(e=>e.event===name).length===1,name);
   pos=i;return events[i];
  }
- const begin=one('begin'),base=one('base'),headers=one('headers'),result=one('result'),saved=one('saved'),input=one('node_input'),proof=one('node_proof'),start=one('node_started');
- checked(begin.version==='0.3.0'&&Number.isSafeInteger(begin.headers)&&begin.headers>0&&base.height+begin.headers===n&&base.target===n&&headers.first===base.height+1&&headers.last===n&&headers.count===begin.headers&&headers.hash===hash,'base / headers');
+ const begin=one('begin'),plan=begin.target>0?one('plan'):null,base=one('base'),headers=one('headers'),result=one('result'),saved=one('saved'),input=one('node_input'),proof=one('node_proof'),start=one('node_started');
+ const absolute=begin.target>0;
+ const count=absolute?headers.count:begin.headers;
+ if(absolute){
+   const cp=events.filter(e=>e.event==='checkpoint');
+   checked(begin.scope==='headers+kernels'&&begin.target===n&&plan.target===n&&plan.mode===begin.source&&cp.length<=1&&(cp[0]||plan).height===base.height&&count<=64,'target / plan');
+ }
+ checked(['0.4.0','0.4.1','0.4.2'].includes(begin.version)&&Number.isSafeInteger(count)&&count>0&&base.height+count===n&&base.target===n&&headers.first===base.height+1&&headers.last===n&&headers.count===count&&headers.hash===hash,'base / headers');
  checked(result.sha256===sum&&input.sha256===sum&&result.size===data.length&&input.bytes===data.length,'SHA-256 / size');
  checked(input.genesis===genesis&&input.image===image&&result.image===image&&proof.root===root&&result.root===root,'genesis / image / root');
  checked([result,proof,start].every(e=>e.height===n&&e.hash===hash)&&proof.work===start.work&&start.peers===0&&start.body_height===0,'node_started / node_proof');

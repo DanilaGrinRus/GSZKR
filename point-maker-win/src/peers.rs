@@ -134,7 +134,13 @@ impl Peer {
             self.exact(&mut h)?;
             let n = num(&h, 3) as usize;
             ensure!(
-                &h[..2] == MAGIC && n <= 512 * 1024 && n <= self.budget,
+                &h[..2] == MAGIC
+                    && n <= (if kind == 11 {
+                        2 * 1024 * 1024
+                    } else {
+                        512 * 1024
+                    })
+                    && n <= self.budget,
                 "invalid frame"
             );
             self.budget -= n;
@@ -151,9 +157,9 @@ impl Peer {
         }
         bail!("unexpected responses")
     }
-    fn fetch(&mut self, ip: Ipv4Addr, mut state: History, count: usize) -> Result<Vec<Vec<u8>>> {
+    fn handshake(&mut self, ip: Ipv4Addr, state: &History) -> Result<u32> {
         use std::hash::{BuildHasher, Hasher};
-        let agent = b"GSZKR Point Maker 0.3";
+        let agent = b"GSZKR Point Maker 0.4.2";
         let nonce = std::collections::hash_map::RandomState::new()
             .build_hasher()
             .finish();
@@ -175,6 +181,14 @@ impl Peer {
             (56..=1024).contains(&shake.len()) && shake.ends_with(&genesis),
             "wrong network"
         );
+        ensure!(
+            u32::from_be_bytes(shake[..4].try_into()?) >= 3,
+            "old protocol"
+        );
+        Ok(u32::from_be_bytes(shake[4..8].try_into()?))
+    }
+    fn fetch(&mut self, ip: Ipv4Addr, mut state: History, count: usize) -> Result<Vec<Vec<u8>>> {
+        self.handshake(ip, &state)?;
         let mut selected = Vec::new();
         while selected.len() < count {
             let mut locator = vec![1];
@@ -205,6 +219,9 @@ impl Peer {
     }
 }
 pub fn fetch(state: &History, count: usize, anchor: Option<&'static str>) -> Result<Download> {
+    retry("headers", || fetch_once(state, count, anchor))
+}
+fn fetch_once(state: &History, count: usize, anchor: Option<&'static str>) -> Result<Download> {
     let sessions = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
     let end = Instant::now() + Duration::from_secs(60);
@@ -287,9 +304,263 @@ pub fn fetch(state: &History, count: usize, anchor: Option<&'static str>) -> Res
     })
 }
 
+// Advisory heights only. Never use a peer's reported height as proof.
+fn contacts(state: &History) -> mpsc::Receiver<(Ipv4Addr, Peer, u32, u64)> {
+    let (tx, rx) = mpsc::channel();
+    let seen = Arc::new(Mutex::new(std::collections::HashSet::new()));
+    let end = Instant::now() + Duration::from_secs(12);
+    for seed in SEEDS {
+        let tx = tx.clone();
+        let state = state.clone();
+        let seen = seen.clone();
+        thread::spawn(move || {
+            let Ok(rows) = (seed, PORT).to_socket_addrs() else {
+                return;
+            };
+            for addr in rows.take(4) {
+                let SocketAddr::V4(a) = addr else { continue };
+                let ip = *a.ip();
+                if !public(ip) || !seen.lock().unwrap().insert(ip) {
+                    continue;
+                }
+                if Instant::now() >= end {
+                    return;
+                }
+                let dial = || -> Result<_> {
+                    let sock = Arc::new(TcpStream::connect_timeout(&addr, Duration::from_secs(4))?);
+                    let mut peer = Peer {
+                        sock,
+                        bytes: Bytes::default(),
+                        end,
+                        stopped: Arc::new(AtomicBool::new(false)),
+                        budget: 1024 * 1024,
+                    };
+                    let caps = peer.handshake(ip, &state)?;
+                    peer.send(
+                        3,
+                        &[state.work().to_be_bytes(), state.height().to_be_bytes()].concat(),
+                    )?;
+                    let pong = peer.receive(4, &state)?;
+                    ensure!(pong.len() == 16 && num(&pong, 0) > 0, "pong");
+                    let tip = num(&pong, 8);
+                    ensure!(tip >= 5100 && tip <= i64::MAX as u64, "tip");
+                    Ok((ip, peer, caps, tip))
+                };
+                if let Ok(v) = dial() {
+                    if tx.send(v).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+    }
+    rx
+}
+fn median(mut heights: Vec<u64>) -> Result<u64> {
+    ensure!(heights.len() >= 3, "need three Mainnet peers");
+    heights.sort_unstable();
+    let mid = heights[heights.len() / 2];
+    let close = heights.iter().filter(|h| h.abs_diff(mid) <= 3).count();
+    ensure!(
+        close >= 3 && close * 2 > heights.len(),
+        "Mainnet heights disagree"
+    );
+    Ok(mid)
+}
+// Inbound peers can remain registered until Grin's next peer cleanup
+// (up to 20 s). Allow one delayed retry, never a tight reconnect loop.
+fn retry<T>(operation: &str, mut request: impl FnMut() -> Result<T>) -> Result<T> {
+    let start = Instant::now();
+    match request() {
+        Err(_) if start.elapsed() < Duration::from_secs(22) => {
+            super::event(
+                "retry",
+                serde_json::json!({"operation":operation,"seconds":22}),
+            );
+            thread::sleep(Duration::from_secs(22));
+            request()
+        }
+        result => result,
+    }
+}
+pub fn tip() -> Result<u64> {
+    retry("tip", read_tip)
+}
+fn read_tip() -> Result<u64> {
+    let rx = contacts(&History::genesis()?);
+    let mut heights = vec![];
+    let mut end = Instant::now() + Duration::from_secs(12);
+    while let Ok((_, _, _, h)) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        heights.push(h);
+        if heights.len() == 3 {
+            end = end.min(Instant::now() + Duration::from_secs(2));
+        }
+    }
+    let height = median(heights.clone())?;
+    super::event(
+        "tip",
+        serde_json::json!({"height":height,"target":height-5100,"peers":heights.len(),"samples":heights}),
+    );
+    Ok(height)
+}
+
+// Protocol v3+ strips input features and omits unused kernel fields.
+// Restore the fixed serialization used for the kernel MMR.
+fn decode(body: &[u8], header: &[u8]) -> Result<Vec<u8>> {
+    let mut rem = body;
+    ensure!(split(&mut rem, header.len())? == header, "wrong block");
+    let counts = split(&mut rem, 24)?;
+    let (ins, outs, ks) = (num(counts, 0), num(counts, 8), num(counts, 16));
+    ensure!(
+        ins <= 40000
+            && outs <= 40000
+            && (1..=40000).contains(&ks)
+            && ins + 21 * outs + 3 * ks <= 40000,
+        "body weight"
+    );
+    split(&mut rem, ins as usize * 33)?;
+    for _ in 0..outs {
+        split(&mut rem, 34)?;
+        let len = num(split(&mut rem, 8)?, 0);
+        ensure!(len <= 5134, "output proof size");
+        split(&mut rem, len as usize)?;
+    }
+    let mut raw = Vec::new();
+    for _ in 0..ks {
+        let mut k = [0u8; 114];
+        k[0] = split(&mut rem, 1)?[0];
+        if k[0] != 1 {
+            k[1..9].copy_from_slice(split(&mut rem, 8)?);
+        }
+        match k[0] {
+            0 | 1 => (),
+            2 => k[9..17].copy_from_slice(split(&mut rem, 8)?),
+            3 => k[15..17].copy_from_slice(split(&mut rem, 2)?),
+            _ => bail!("kernel features"),
+        }
+        k[17..].copy_from_slice(split(&mut rem, 97)?);
+        raw.extend(k);
+    }
+    ensure!(rem.is_empty(), "trailing block data");
+    Ok(raw)
+}
+
+pub struct Archive<'a> {
+    state: &'a History,
+    peers: mpsc::Receiver<(Ipv4Addr, Peer, u32, u64)>,
+    current: Option<Peer>,
+}
+impl<'a> Archive<'a> {
+    pub fn new(state: &'a History) -> Self {
+        Self {
+            state,
+            peers: contacts(state),
+            current: None,
+        }
+    }
+    pub fn kernels(&mut self, h: &[u8], accept: impl Fn(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
+        let mut next = false;
+        retry("archive", || {
+            if next {
+                *self = Self::new(self.state);
+            }
+            next = true;
+            self.download(h, &accept)
+        })
+    }
+    fn download(&mut self, h: &[u8], accept: impl Fn(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
+        let height = num(h, 2);
+        let end = Instant::now() + Duration::from_secs(45);
+        loop {
+            let mut p = if let Some(p) = self.current.take() {
+                p
+            } else {
+                let (_, p, caps, tip) = self
+                    .peers
+                    .recv_timeout(end.saturating_duration_since(Instant::now()))
+                    .with_context(|| {
+                        format!("no archive peer supplied verified kernels for block {height}")
+                    })?;
+                if caps & 32 == 0 || tip < height {
+                    continue;
+                }
+                p
+            };
+            let peer = p.sock.peer_addr()?.to_string();
+            p.end = end.min(Instant::now() + Duration::from_secs(14));
+            p.budget = 3 * 1024 * 1024;
+            let before = p.bytes;
+            let mut request = || -> Result<Vec<u8>> {
+                p.send(10, &id(h))?;
+                let raw = decode(&p.receive(11, self.state)?, h)?;
+                accept(&raw)?;
+                Ok(raw)
+            };
+            let result = request();
+            super::event(
+                "archive",
+                serde_json::json!({"height":height,"peer":peer,"accepted":result.is_ok(),
+                "received_bytes":p.bytes.rx-before.rx,"sent_bytes":p.bytes.tx-before.tx}),
+            );
+            if let Ok(raw) = result {
+                self.current = Some(p);
+                return Ok(raw);
+            }
+            if Instant::now() >= end {
+                bail!("archive timeout at {height}")
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn peer_agreement_and_frames() {
+        assert!(median(vec![100, 100]).is_err());
+        assert!(median(vec![100, 102, 109]).is_err());
+        assert_eq!(median(vec![104, 102, 103, 999]).unwrap(), 104);
+        let mut frame = vec![0; 24];
+        frame[23] = 1;
+        frame.push(1);
+        frame.extend([0; 97]);
+        assert_eq!(decode(&frame, &[]).unwrap().len(), 114);
+        frame.push(0);
+        assert!(decode(&frame, &[]).is_err());
+        frame[0] = 255;
+        assert!(decode(&frame, &[]).is_err());
+    }
+    #[test]
+    #[ignore = "requires public Grin archive peers and GSZKR_HEADER_VECTOR"]
+    fn mainnet_archive_samples() -> Result<()> {
+        crate::START.get_or_init(Instant::now);
+        let bytes = std::fs::read(std::env::var("GSZKR_HEADER_VECTOR")?)?;
+        let mut data = &bytes[..];
+        let mut state = History::genesis()?;
+        for i in 0..=1449 {
+            let h = crate::history::framed(&mut data)?;
+            if i == 257 || i == 1449 {
+                let raw = Archive::new(&state).kernels(&h, |raw| {
+                    let n = i + raw.len() as u64 / 114;
+                    ensure!(
+                        num(&h, 218) == 2 * n - u64::from(n.count_ones()),
+                        "MMR size"
+                    );
+                    for k in raw.chunks_exact(114) {
+                        ensure!(grin_kernel_core::verified_excess(k).is_some(), "signature");
+                    }
+                    Ok(())
+                })?;
+                assert_eq!(raw.len() == 114, i == 257);
+                println!("Mainnet {i} verified {} signatures", raw.len() / 114);
+            }
+            if i != 0 {
+                state.push(&h)?;
+            }
+        }
+        Ok(())
+    }
     #[test]
     fn counts_framing_and_partial_reads() {
         use std::net::TcpListener;
