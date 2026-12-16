@@ -15,7 +15,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Row=System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("GSZKR Point Maker")]
-[assembly:AssemblyVersion("0.4.3.0")]
+[assembly:AssemblyVersion("0.4.5.0")]
 
 internal sealed partial class Maker {
     readonly Window win;
@@ -73,6 +73,8 @@ internal sealed partial class Maker {
         using(var stream=Flow.Asset("layout"))win=(Window)XamlReader.Load(stream);
         win.MaxHeight=Math.Max(win.MinHeight,SystemParameters.WorkArea.Height);
         win.Height=Math.Min(win.Height,win.MaxHeight);
+        LoadLogin();
+        StartupBox.Click+=(s,e)=>LoginClicked();
         Choices();
         B("Headers").Click+=(s,e)=>Scope(0);
         B("Kernels").Click+=(s,e)=>Scope(1);
@@ -80,7 +82,7 @@ internal sealed partial class Maker {
         Goal.TextChanged+=(s,e)=>{if(!busy && scope==2){absolute=Goal.Text!="";Reset();}};
         Goal.GotKeyboardFocus+=(s,e)=>{if(!busy && scope==2 && Goal.Text!=""){absolute=true;Reset();}};
         B("Network").Click+=(s,e)=>{publicNode=!publicNode;Render();};
-        B("Share").Click+=(s,e)=>RunNode();
+        B("Share").Click+=(s,e)=>{if(!publicNode||AllowInternet(false))RunNode();};
         B("Both").Click+=(s,e)=>Scope(2);
         B("Extend").Click+=(s,e)=>SetMode(false);
         B("Genesis").Click+=(s,e)=>SetMode(true);
@@ -299,6 +301,7 @@ internal sealed partial class Maker {
         details.AppendLine((string)box.ToolTip);
     }
     void Render(){
+        RenderLogin();
         B("Network").Content=publicNode?L("Интернет","Internet"):"LAN";
         B("Network").Foreground=Ink(publicNode?amber:white);
         B("Network").ToolTip=L("Нажмите, чтобы выбрать LAN или все IPv4-интерфейсы. В режиме «Интернет» файлы доступны любому, кто подключится к TCP 19451.",
@@ -440,15 +443,27 @@ internal sealed partial class Maker {
         if(!busy && flow!=null && flow.Detail!="")details.AppendLine(flow.Detail);
         F<TextBox>("Report").Text=details.ToString();
     }
+    void StartAtLogin(object sender,EventArgs e){
+        win.ContentRendered-=StartAtLogin;
+        win.Dispatcher.BeginInvoke(new Action(RunNode));
+    }
     [STAThread]
     public static int Main(string[] args){
         if(args.Length>0 && args[0]=="--json")return Flow.Command(args);
+#if QA
+        if(args.Length==1 && args[0]=="--test-login")return LoginTest();
+#endif
         var app=new Application();
         var view=new Maker();
 #if QA
         if(args.Length>0 && args[0]=="--render")return view.Test(app,args);
 #endif
-        if(args.Length==1)view.Select(args[0]);
+        if(args.Length>0 && args[0]=="--login-node"){
+            if(args.Length!=3 || view.login!=String.Join(" ",args))return 2;
+            view.publicNode=args[1]=="internet";view.cpu=args[2]=="cpu";view.Render();
+            view.win.ContentRendered+=view.StartAtLogin;
+        }
+        else if(args.Length==1)view.Select(args[0]);
         return app.Run(view.win);
     }
 }

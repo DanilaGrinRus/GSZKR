@@ -16,7 +16,7 @@ $CrtDir=[IO.Path]::GetFullPath($CrtDir)
 $runtime=Join-Path $BuildDir 'runtime'
 $data=Join-Path $BuildDir 'data'
 New-Item -ItemType Directory -Force -Path $runtime,$data | Out-Null
-foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.4.md','TEST-0.4.4-RU.md','NODE-INPUTS-0.4.4.md','ESTIMATES-0.4.4.md','estimate_044.py') {
+foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.5.md','TEST-0.4.5-RU.md','NODE-INPUTS-0.4.5.md','ESTIMATES-0.4.4.md','TEST-0.4.4-RU.md','estimate_044.py') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $guide) -Destination $BuildDir
 }
 foreach ($file in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){

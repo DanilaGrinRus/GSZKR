@@ -13,7 +13,7 @@ internal sealed partial class Maker {
         var dir=Path.Combine(output,"Node");
         var panel=new StackPanel{Margin=new Thickness(24)};
         var dialog=new Window{
-            Title="GSZKR   /   Mainnet   /   0.4.4",Owner=win,Content=panel,
+            Title="GSZKR   /   Mainnet   /   0.4.5",Owner=win,Content=panel,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Background=win.Background,Foreground=win.Foreground,FontFamily=win.FontFamily,
             Width=674,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.CanMinimize
@@ -31,24 +31,37 @@ internal sealed partial class Maker {
         panel.Children.Add(line);
         var stat=new TextBlock{Margin=new Thickness(0,6,0,12),Foreground=Ink(quiet),TextWrapping=TextWrapping.Wrap};
         panel.Children.Add(stat);
+        var peers=new TextBlock{Margin=new Thickness(0,0,0,10),Foreground=Ink(lime),Text=L("Поиск узлов GSZKR…","Finding GSZKR peers…")};
+        panel.Children.Add(peers);
         var log=new TextBox{
             Background=Ink("#191F23"),Foreground=Ink(white),BorderBrush=Ink("#374249"),IsReadOnly=true,
             Height=228,Padding=new Thickness(10),TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto
         };
         panel.Children.Add(log);
         panel.Children.Add(new TextBlock{Margin=new Thickness(0,13,0,14),Foreground=Ink(quiet),TextWrapping=TextWrapping.Wrap,
-            Text=publicNode?L("Открыто на всех IPv4-интерфейсах. Для доступа извне нужен доступный адрес и порт TCP 19451. Адрес 0.0.0.0 указывает на привязку, его нельзя указывать как адрес пира.",
-            "Listening on all IPv4 interfaces. Other peers need your reachable IP and TCP port 19451. Do not enter 0.0.0.0 as a peer."):L("GSZKR 0.4.4 получает все четыре точки по v2. Для GrinSight доступен последний совместимый набор v1. Его высота указана в журнале. Закрытие окна остановит узел.",
-            "GSZKR 0.4.4 receives all four points via v2. GrinSight receives the last compatible v1 set. See the log for its height. Closing this window stops the node.")});
+            Text=publicNode?L("Публичный адрес объявляется в DHT. Для раздачи нужен доступный TCP 19451. Полученные комплекты сохраняются отдельно в папке узла.",
+            "Your public address is announced on DHT. Sharing requires reachable TCP 19451. Downloads are saved separately in the node folder."):L("Автопоиск в локальной сети. Полученный комплект проверяется и сохраняется отдельно в папке узла. Закрытие окна остановит раздачу.",
+            "Finding peers on your LAN. Downloads are verified and saved separately in the node folder. Closing this window stops sharing.")});
         var actions=new DockPanel{LastChildFill=false};
         panel.Children.Add(actions);
         var style=(Style)win.FindResource(typeof(Button));
         var stop=new Button{Style=style,Content=L("Остановить","Stop"),Background=Ink(lime),Foreground=Ink("#141A0D")};
         var files=new Button{Style=style,Content=L("Открыть папку","Open folder")};
         actions.Children.Add(stop);DockPanel.SetDock(files,Dock.Right);actions.Children.Add(files);
+        var fetch=new Button{Style=style,Content=L("Получить от пира","Get from peer"),IsEnabled=false,Margin=new Thickness(10,0,0,0)};
+        actions.Children.Add(fetch);
         var flow=new Flow();
         Process job=null;
-        bool ended=false;
+        bool ended=false,receiving=false,available=false;
+        fetch.Click+=(s,e)=>{
+            if(job==null || receiving || ended || !available)return;
+            try {
+                receiving=true;fetch.IsEnabled=false;
+                fetch.Content=L("Получаю…","Receiving…");
+                job.StandardInput.WriteLine("receive");
+                job.StandardInput.Flush();
+            } catch(Exception){receiving=false;fetch.Content=L("Ошибка приёма","Receive failed");}
+        };
         stop.Click+=(s,e)=>dialog.Close();
         files.Click+=(s,e)=>{Directory.CreateDirectory(dir);Process.Start(new ProcessStartInfo(dir){UseShellExecute=true});};
         dialog.Closed+=(s,e)=>{
@@ -62,6 +75,16 @@ internal sealed partial class Maker {
             if(v.Length!=2)return;
             if(v[0]=="serving"){address=v[1].Substring(v[1].LastIndexOf(' ')+1);line.Text=v[1];}
             if(v[0]=="published")line.Text=v[1]+"   ·   "+address;
+            if(v[0]=="peers"){
+                peers.Text=v[1];
+                available=!v[1].EndsWith(" 0");
+                fetch.IsEnabled=available && !receiving;
+            }
+            if(v[0]=="discovery_retry" || v[0]=="local_only" || v[0]=="waiting_lan"){peers.Text=v[1];}
+            if(v[0]=="receive_end"){
+                receiving=false;fetch.IsEnabled=available;
+                fetch.Content=L("Получить от пира","Get from peer");
+            }
             if(v[0]=="target")stat.Text=v[1];
             if(log.Text.Length>20000)log.Text=log.Text.Substring(10000);
             log.AppendText(DateTime.Now.ToString("HH:mm:ss")+"    "+v[1]+Environment.NewLine);
@@ -92,9 +115,9 @@ internal sealed partial class Maker {
                 Directory.CreateDirectory(dir);
                 string dev=Path.GetFileNameWithoutExtension(file);
                 show("device\t"+(dev=="cuda"?"NVIDIA CUDA":"CPU")+"   ·   "+L("Сверяю доказательства","Verifying proofs"));
-                var info=new ProcessStartInfo(file,"--node gui-"+(ru?"ru":"en")+" run "+dev+" \""+dir+"\" "+(publicNode?"0.0.0.0:19451":"lan")+" auto"){
+                var info=new ProcessStartInfo(file,"--node gui-"+(ru?"ru":"en")+" run "+dev+" \""+dir+"\" "+(publicNode?"internet":"lan")+" auto"){
                     WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true,
-                    RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
+                    RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
                 };
 #if QA
                 if(qaNode)info.Arguments="--node gui-"+(ru?"ru":"en")+" serve 127.0.0.1:0";
@@ -107,7 +130,7 @@ internal sealed partial class Maker {
                 await Task.Run(()=>job.WaitForExit());
             }catch(Exception ex){show("error\t"+ex.Message);}
             finally{
-                if(!ended){line.Text=L("Узел остановлен","Node stopped");stop.Content=L("Закрыть","Close");}
+                if(!ended){fetch.IsEnabled=false;line.Text=L("Узел остановлен","Node stopped");stop.Content=L("Закрыть","Close");}
                 if(job!=null)job.Dispose();
                 flow.ReleaseNode();
             }

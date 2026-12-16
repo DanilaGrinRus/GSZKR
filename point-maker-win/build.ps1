@@ -43,9 +43,9 @@ $exe = Join-Path $bin 'GSZKR-Point-Maker.exe'
 $opts = @('/nologo','/target:winexe','/optimize+','/platform:x64','/codepage:65001',"/win32icon:$ico",
     "/reference:$fx\WPF\WindowsBase.dll","/reference:$fx\WPF\PresentationFramework.dll",
     "/reference:$fx\WPF\PresentationCore.dll","/reference:$fx\System.Xaml.dll",
-    "/reference:$fx\System.Web.Extensions.dll","$pins",
+    "/reference:$fx\System.Web.Extensions.dll","/reference:$fx\Microsoft.CSharp.dll","$pins",
     "/resource:$PSScriptRoot\Window.xaml,layout",
-    "$PSScriptRoot\Maker.cs","$PSScriptRoot\Flow.cs","$PSScriptRoot\Node.cs")
+    "$PSScriptRoot\Maker.cs","$PSScriptRoot\Flow.cs","$PSScriptRoot\Node.cs","$PSScriptRoot\Login.cs")
 if ($QA) {
     $opts += @('/define:QA',"$PSScriptRoot\RenderTest.cs")
     $exe = Join-Path $bin 'PointMakerQA.exe'

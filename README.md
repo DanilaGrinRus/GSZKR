@@ -1,5 +1,11 @@
 # GSZKR — ZK proof of the Grin header history
 
+## Point Maker 0.4.5 · Peer discovery and optional sign-in startup
+
+Click **Update and share** on two computers. LAN discovery works by default. Internet mode asks before announcing a public endpoint on Mainline DHT. Inbound TCP 19451 is required for public serving. **Get from peer** verifies all four files and saves them separately. The optional sign-in checkbox opens the visible node window. It is disabled by default.
+
+[Guide](point-maker-win/GUIDE-0.4.5.md#english) · [Tests](point-maker-win/TEST-0.4.5-RU.md) · [Protocol](point-maker-win/NODE-INPUTS-0.4.5.md)
+
 ## Point Maker 0.4.4 · Incremental M6
 
 [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)

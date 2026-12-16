@@ -131,7 +131,9 @@ static void scope_changed(void){
     changed();
     LABEL(metrics[2],proof_mode()==1?T("Ядер проверено","Kernels verified"):T("Старт ноды","Node start"));
 }
+#include "login.h"
 static void render(void){
+    render_login();
     gboolean was_absolute=absolute;
     int i=MAX(0,ACTIVE(amount));
     BTN(public_node,T("Интернет","Internet"));
@@ -374,6 +376,14 @@ static GtkWidget *button(GtkWidget *p,const gchar *name,GCallback fn){
     GtkWidget *w=add(p,gtk_button_new(),name,FALSE);g_signal_connect(w,"clicked",fn,NULL);return w;
 }
 #include "node.h"
+#ifndef QA
+static gboolean login_start(gpointer unused){
+    from_login=TRUE;
+    start_node();
+    from_login=FALSE;
+    return G_SOURCE_REMOVE;
+}
+#endif
 int main(int argc,char **argv){
     gchar *self=g_file_read_link("/proc/self/exe",NULL);if(!self)return 1;
     gchar *root=g_path_get_dirname(self);driver=g_build_filename(root,"runtime","point-driver",NULL);
@@ -382,8 +392,20 @@ int main(int argc,char **argv){
         argv[0]=driver;execv(driver,argv);return 1;
     }
     if(!gtk_init_check(&argc,&argv)){fputs("Use --json OUTPUT COUNT auto|cpu|cuda live|local [--genesis|POINT]\n",stderr);return 64;}
+    signal(SIGPIPE,SIG_IGN);
     ru=g_str_has_prefix(setlocale(LC_MESSAGES,NULL),"ru");
     output=g_build_filename(g_get_user_data_dir(),"GSZKR","Points",NULL);
+    app_path=self;
+#ifdef QA
+    login_path=g_build_filename(root,"autostart-test","GSZKR-Point-Maker.desktop",NULL);
+    if(argc==2 && !strcmp(argv[1],"--test-login"))return login_test();
+#else
+    login_path=g_build_filename(g_get_user_config_dir(),"autostart","GSZKR-Point-Maker.desktop",NULL);
+#endif
+    login_mode=read_login();
+    gboolean login_requested=argc>1&&!strcmp(argv[1],"--login-node");
+    if(login_requested && (argc!=4 || login_mode<0 ||
+        strcmp(argv[2],(login_mode&1)?"internet":"lan") || strcmp(argv[3],(login_mode&2)?"cpu":"auto")))return 2;
     if(argc==2)custom=g_canonicalize_filename(argv[1],NULL);
     GtkCssProvider *css=gtk_css_provider_new();
     gtk_css_provider_load_from_data(css,
@@ -401,11 +423,14 @@ int main(int argc,char **argv){
     #else
     win=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     #endif
-    gtk_window_set_title(GTK_WINDOW(win),"GSZKR   /   Point Maker 0.4.4   /   Grin Mainnet");
+    gtk_window_set_title(GTK_WINDOW(win),"GSZKR   /   Point Maker 0.4.5   /   Grin Mainnet");
     gtk_window_set_default_size(GTK_WINDOW(win),740,-1);gtk_container_set_border_width(GTK_CONTAINER(win),24);
     GtkWidget *v=gtk_box_new(GTK_ORIENTATION_VERTICAL,14);gtk_container_add(GTK_CONTAINER(win),v);
     GtkWidget *row=box(v,TRUE,14,NULL,FALSE);brand=label(row,"GSZKR   /   Point Maker","brand",TRUE);
     public_node=add(row,gtk_check_button_new(),NULL,FALSE);share=button(row,NULL,G_CALLBACK(start_node));lang=button(row,NULL,G_CALLBACK(toggle));title=label(v,"","header",FALSE);
+    login_check=add(v,gtk_check_button_new(),NULL,FALSE);
+    gtk_widget_set_halign(login_check,GTK_ALIGN_END);
+    g_signal_connect(login_check,"toggled",G_CALLBACK(on_login),NULL);
     inputs=box(v,FALSE,12,"card",FALSE);row=box(inputs,TRUE,10,NULL,FALSE);
     scope=add(row,gtk_combo_box_text_new(),NULL,TRUE);
     mode=add(row,gtk_combo_box_text_new(),NULL,TRUE);choose=button(row,NULL,G_CALLBACK(browse));
@@ -463,6 +488,11 @@ int main(int argc,char **argv){
     if(!img||!gdk_pixbuf_save(img,argc==3?"linux-traffic.png":"linux-genesis.png","png",NULL,NULL))return 1;
     g_object_unref(img);return 0;
 #else
+    if(login_requested){
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(public_node),!!(login_mode&1));
+        SELECT(device,!!(login_mode&2));
+        g_idle_add(login_start,NULL);
+    }
     gtk_main();return 0;
 #endif
 }

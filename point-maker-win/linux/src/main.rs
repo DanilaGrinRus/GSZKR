@@ -124,7 +124,7 @@ impl Job {
                 thread::available_parallelism()?.get().min(12).to_string(),
             )
             .env("LC_ALL", "C.UTF-8")
-            .stdin(Stdio::null())
+            .stdin(if args.first() == Some(&"--node") { Stdio::inherit() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .spawn()?;
         let sharing = args.first() == Some(&"--node");
@@ -266,7 +266,7 @@ impl Job {
             },
             "range"
         );
-        self.emit(json!({"event":"begin","version":"0.4.4","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
+        self.emit(json!({"event":"begin","version":"0.4.5","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
         ensure!(
             !audit || (mode != "genesis" && !online),
             "check needs a point and local mode"
@@ -509,7 +509,7 @@ impl Job {
 fn execute() -> Result<i32> {
     let args: Vec<_> = env::args().collect();
     let sharing = args.len() == 6
-        && matches!(args[5].as_str(), "lan" | "0.0.0.0:19451")
+        && matches!(args[5].as_str(), "lan" | "internet")
         && args[1] == "--proof-node"
         && matches!(args[3].as_str(), "auto" | "cpu")
         && matches!(args[4].as_str(), "gui-ru" | "gui-en");

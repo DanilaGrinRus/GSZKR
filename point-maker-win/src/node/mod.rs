@@ -4,6 +4,7 @@ use super::*;
 use grin_kernel_core::Kernels;
 use std::{fs, sync::Arc};
 mod bridge;
+mod discovery;
 mod history51;
 mod m5;
 mod m6;
@@ -149,10 +150,12 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let points=Points::open(&base,tools)?;
             fetch(&points.state,&points.kernels,1)?;
         }
+        [op,scope] if op=="find"=>discovery::find(scope,None,tools)?,
+        [op,scope,out] if op=="receive" && matches!(scope.as_str(),"lan"|"internet"|"local")=>discovery::find(scope,Some(Path::new(out)),tools)?,
         [op,addr,out] if op=="receive" || op=="receive-v1"=>wire::receive(addr.parse()?,Path::new(out),tools,op=="receive-v1")?,
         [op,listen,..] if op=="serve" && args.len()<=3=>{
             let p=Points::open(args.get(2).map(Path::new).unwrap_or(&base),tools)?;
-            let _server=wire::start(listen,p,None)?;
+            let _server=wire::start(listen,p,None,None)?;
             loop{std::thread::park()}
         }
         [op,dev,dir,addr,goal] if op=="run"||op=="once"=>{
@@ -166,7 +169,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
             return service::run(tools,&programs,&prover,Path::new(dir),addr,goal,op=="once");
         }
-        _=>anyhow::bail!("--node check STEM | inventory | sample | preview N | receive|receive-v1 ADDRESS NEW_DIRECTORY | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
+        _=>anyhow::bail!("--node check STEM | inventory | sample | preview N | find lan|internet|local | receive ADDRESS|lan|internet|local NEW_DIRECTORY | receive-v1 ADDRESS NEW_DIRECTORY | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
     }
     Ok(())
 }

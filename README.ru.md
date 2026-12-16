@@ -1,5 +1,11 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Point Maker 0.4.5 · Поиск пиров и автозапуск
+
+Нажмите **«Обновлять и раздавать»** на двух компьютерах. В LAN программа ищет другие узлы автоматически. В режиме «Интернет» после подтверждения она объявляет публичный адрес через Mainline DHT. Для раздачи нужен доступный TCP 19451. Кнопка **«Получить от пира»** проверяет и сохраняет комплект отдельно. Галочка автозапуска включает видимое окно узла при входе пользователя. По умолчанию она снята.
+
+[Инструкция](point-maker-win/GUIDE-0.4.5.md) · [Проверки](point-maker-win/TEST-0.4.5-RU.md) · [Протокол](point-maker-win/NODE-INPUTS-0.4.5.md)
+
 ## Point Maker 0.4.4 · Инкрементальная M6
 
 [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Исходники](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-source.zip) · [Доказательства и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)

@@ -8,6 +8,72 @@ pub(crate) fn line(name: &str, v: &Value, ru: bool) -> Option<String> {
     let text = |key: &str| v[key].as_str().unwrap_or("");
     let height = v["height"].as_u64().unwrap_or(0);
     Some(match name {
+        "waiting_lan" => l(
+            "Ожидаю подключения LAN до 30 секунд",
+            "Waiting up to 30 seconds for LAN",
+        )
+        .into(),
+        "local_only" => l(
+            "Нет частного IPv4. Подключите LAN и перезапустите узел.",
+            "No private IPv4. Connect to LAN and restart the node.",
+        )
+        .into(),
+        "discovery" => format!(
+            "{} · {}",
+            text("scope"),
+            l("Поиск узлов GSZKR", "Finding GSZKR nodes")
+        ),
+        "discovery_retry" => format!(
+            "{} · {}",
+            text("scope"),
+            l(
+                "Поиск недоступен. Повтор через 45 с",
+                "Discovery unavailable. Retrying in 45 s"
+            )
+        ),
+        "dht" if v["announced"] == true => l(
+            "Адрес опубликован в DHT. Входящие подключения зависят от сети.",
+            "Announced on DHT. Inbound access depends on your network.",
+        )
+        .into(),
+        "dht" => l(
+            "Не удалось объявить адрес в DHT. Повторю позже.",
+            "DHT announcement failed. Will retry.",
+        )
+        .into(),
+        "peer" => format!(
+            "{}   ·   v2 {}   ·   v1 {}",
+            text("peer"),
+            height,
+            v["v1_height"]
+        ),
+        "peers" => format!(
+            "{} {}",
+            l("Узлов GSZKR в сети", "GSZKR peers online"),
+            v["count"]
+        ),
+        "peer_failed" => format!(
+            "{}   ·   {}",
+            text("peer"),
+            l("Комплект не принят", "Set rejected")
+        ),
+        "received" => format!(
+            "{}   ·   {}   ·   {}   ·   {}",
+            l("Проверено и сохранено", "Verified and saved"),
+            height,
+            text("peer"),
+            text("folder")
+        ),
+        "receive_end" if v["ok"] == true => l(
+            "Сохранено отдельно от расчёта",
+            "Saved separately from local proving",
+        )
+        .into(),
+        "receive_end" => l(
+            "Нет доступного проверенного комплекта. Попробуйте позже.",
+            "No available verified set. Try again later.",
+        )
+        .into(),
         "verified" => format!(
             "{} {height}   ·   {} {}   ·   UTXO {}",
             l("Проверено", "Verified"),
