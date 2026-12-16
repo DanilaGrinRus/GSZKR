@@ -2,6 +2,8 @@
 
 ## Point Maker 0.4.3 · Mainnet proof node
 
+[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-SHA256SUMS.txt) · [Timing estimates](point-maker-win/ESTIMATES-0.4.3.md)
+
 Click **Update and share** to serve verified points and update them from Grin peers. The node builds M3, M5, M5.1 and M6. GSZKR v1 serves M3, M5 and M6 by explicit address. A GSZKR 0.4.3 client can also request M5.1. A spend can require extensive M6 recomputation. [Guide](point-maker-win/GUIDE-0.4.3.md#english) · [Test log](point-maker-win/TEST-0.4.3-RU.md) · [Build](point-maker-win/README.md)
 
 ## Point Maker 0.4.2 · Grin Mainnet
@@ -22,8 +24,8 @@ State of 10 December 2026. Russian version of this file: `README.ru.md`.
 | `M3-prover` | The prover: planning the extension of a point, cluster scripts, a demonstration | The Mainnet receipt was extended from 4 134 220 to 4 134 284 in 98 s on an RTX 4070. A third-party repeat has not been done yet |
 | `M4-verifier` | The standalone verifier (crate and CLI) with the code needed to build it | 8 tests on the real point pass; it accepts the new point 4 134 284 |
 | `RFC` | The text of the RFC (grin-rfcs #96) as of the day the package was assembled | a copy; the PR is the current text |
-| `M5-kernel-proof` | Experiment: a second receipt, for kernels (signatures and the sum of excesses) | A 49-kernel example with measurements; a node's dump of all 6 479 170 Mainnet kernels agrees with its header, the first 32 of them proved; no receipt for the real chain |
-| `M6-rangeproof-proof` | Experiment: a third receipt, for range proofs (every unspent output of a header has a valid one) | A demo receipt on 48 real range proofs; a node's dump of the Mainnet state agrees with its header, 7 real batches measured; no receipt for the real chain |
+| `M5-kernel-proof` | Experiment: a second receipt, for kernels (signatures and the sum of excesses) | A 49-kernel example with measurements; a node's dump of all 6 479 170 Mainnet kernels agrees with its header, the first 32 of them proved (original experiment, see 0.4.3 above for Mainnet) |
+| `M6-rangeproof-proof` | Experiment: a third receipt, for range proofs (every unspent output of a header has a valid one) | A demo receipt on 48 real range proofs; a node's dump of the Mainnet state agrees with its header, 7 real batches measured (original experiment, see 0.4.3 above for Mainnet) |
 | `integration/grin-node` | Three patches for the Grin node (`staging`), build and run scripts for Linux and Windows: the first form of the node work | Variant 1 runs on Mainnet; variants 2 and 3 build and have tests. Continued in the branch `wallet-base` (below) |
 
 The three variants side by side, with requirements, scripts and measurements: `VARIANTS.md`.
