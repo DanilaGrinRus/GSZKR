@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="GSZKR    /    Point Maker 0.4.4    /    Grin Mainnet" Width="806" Height="954" MinWidth="704" MinHeight="460"
+ Title="GSZKR    /    Point Maker 0.4.5    /    Grin Mainnet" Width="806" Height="954" MinWidth="704" MinHeight="460"
  WindowStartupLocation="CenterScreen" Background="#101417" Foreground="#F3F6F7"
  FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
  AllowDrop="True">
@@ -56,6 +56,7 @@
     <Button Name="Share" DockPanel.Dock="Right" Padding="12,7" FontSize="13" Foreground="#D6F66E" Margin="0,0,12,0" VerticalAlignment="Center"/>
     <Button Name="Network" DockPanel.Dock="Right" Padding="11,7" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
    </DockPanel>
+   <CheckBox Name="StartupBox" HorizontalAlignment="Right" Margin="0,11,0,0" Foreground="#C6D2D9" FontSize="13" VerticalContentAlignment="Center" Cursor="Hand" IsChecked="False"/>
    <TextBlock Name="TitleText" FontSize="29" FontWeight="SemiBold" Margin="0,16,0,4"/>
    <TextBlock Name="Intro" Style="{StaticResource Hint}" Margin="0,0,0,17"/>
    <Border Name="Inputs" Background="#191F23" CornerRadius="14" Padding="19,15,19,16" BorderBrush="#374249" BorderThickness="1">

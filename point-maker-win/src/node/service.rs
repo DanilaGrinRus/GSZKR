@@ -262,6 +262,7 @@ pub(super) fn run(
             addr,
             current.clone(),
             compatible(dir, tools, &current, &seed)?,
+            Some(dir),
         )?)
     };
     let manual = if goal == "auto" {

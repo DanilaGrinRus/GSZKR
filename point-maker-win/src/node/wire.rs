@@ -97,6 +97,13 @@ impl Offers {
                 frame.clone_from(&offer.catalog);
                 &[]
             }
+            discovery::HELLO if magic == V2 => {
+                frame.push(discovery::HELLO | 0x80);
+                frame.extend(discovery::instance());
+                frame.extend(self.legacy_height().unwrap_or(0).to_be_bytes());
+                frame.extend(&offer.catalog);
+                &[]
+            }
             3 | 5 | 6 | WCN => {
                 let mut id = [0; 32];
                 receive(&mut id)?;
@@ -125,6 +132,9 @@ impl Offers {
                 ensure!(n != 0, "closed peer");
                 data = &data[n..];
             }
+        }
+        if kind == discovery::HELLO {
+            return Ok(());
         }
         event(
             "sent",
@@ -171,10 +181,14 @@ fn request(
 }
 
 pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path, legacy: bool) -> Result<()> {
-    let magic = if legacy { MAGIC } else { V2 };
-    ensure!(!out.try_exists()?, "choose a new directory");
-    let deadline = Instant::now() + Duration::from_secs(90);
-    let cat = request(magic, addr, 1, &[], 224, deadline)?;
+    download(addr, out, tools, legacy, None)
+}
+
+fn catalog(cat: &[u8], magic: &[u8]) -> Result<u64> {
+    ensure!(
+        cat.starts_with(magic) && cat.get(6) == Some(&0x81),
+        "catalog protocol"
+    );
     ensure!(cat.len() == 224 && cat[7] == 1, "missing catalog");
     let pair = &cat[8..40];
     ensure!(
@@ -190,6 +204,59 @@ pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path, legacy: bool) 
     );
     let height = num(&cat, 104);
     ensure!(height >= BASE, "unsupported boundary");
+    ensure!(num(cat, 144) > 0, "empty work");
+    for at in [152, 188] {
+        let size = u32::from_be_bytes(cat[at..at + 4].try_into()?) as usize;
+        ensure!((1..=LIMIT).contains(&size), "catalog sizes");
+    }
+    Ok(height)
+}
+
+pub(super) fn hello(addr: SocketAddr) -> Result<discovery::Peer> {
+    let reply = request(
+        V2,
+        addr,
+        discovery::HELLO,
+        &[],
+        255,
+        Instant::now() + Duration::from_secs(3),
+    )?;
+    ensure!(
+        reply.len() == 255 && reply[7..23] != discovery::instance(),
+        "invalid or local hello"
+    );
+    let cat = &reply[31..];
+    let height = catalog(cat, V2)?;
+    let legacy = num(&reply, 23);
+    ensure!(
+        legacy == 0 || (BASE..=height).contains(&legacy),
+        "bad legacy height"
+    );
+    Ok(discovery::Peer {
+        addr,
+        height,
+        legacy,
+        work: num(cat, 144),
+        pair: cat[8..40].try_into()?,
+    })
+}
+
+pub(super) fn download(
+    addr: SocketAddr,
+    out: &Path,
+    tools: &Path,
+    legacy: bool,
+    expected: Option<[u8; 32]>,
+) -> Result<()> {
+    let magic = if legacy { MAGIC } else { V2 };
+    ensure!(!out.try_exists()?, "choose a new directory");
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let cat = request(magic, addr, 1, &[], 224, deadline)?;
+    let height = catalog(&cat, magic)?;
+    let pair = &cat[8..40];
+    if let Some(id) = expected {
+        ensure!(pair == id, "offer changed during download");
+    }
     let mut files = vec![];
     for (kind, ext) in [(3, "gsz"), (5, "gskpoint"), (6, "gsrpoint"), (WCN, "gsk51")] {
         let frame = request(magic, addr, kind, pair, LIMIT + 79, deadline)?;
@@ -261,7 +328,7 @@ impl Published {
         event("legacy", json!({"height":h}));
     }
 }
-fn local_ip() -> Option<std::net::Ipv4Addr> {
+pub(super) fn local_ip() -> Option<std::net::Ipv4Addr> {
     // Route lookup only. UDP connect sends no packet.
     let route = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     route.connect("192.0.2.1:9").ok()?;
@@ -270,7 +337,7 @@ fn local_ip() -> Option<std::net::Ipv4Addr> {
         _ => None,
     }
 }
-fn same_lan(local: SocketAddr, remote: SocketAddr) -> bool {
+pub(super) fn same_lan(local: SocketAddr, remote: SocketAddr) -> bool {
     match (local, remote) {
         (SocketAddr::V4(a), SocketAddr::V4(b)) => {
             a.ip().octets()[..3] == b.ip().octets()[..3]
@@ -283,10 +350,30 @@ pub(super) fn start(
     addr: &str,
     point: Arc<Points>,
     fallback: Option<Arc<Points>>,
+    folder: Option<&Path>,
 ) -> Result<Published> {
     let lan = addr == "lan";
-    let bind = if lan {
-        SocketAddr::from((local_ip().unwrap_or(std::net::Ipv4Addr::LOCALHOST), 19451))
+    let bind = if addr == "local" {
+        SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, discovery::PORT))
+    } else if addr == "internet" {
+        SocketAddr::from(([0, 0, 0, 0], discovery::PORT))
+    } else if lan {
+        let mut selected = local_ip();
+        // A login session may open before its Wi-Fi adapter is ready.
+        if selected.is_none() && UI.get().is_some() {
+            event("waiting_lan", json!({}));
+            for _ in 0..30 {
+                thread::sleep(Duration::from_secs(1));
+                selected = local_ip();
+                if selected.is_some() {
+                    break;
+                }
+            }
+        }
+        SocketAddr::from((
+            selected.unwrap_or(std::net::Ipv4Addr::LOCALHOST),
+            discovery::PORT,
+        ))
     } else {
         addr.parse()?
     };
@@ -327,6 +414,9 @@ pub(super) fn start(
         "serving",
         json!({"listen":bound.to_string(),"protocol":"GSZKR v2","v1_height":stable.legacy_height(),"height":stable.v2.point.state.height()}),
     );
+    if matches!(addr, "internet" | "local") || lan {
+        discovery::serve(addr, bound, folder);
+    }
     Ok(Published(current))
 }
 

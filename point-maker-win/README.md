@@ -1,10 +1,14 @@
-# GSZKR Point Maker 0.4.4 · Grin Mainnet
+# GSZKR Point Maker 0.4.5 · Grin Mainnet
 
-**Update and share** starts a GSZKR v1/v2 proof server from a verified Mainnet snapshot at 4,149,868. It updates M3, M5, M5.1 and M6. Only a complete verified generation is exposed. The LAN listener is the default. Internet mode is opt-in. See the [node guide](GUIDE-0.4.4.md) and [test log](TEST-0.4.4-RU.md).
+## Point Maker 0.4.5 · Peer discovery and optional sign-in startup
+
+Click **Update and share** on two computers. LAN discovery works by default. Internet mode asks before announcing a public endpoint on Mainline DHT. Inbound TCP 19451 is required for public serving. **Get from peer** verifies all four files and saves them separately. The optional sign-in checkbox opens the visible node window. It is disabled by default.
+
+[Guide](GUIDE-0.4.5.md#english) · [Tests](TEST-0.4.5-RU.md) · [Protocol](NODE-INPUTS-0.4.5.md)
 
 ## Point Maker 0.4.4 · Incremental M6
 
-[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)
+[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.5-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)
 
 On an RTX 4070 one daily update is projected to take **2 h 37 min to 3 h 28 min**, about **11–15% of the day** including network time. A full daily update has yet to be timed. [Estimates and comparison with 0.4.3](ESTIMATES-0.4.4.md#english)
 
@@ -191,9 +195,9 @@ Run cargo test --release --locked to check partial I/O and competing connections
 
 ## Rebuild
 
-Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.4 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](NODE-INPUTS-0.4.4.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
+Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.5 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](NODE-INPUTS-0.4.5.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
 
-Use GSZKR-Point-Maker-0.4.4-source.zip for the rebuild instructions
+Use GSZKR-Point-Maker-0.4.5-source.zip for the rebuild instructions
 below. If building from a repository checkout, extract the dependencies folder
 from that same asset into the checkout root. GitHub's automatic source archives
 do not include those release dependencies.
@@ -231,7 +235,7 @@ unzip dependencies/GSZKR-Point-Check-source.zip -d node-source
 bash point-maker-win/linux/build.sh linux-out GSZKR-generators-0.1.0-linux-x64.tar.gz node-source node-data
 ```
 
-For the local 0.4.4 Windows GPU build, the exact unmodified registry source of
+For the local 0.4.5 Windows GPU build, the exact unmodified registry source of
 risc0-circuit-recursion-sys 4.1.0 was copied to a neutral folder next to
 point-maker-win. In the GPU build copy only, add the following entry under
 [patch.crates-io] and refresh the lock file offline before the locked build.

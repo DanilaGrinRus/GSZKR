@@ -1,0 +1,94 @@
+# GSZKR Point Maker 0.4.5 · Grin Mainnet
+
+[English](#english) · [Испытания](TEST-0.4.5-RU.md) · [Протокол](NODE-INPUTS-0.4.5.md)
+
+## Найти узел и получить комплект
+
+1. Полностью распакуйте архив. Сохраните рядом с программой папки data, runtime и licenses. Откройте GSZKR-Point-Maker.exe в Windows x64 с .NET Framework 4.8 или ./GSZKR-Point-Maker в Linux x64 с GTK 3.
+2. На обоих компьютерах выберите одну сеть и нажмите **«Обновлять и раздавать»**. Для первого опыта подойдёт одна локальная сеть. Вручную вводить адрес не нужно. Проверка комплектных файлов и раздача начнутся до расчёта новых точек. Расчёт обновления использует выбранное устройство. Авто выбирает CUDA на совместимой NVIDIA sm_89, иначе CPU. На процессоре большое обновление может занять много времени.
+3. В окне узла следите за счётчиком GSZKR. В журнале появятся адрес, высота v2 и совместимая высота v1. Ноль у v1 означает отсутствие старой версии. Доступность пира ещё не подтверждает его доказательства.
+4. Нажмите **«Получить от пира»**. Узел выберет ответившие источники по заявленной накопленной работе и высоте. Если один источник недоступен или комплект не проходит проверку, узел попробует следующего, до пяти за один запрос. Четыре файла одной версии проверяются вместе. Откройте **«Открыть папку»** и найдите новый каталог Received-… . Он не заменяет локальный расчёт или данные кошелька. Данные для продления по сети не передаются.
+
+**Остановить** или закрытие окна узла прекращает расчёт, раздачу и объявления. Проверенные шаги сохраняются. Во время расчёта доступен предыдущий полный комплект. Адрес ещё может оставаться в распределённом каталоге некоторое время после остановки. Другие клиенты перепроверяют его перед использованием.
+
+## Как выбрать сеть
+
+**LAN по умолчанию.** Программа рассылает короткое объявление раз в восемь секунд на 239.255.194.51, UDP 19452, с TTL 1. Используется частный IPv4 основного маршрута. Для обмена у компьютеров должны совпадать первые три части IPv4. В гостевой Wi-Fi сети изоляция клиентов или блокировка multicast может помешать поиску. Если частного IPv4 нет, узел доступен только на этом ПК. После подключения сети перезапустите узел. Обычное обновление от Grin Mainnet по-прежнему требует интернета, даже в режиме LAN.
+
+**Интернет.** В Windows нажмите LAN для переключения, в Linux поставьте галочку «Интернет». При запуске подтвердите объявление публичного IP и TCP 19451 в Mainline DHT. Узел использует общую группу GSZKR Mainnet и слушает все IPv4-интерфейсы. Другие участники видят ваш IP и факт участия. Включайте режим только если согласны предоставить эти сведения и отдавать публичные файлы. Через DHT узлы узнают адреса, файлы передаются напрямую по TCP, без шифрования. В LAN этот каталог не используется. Старые версии GSZKR и GrinSight автоматически не появятся в списке. Их можно подключать по адресу, как раньше.
+
+Для публичной раздачи нужен доступный извне TCP 19451. Для поиска необходимы DNS и UDP. Программа не меняет маршрутизатор или брандмауэр, не обходит NAT и не использует сервер-посредник для передачи файлов. За CGNAT можно получить комплект у доступного узла, но два недоступных извне компьютера не смогут установить прямое соединение. Успешное объявление не гарантирует входящую связь.
+
+## Автозапуск
+
+По умолчанию выключен. Сначала задайте режим сети и вычислитель, затем поставьте галочку **«Запускать узел при входе»**. Рядом отображаются сохранённые параметры. Для интернет-режима потребуется отдельное подтверждение. При следующем входе текущего пользователя откроется обычное окно обновления и раздачи. Нажимать кнопку повторно не нужно. Вход в графический сеанс обязателен.
+
+Чтобы отключить автозапуск, снимите галочку. Для смены параметров снимите её, выберите другие и поставьте снова. Перед переносом или удалением папки также снимите галочку. Остановка текущего сеанса сохраняет настройку на следующий вход.
+
+Windows использует ярлык GSZKR Point Maker.lnk в папке автозагрузки текущего пользователя. Linux использует запись GSZKR-Point-Maker.desktop в каталоге autostart внутри XDG_CONFIG_HOME, обычно ~/.config/autostart. Нужна среда с поддержкой XDG Autostart. При обнаружении чужой или изменённой записи с тем же именем приложение оставляет её без изменений.
+
+## Какие файлы обновляются
+
+| Файл | Проверка | Передача |
+|---|---|---|
+| .gsz · M3 | История заголовков, PoW, контекст и корень истории. M4 повторно проверяет результат | Да |
+| .gskpoint · M5 | Подписи ядер, сумма excess, размер и корень дерева ядер | Да |
+| .gsk51 · M5.1 | История дерева ядер на цепочке заголовков, точная копия M5 внутри | GSZKR v2 и 0.4.3. В GrinSight v1 запроса нет |
+| .gsrpoint · M6 | Rangeproofs выходов, неизрасходованных на выбранной высоте, корни PMMR и битовая карта | Новая M6 только по v2. По v1 выдаётся совместимое поколение |
+
+Готовая база имеет высоту **4 149 868**. При старте программа проверяет доказательства RISC Zero по закреплённым идентификаторам программ, общий заголовок и сохранённое продолжение. Сначала она открывает раздачу последнего проверенного набора. Затем опрашивает Mainnet. Требуются минимум три разных IP и большинство ответов в пределах трёх блоков от медианы.
+
+Цель узла совпадает с расчётом высоты архива GrinSight. Из медианы вычитаются 2 880 блоков, результат округляется вниз до кратного 720. Например, при вершине 4 152 989 цель равна 4 150 080. Ориентир «−5 100» остался в ручном режиме заголовков и ядер. Для M6 важна карта выходов на высоте архива, более старая карта её не доказывает. Медиана служит для планирования и сама по себе не подтверждает цепь. Проверка повторяется каждые десять минут после окончания прохода. Когда цель уже пройдена, расчёт пропускается.
+
+Проход сохраняет M3, M5 и M5.1 шагами до 64 блоков. Снимок M6 обновляется по расходам и новым выходам, проверяются оба корня. При работе с M6 узел восстанавливает прежние деревья по локальному снимку, проверяет расход по старым позициям и доказывает добавленные записи. Для предыдущих выходов можно только снимать биты. Даже при таком обновлении долгая пауза может потребовать нескольких дней вычислений. Срок обновления не гарантирован. Проверенные части сохраняются для продолжения.
+
+**Остановить** или закрытие окна прекращает расчёт и раздачу. При следующем нажатии программа проверит завершённые файлы и возобновит работу. Во время вычисления или при отказе сети сохраняется раздача предыдущего набора. При расхождении ветвей автоматической замены исходной базы нет.
+
+**Открыть папку** ведёт в каталог узла. В Windows это `%LOCALAPPDATA%\GSZKR\Points\Node`, в Linux обычно `~/.local/share/GSZKR/Points/Node`. Каталоги с номером высоты содержат завершённые наборы. Сохраняйте рядом changes.bin и changes.sha256 для последующих обновлений. Лимит журнала изменений одного поколения составляет 512 МиБ. Автоматического удаления старых поколений нет. Сетевой сервер отдаёт только четыре проверенных доказательства из памяти. Файлы из work, m6 и .stage-* не раздаются.
+
+Команда `--node preview N` загружает от 1 до 64 блоков от встроенной базы, пересчитывает изменения выходов и сверяет их с заголовком. Доказательства при этом не создаются. В Windows для режима узла на CUDA используется размер сегмента 2^19 тактов, чтобы снизить потребление видеопамяти. Для остальных режимов оставлено 2^20.
+
+## Независимая проверка
+
+* Сравните SHA-256 скачанного архива с контрольным файлом из доверенного источника. Контрольная сумма из того же архива помогает обнаружить повреждение при копировании. Сборка экспериментальная и без цифровой подписи.
+* Сравните высоту и хеш с независимой синхронизированной нодой Grin. Сравните размер и корень дерева ядер, размер дерева выходов, корни выходов и rangeproofs. Для 4 149 901 значения приведены в журнале испытаний.
+* На второй машине запросите каталог и файлы клиентом GSZKR. Приём байтов и проверка SHA-256 подтверждают передачу. Доказательства дополнительно должен проверить получатель. Пример такого клиента есть в исходниках, в test_node.py. Верификаторы GrinSight использовались отдельно при испытании.
+* Встроенная проверка всех четырёх файлов выполняется командой ниже. Передайте путь к любому из четырёх файлов. Верификатор найдёт остальные по имени. VERIFY.html описывает прежние учебные режимы. Они используют другую версию M5 и не подходят для проверки сетевого набора.
+
+## English
+
+**Start.** Extract the complete archive. Keep runtime, data and licenses next to the launcher. Use GSZKR-Point-Maker.exe with .NET Framework 4.8 on Windows x64 or ./GSZKR-Point-Maker with GTK 3 on Linux x64. Select the same network on both machines and click **Update and share**. Auto uses CUDA on a supported NVIDIA sm_89 card or falls back to CPU. Proving can take days. A verified set stays available while the next one is being calculated. Stop or close the node window to stop serving and announcing.
+
+**Get from peer.** Wait for the online count. The log shows responding GSZKR nodes and their advertised v2 and v1 heights. Zero means no v1 set. Click **Get from peer**. The receiver orders sources by claimed work and height and may try up to five. It checks all four files, their pinned proof images and header binding before publishing a separate Received-… folder under the node directory. Open folder shows it. Downloads never replace local prover state. A responding peer is not a proof of chain selection. Old clients continue to work by direct address.
+
+**LAN** is the default. It uses UDP multicast 239.255.194.51 port 19452 with TTL 1 every eight seconds and TCP 19451 on the private IPv4 route. The first three IPv4 octets must match. Wi-Fi isolation, VPNs, multicast restrictions and firewalls can prevent discovery. Without a private route the node falls back to loopback. Restart it when LAN is ready. Prover updates still require outbound Grin connections.
+
+**Internet** requires confirmation. The node publishes its public IPv4 address and TCP port on Mainline DHT. Participants can see your IP and participation. The public listener binds all IPv4 interfaces. Discovery requires DNS and UDP. Proof files travel directly over unencrypted TCP. Public serving needs inbound TCP 19451. No router setup, NAT traversal or relay is provided. Two unreachable hosts cannot connect to one another. DHT announcements may outlive the app.
+
+**Start node at sign-in** is off by default. Choose network and device before checking it. Internet mode requires separate consent. At the next desktop sign-in the normal visible update and share window opens. Windows uses a current-user Startup shortcut. Linux uses XDG desktop autostart. Uncheck to remove the entry. Uncheck before moving the program, or uncheck and recheck to change the saved options. Stop only ends the current session.
+
+**Updates and compatibility.** The bundled proofs start at 4,149,868. The update target is the Grin peer median minus 2,880 rounded down to a multiple of 720. The manual 5,100-block suggestion is separate. GSZKR v2 supports incremental M6. Older v1 clients get the last compatible set in run mode. Retain changes.bin and changes.sha256 for continuation. A received set alone can be served but cannot resume proving. See [earlier timing scenarios](ESTIMATES-0.4.4.md#english). This is an unsigned experimental kit.
+
+## CLI
+
+Windows PowerShell
+
+```powershell
+.\runtime\cpu.exe --node find lan
+.\runtime\cpu.exe --node receive lan .\received
+.\runtime\cpu.exe --node check .\data\node\base.gsz
+.\runtime\cpu.exe --node serve lan
+```
+
+Linux
+
+```sh
+./runtime/point-worker --node find lan
+./runtime/point-worker --node receive lan ./received
+./runtime/point-worker --node check data/node/base.gsz
+./runtime/point-worker --node serve lan
+```
+
+**RU.** Укажите новую папку для receive. В командах выше используйте lan для локальной сети, internet для публичного режима или local для двух процессов на одном ПК. Команды find и receive ищут без публикации сервера. Команды serve и run с аргументом internet публикуют адрес без графического подтверждения. Для ручной раздачи без объявлений по-прежнему доступен явный адрес. Для старого клиента есть receive-v1 с адресом.
+
+**EN.** Choose a new destination for receive. Use lan, internet or local for same-PC testing. The find and receive commands only look for peers. The serve and run commands with the internet keyword opt into public announcements without a GUI prompt. An explicit bind address disables discovery. Use receive-v1 with an explicit address for an older server.
