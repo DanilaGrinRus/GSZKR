@@ -1,4 +1,24 @@
-GSZKR Point Maker 0.4.2   /   Grin Mainnet   /   Linux x86-64
+GSZKR Point Maker 0.4.3   /   Grin Mainnet   /   Linux x86-64
+УЗЕЛ 0.4.3  ·  Все точки Mainnet
+Распакуйте весь архив и запустите GSZKR-Point-Maker.
+Нажмите «Обновлять и раздавать» вверху. По умолчанию выбран LAN.
+В окне появятся текущая высота раздачи, адрес TCP и журнал. Сначала
+раздаётся проверенный набор. После расчёта приложение заменит его целиком.
+Адрес укажите в GrinSight как источник GSZKR. Режим «Интернет» открывает
+доступ к файлам всем, кто может подключиться к TCP 19451. Доступ извне
+не настраивается автоматически. Долгий расчёт может занять дни и дольше.
+Кнопка «Остановить» закрывает порт. Сохранённые шаги остаются.
+Инструкция и проверка — GUIDE-0.4.3.md и TEST-0.4.3-RU.md.
+
+PROOF NODE 0.4.3  ·  All Mainnet points
+Extract everything, run GSZKR-Point-Maker and click Update and share.
+LAN is the default. The status window shows the verified height, endpoint
+and transfers. Add the endpoint in GrinSight as a GSZKR source. Internet
+mode serves public points to anyone who can reach TCP 19451. You supply
+routing. Proofs can take days or longer. Stop closes the listener. Restart
+to resume from saved progress. See GUIDE-0.4.3.md for the CLI and checks.
+
+РУЧНЫЕ ТЕСТЫ  ·  MANUAL EXAMPLES  ·  1 / 2 / 1 + 2
 Русский   ·   English below
 
 1. Распакуйте tar.gz и запустите ./GSZKR-Point-Maker. Нужна GTK 3.

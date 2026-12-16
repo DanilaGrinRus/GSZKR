@@ -171,7 +171,7 @@ impl History {
         ]
         .concat()
     }
-    fn context(&self, framing: bool) -> Vec<u8> {
+    pub(super) fn context(&self, framing: bool) -> Vec<u8> {
         let peaks = &self.window.front().unwrap().1;
         let mut out = vec![peaks.len() as u8, self.window.len() as u8];
         for p in peaks {

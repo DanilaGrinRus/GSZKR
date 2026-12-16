@@ -1,5 +1,9 @@
 # GSZKR — ZK proof of the Grin header history
 
+## Point Maker 0.4.3 · Mainnet proof node
+
+Click **Update and share** to serve verified points and update them from Grin peers. The node builds M3, M5, M5.1 and M6. GSZKR v1 serves M3, M5 and M6 by explicit address. A GSZKR 0.4.3 client can also request M5.1. A spend can require extensive M6 recomputation. [Guide](point-maker-win/GUIDE-0.4.3.md#english) · [Test log](point-maker-win/TEST-0.4.3-RU.md) · [Build](point-maker-win/README.md)
+
 ## Point Maker 0.4.2 · Grin Mainnet
 
 [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Linux-x64.tar.gz) · [Guide](point-maker-win/GUIDE-0.4.2.md) · [Test log (RU)](point-maker-win/TEST-0.4.2-RU.md) · [Test points and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-evidence.zip) · [Checksums](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-SHA256SUMS.txt) · [Build instructions](point-maker-win/README.md)

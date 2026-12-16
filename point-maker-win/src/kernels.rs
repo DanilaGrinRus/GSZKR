@@ -32,7 +32,7 @@ pub fn reference(root: &Path) -> Result<Vec<Vec<u8>>> {
     Ok(headers)
 }
 
-fn bound(n: u64, root: [u8; 32], h: &[u8]) -> Result<()> {
+pub(super) fn bound(n: u64, root: [u8; 32], h: &[u8]) -> Result<()> {
     ensure!(
         n > 0
             && n <= u64::MAX / 2
@@ -82,7 +82,7 @@ pub fn audit(root: &Path, path: &Path, history: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn pack(state: &Kernels, receipt: &Receipt) -> Result<Vec<u8>> {
+pub(super) fn pack(state: &Kernels, receipt: &Receipt) -> Result<Vec<u8>> {
     let mut container = b"GRINKP1\0".to_vec();
     container.extend(&receipt.journal.bytes);
     container.extend(bincode::serialize(receipt)?);
@@ -122,7 +122,7 @@ pub fn recover(root: &Path, n: u64, hash: [u8; 32]) -> Result<History> {
     Ok(state)
 }
 
-fn append(state: &mut Kernels, raw: &[u8], h: &[u8]) -> Result<()> {
+pub(super) fn append(state: &mut Kernels, raw: &[u8], h: &[u8]) -> Result<()> {
     ensure!(!raw.is_empty() && raw.len() % KERNEL == 0, "kernel length");
     for k in raw.chunks_exact(KERNEL) {
         ensure!(state.push(k), "kernel signature at block {}", num(h, 2));

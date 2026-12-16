@@ -7,6 +7,7 @@
 #include "driver.h"
 
 static gboolean auditing,querying,absolute,tip_failed;
+static GtkWidget *share,*public_node;
 static GtkWidget *height_panel,*height_btn,*goal_entry,*tip_text,*reason;
 static guint64 network,previous_target,plan_start,checkpoint;
 static gchar *resume_file;
@@ -73,6 +74,7 @@ static void render_tip(void){
     LABEL(reason,T("Снимок PIBD отстаёт от вершины. Отступ 5 100 блоков (≈ 85 ч) оставляет точку до снимка с запасом на реорганизации. Цель можно изменить.","A 5,100-block margin (≈85 h) places the point before the recent PIBD snapshot and allows for reorgs. You can edit the target."));
 }
 static void show_saved(void){
+    gtk_widget_set_sensitive(share,!busy&&!querying);
     gtk_widget_set_visible(more,saved && !busy);
     gtk_widget_set_visible(verify_button,!busy && !querying && !saved && !scratch());
     gtk_widget_set_sensitive(inputs,!busy);gtk_widget_set_sensitive(lang,!busy);
@@ -132,6 +134,10 @@ static void scope_changed(void){
 static void render(void){
     gboolean was_absolute=absolute;
     int i=MAX(0,ACTIVE(amount));
+    BTN(public_node,T("Интернет","Internet"));
+    gtk_widget_set_tooltip_text(public_node,T("Включить раздачу всем на TCP 19451. Без галочки доступ только из LAN.","Serve all IPv4 interfaces on TCP 19451. Unchecked means LAN only."));
+    BTN(share,T("Обновлять и раздавать","Update and share"));
+    gtk_widget_set_tooltip_text(share,T("Все точки Mainnet · TCP 19451 · Расчёт может занять дни","All Mainnet proofs · TCP 19451 · Proving may take days"));
     BTN(lang,ru?"EN":"RU");
     int old=proof_mode();filling=TRUE;
     GtkComboBoxText *list=GTK_COMBO_BOX_TEXT(scope);
@@ -367,6 +373,7 @@ static GtkWidget *label(GtkWidget *p,const gchar *s,const gchar *name,gboolean e
 static GtkWidget *button(GtkWidget *p,const gchar *name,GCallback fn){
     GtkWidget *w=add(p,gtk_button_new(),name,FALSE);g_signal_connect(w,"clicked",fn,NULL);return w;
 }
+#include "node.h"
 int main(int argc,char **argv){
     gchar *self=g_file_read_link("/proc/self/exe",NULL);if(!self)return 1;
     gchar *root=g_path_get_dirname(self);driver=g_build_filename(root,"runtime","point-driver",NULL);
@@ -381,6 +388,7 @@ int main(int argc,char **argv){
     GtkCssProvider *css=gtk_css_provider_new();
     gtk_css_provider_load_from_data(css,
     "window,dialog {background:#101417;} window * {font-family: Sans;color:#f3f6f7;font-size:14px;}"
+    "textview text {background:#191f23;color:#f3f6f7;}"
     "entry {background:#101417;color:white;border:1px solid #44515b;border-radius:6px;}"
     "button, combobox button {border:0;box-shadow:none;background:#283138;padding:9px 13px;border-radius:8px;text-shadow:none;}"
     "button:hover {background:#35434a;} button:disabled {opacity:.65;} #go {background:#d6f66e;color:#141a0d;}"
@@ -393,11 +401,11 @@ int main(int argc,char **argv){
     #else
     win=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     #endif
-    gtk_window_set_title(GTK_WINDOW(win),"GSZKR   /   Point Maker");
+    gtk_window_set_title(GTK_WINDOW(win),"GSZKR   /   Point Maker 0.4.3   /   Grin Mainnet");
     gtk_window_set_default_size(GTK_WINDOW(win),740,-1);gtk_container_set_border_width(GTK_CONTAINER(win),24);
     GtkWidget *v=gtk_box_new(GTK_ORIENTATION_VERTICAL,14);gtk_container_add(GTK_CONTAINER(win),v);
     GtkWidget *row=box(v,TRUE,14,NULL,FALSE);brand=label(row,"GSZKR   /   Point Maker","brand",TRUE);
-    label(row,"Grin Mainnet","lime",FALSE);lang=button(row,NULL,G_CALLBACK(toggle));title=label(v,"","header",FALSE);
+    public_node=add(row,gtk_check_button_new(),NULL,FALSE);share=button(row,NULL,G_CALLBACK(start_node));lang=button(row,NULL,G_CALLBACK(toggle));title=label(v,"","header",FALSE);
     inputs=box(v,FALSE,12,"card",FALSE);row=box(inputs,TRUE,10,NULL,FALSE);
     scope=add(row,gtk_combo_box_text_new(),NULL,TRUE);
     mode=add(row,gtk_combo_box_text_new(),NULL,TRUE);choose=button(row,NULL,G_CALLBACK(browse));

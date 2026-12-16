@@ -4,3 +4,5 @@
 /linux/driver.h
 /linux/src/pins.txt
 __pycache__/
+
+/linux/src/node-pins.txt

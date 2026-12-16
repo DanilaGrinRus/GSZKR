@@ -127,10 +127,16 @@ impl Job {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()?;
-        let (tx, rx) = mpsc::channel();
+        let sharing = args.first() == Some(&"--node");
+        let (tx, rx) = mpsc::sync_channel(128);
         let output = child.stdout.take().unwrap();
         thread::spawn(move || {
             for s in io::BufReader::new(output).lines().map_while(Result::ok) {
+                if sharing {
+                    println!("{s}");
+                    let _ = io::stdout().flush();
+                    continue;
+                }
                 if let Ok(v) = serde_json::from_str::<Value>(&s) {
                     if v["event"].is_string() && tx.send(v).is_err() {
                         break;
@@ -144,7 +150,7 @@ impl Job {
         let mut fetching = false;
         loop {
             if STOP.load(Ordering::Relaxed)
-                || start.elapsed() > timeout
+                || (!sharing && start.elapsed() > timeout)
                 || (fetching && stage.elapsed().as_secs() > 110)
             {
                 // The child leads a private process group containing only this job.
@@ -260,7 +266,7 @@ impl Job {
             },
             "range"
         );
-        self.emit(json!({"event":"begin","version":"0.4.2","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
+        self.emit(json!({"event":"begin","version":"0.4.3","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
         ensure!(
             !audit || (mode != "genesis" && !online),
             "check needs a point and local mode"
@@ -502,7 +508,13 @@ impl Job {
 }
 fn execute() -> Result<i32> {
     let args: Vec<_> = env::args().collect();
-    if !matches!(args.len(), 6..=8) || !matches!(args[1].as_str(), "--json" | "--gui") {
+    let sharing = args.len() == 6
+        && matches!(args[5].as_str(), "lan" | "0.0.0.0:19451")
+        && args[1] == "--proof-node"
+        && matches!(args[3].as_str(), "auto" | "cpu")
+        && matches!(args[4].as_str(), "gui-ru" | "gui-en");
+    if !sharing && (!matches!(args.len(), 6..=8) || !matches!(args[1].as_str(), "--json" | "--gui"))
+    {
         eprintln!("--json OUTPUT COUNT|--height=N|tip|check auto|cpu|cuda live|local [--scope=headers|kernels|headers+kernels] [--genesis|POINT]");
         return Ok(64);
     }
@@ -523,6 +535,26 @@ fn execute() -> Result<i32> {
         saved: None,
         output: PathBuf::new(),
     };
+    if sharing {
+        let dev = if args[3] == "auto" && has_cuda() {
+            "cuda"
+        } else {
+            "cpu"
+        };
+        for line in include_str!("node-pins.txt").lines() {
+            let (sha, path) = line.split_once("  ").context("node pin")?;
+            if digest(&job.root.join(path))? != sha {
+                println!("failure\tSHA-256 mismatch: {path}");
+                return Ok(1);
+            }
+        }
+        println!("device\t{dev}   ·   GSZKR v1");
+        ensure!(Path::new(&args[2]).is_absolute(), "absolute node path");
+        return job.call(
+            false,
+            &["--node", &args[4], "run", dev, &args[2], &args[5], "auto"],
+        );
+    }
     let code = job.run(&args).unwrap_or_else(|e| {
         eprintln!("{e:#}");
         if STOP.load(Ordering::Relaxed) {

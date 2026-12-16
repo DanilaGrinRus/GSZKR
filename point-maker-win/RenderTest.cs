@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 
 internal sealed partial class Maker {
     string capture;
+    bool qaNode;
     int Test(Application app,string[] args) {
         capture=args[1];
         ru=args[2]=="ru";
@@ -19,6 +20,17 @@ internal sealed partial class Maker {
         output=Path.GetFullPath(capture+"-points");
         app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         app.Dispatcher.BeginInvoke(new Action(() => {
+            if(args[3]=="node"){
+                qaNode=true;cpu=true;
+                win.Opacity=0;win.ShowInTaskbar=false;win.Show();
+                var deadline=new System.Windows.Threading.DispatcherTimer();
+                deadline.Interval=TimeSpan.FromSeconds(25);
+                deadline.Tick+=(s,e)=>app.Shutdown(2);
+                deadline.Start();
+                B("Share").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                deadline.Stop();
+                app.Shutdown(File.Exists(capture+".png")?0:1);return;
+            }
             if(args[3]=="height"){
                 Scope(2);Lookup();
                 var ready=new System.Windows.Threading.DispatcherTimer();

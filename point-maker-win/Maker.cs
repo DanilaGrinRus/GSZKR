@@ -15,7 +15,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Row=System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("GSZKR Point Maker")]
-[assembly:AssemblyVersion("0.4.2.0")]
+[assembly:AssemblyVersion("0.4.3.0")]
 
 internal sealed partial class Maker {
     readonly Window win;
@@ -24,7 +24,7 @@ internal sealed partial class Maker {
     readonly DispatcherTimer timer=new DispatcherTimer();
     string output=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GSZKR","Points");
     bool ru=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ru";
-    bool busy,closing,cpu,genesis;
+    bool busy,closing,cpu,genesis,publicNode;
     int scope;
     bool absolute,querying,failed;
     long network;
@@ -79,6 +79,8 @@ internal sealed partial class Maker {
         B("HeightMode").Click+=(s,e)=>Lookup();
         Goal.TextChanged+=(s,e)=>{if(!busy && scope==2){absolute=Goal.Text!="";Reset();}};
         Goal.GotKeyboardFocus+=(s,e)=>{if(!busy && scope==2 && Goal.Text!=""){absolute=true;Reset();}};
+        B("Network").Click+=(s,e)=>{publicNode=!publicNode;Render();};
+        B("Share").Click+=(s,e)=>RunNode();
         B("Both").Click+=(s,e)=>Scope(2);
         B("Extend").Click+=(s,e)=>SetMode(false);
         B("Genesis").Click+=(s,e)=>SetMode(true);
@@ -297,6 +299,13 @@ internal sealed partial class Maker {
         details.AppendLine((string)box.ToolTip);
     }
     void Render(){
+        B("Network").Content=publicNode?L("Интернет","Internet"):"LAN";
+        B("Network").Foreground=Ink(publicNode?amber:white);
+        B("Network").ToolTip=L("Нажмите, чтобы выбрать LAN или все IPv4-интерфейсы. В режиме «Интернет» файлы доступны любому, кто подключится к TCP 19451.",
+            "Toggle LAN or all IPv4 interfaces. In Internet mode anyone reaching TCP 19451 can fetch proofs.");
+        B("Share").Content=L("Обновлять и раздавать","Update and share");
+        B("Share").IsEnabled=!busy && !querying;
+        B("Share").ToolTip=L("Все точки Mainnet · TCP 19451 · Расчёт может занять дни","All Mainnet proofs · TCP 19451 · Proving may take days");
         B("Lang").Content=ru?"EN":"RU";
         T("TitleText").Text=L("Создать точку истории","Create a history point");
         B("Headers").Content=L("1   Заголовки","1   Headers");

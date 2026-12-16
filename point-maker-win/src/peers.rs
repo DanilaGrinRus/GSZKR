@@ -159,7 +159,7 @@ impl Peer {
     }
     fn handshake(&mut self, ip: Ipv4Addr, state: &History) -> Result<u32> {
         use std::hash::{BuildHasher, Hasher};
-        let agent = b"GSZKR Point Maker 0.4.2";
+        let agent = b"GSZKR Point Maker 0.4.3";
         let nonce = std::collections::hash_map::RandomState::new()
             .build_hasher()
             .finish();
@@ -384,9 +384,12 @@ fn retry<T>(operation: &str, mut request: impl FnMut() -> Result<T>) -> Result<T
     }
 }
 pub fn tip() -> Result<u64> {
-    retry("tip", read_tip)
+    retry("tip", || read_tip(false))
 }
-fn read_tip() -> Result<u64> {
+pub fn node_tip() -> Result<u64> {
+    retry("tip", || read_tip(true))
+}
+fn read_tip(node: bool) -> Result<u64> {
     let rx = contacts(&History::genesis()?);
     let mut heights = vec![];
     let mut end = Instant::now() + Duration::from_secs(12);
@@ -399,14 +402,20 @@ fn read_tip() -> Result<u64> {
     let height = median(heights.clone())?;
     super::event(
         "tip",
-        serde_json::json!({"height":height,"target":height-5100,"peers":heights.len(),"samples":heights}),
+        serde_json::json!({"height":height,"target":if node {crate::node::archive(height)} else {height.saturating_sub(5100)},"peers":heights.len(),"samples":heights}),
     );
     Ok(height)
 }
 
 // Protocol v3+ strips input features and omits unused kernel fields.
 // Restore the fixed serialization used for the kernel MMR.
-fn decode(body: &[u8], header: &[u8]) -> Result<Vec<u8>> {
+pub struct Block {
+    pub kernels: Vec<u8>,
+    pub inputs: Vec<[u8; 33]>,
+    // Canonical M6 unspent records (tag, features, commitment, proof).
+    pub outputs: Vec<Vec<u8>>,
+}
+fn decode(body: &[u8], header: &[u8]) -> Result<Block> {
     let mut rem = body;
     ensure!(split(&mut rem, header.len())? == header, "wrong block");
     let counts = split(&mut rem, 24)?;
@@ -418,12 +427,18 @@ fn decode(body: &[u8], header: &[u8]) -> Result<Vec<u8>> {
             && ins + 21 * outs + 3 * ks <= 40000,
         "body weight"
     );
-    split(&mut rem, ins as usize * 33)?;
+    let inputs = split(&mut rem, ins as usize * 33)?
+        .chunks_exact(33)
+        .map(|c| c.try_into().unwrap())
+        .collect();
+    let mut outputs = Vec::new();
     for _ in 0..outs {
-        split(&mut rem, 34)?;
+        let mut item = vec![0];
+        item.extend(split(&mut rem, 34)?);
         let len = num(split(&mut rem, 8)?, 0);
         ensure!(len <= 5134, "output proof size");
-        split(&mut rem, len as usize)?;
+        item.extend(split(&mut rem, len as usize)?);
+        outputs.push(item);
     }
     let mut raw = Vec::new();
     for _ in 0..ks {
@@ -442,7 +457,11 @@ fn decode(body: &[u8], header: &[u8]) -> Result<Vec<u8>> {
         raw.extend(k);
     }
     ensure!(rem.is_empty(), "trailing block data");
-    Ok(raw)
+    Ok(Block {
+        kernels: raw,
+        inputs,
+        outputs,
+    })
 }
 
 pub struct Archive<'a> {
@@ -459,6 +478,9 @@ impl<'a> Archive<'a> {
         }
     }
     pub fn kernels(&mut self, h: &[u8], accept: impl Fn(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
+        Ok(self.block(h, |b| accept(&b.kernels))?.kernels)
+    }
+    pub fn block(&mut self, h: &[u8], accept: impl Fn(&Block) -> Result<()>) -> Result<Block> {
         let mut next = false;
         retry("archive", || {
             if next {
@@ -468,7 +490,7 @@ impl<'a> Archive<'a> {
             self.download(h, &accept)
         })
     }
-    fn download(&mut self, h: &[u8], accept: impl Fn(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
+    fn download(&mut self, h: &[u8], accept: impl Fn(&Block) -> Result<()>) -> Result<Block> {
         let height = num(h, 2);
         let end = Instant::now() + Duration::from_secs(45);
         loop {
@@ -481,7 +503,7 @@ impl<'a> Archive<'a> {
                     .with_context(|| {
                         format!("no archive peer supplied verified kernels for block {height}")
                     })?;
-                if caps & 32 == 0 || tip < height {
+                if tip < height || (caps & 32 == 0 && tip - height > 9_000) {
                     continue;
                 }
                 p
@@ -490,7 +512,7 @@ impl<'a> Archive<'a> {
             p.end = end.min(Instant::now() + Duration::from_secs(14));
             p.budget = 3 * 1024 * 1024;
             let before = p.bytes;
-            let mut request = || -> Result<Vec<u8>> {
+            let mut request = || -> Result<Block> {
                 p.send(10, &id(h))?;
                 let raw = decode(&p.receive(11, self.state)?, h)?;
                 accept(&raw)?;
@@ -525,7 +547,7 @@ mod tests {
         frame[23] = 1;
         frame.push(1);
         frame.extend([0; 97]);
-        assert_eq!(decode(&frame, &[]).unwrap().len(), 114);
+        assert_eq!(decode(&frame, &[]).unwrap().kernels.len(), 114);
         frame.push(0);
         assert!(decode(&frame, &[]).is_err());
         frame[0] = 255;

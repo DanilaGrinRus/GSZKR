@@ -1,5 +1,9 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Point Maker 0.4.3 · Узел доказательств Mainnet
+
+Нажмите **«Обновлять и раздавать»**. Узел получает данные от пиров Grin, обновляет M3, M5, M5.1 и M6. По GSZKR v1 доступны M3, M5 и M6 по указанному адресу. Клиент GSZKR 0.4.3 дополнительно получает M5.1. Расход старого выхода может потребовать длительного пересчёта M6. [Инструкция](point-maker-win/GUIDE-0.4.3.md) · [Журнал испытаний](point-maker-win/TEST-0.4.3-RU.md) · [Сборка](point-maker-win/README.md)
+
 ## Point Maker 0.4.2 · Grin Mainnet
 
 [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Linux-x64.tar.gz) · [Инструкция](point-maker-win/GUIDE-0.4.2.md) · [Журнал испытаний](point-maker-win/TEST-0.4.2-RU.md) · [Примеры и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-evidence.zip) · [Контрольные суммы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-SHA256SUMS.txt) · [Сборка](point-maker-win/README.md)

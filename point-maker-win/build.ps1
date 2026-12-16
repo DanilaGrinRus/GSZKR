@@ -9,7 +9,8 @@ $fx=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $generated=Join-Path $PSScriptRoot 'build'
 New-Item -ItemType Directory -Path $generated -Force | Out-Null
 $hashes=@('internal static class Pins { public static readonly System.Collections.Generic.Dictionary<string,string> Sha = new System.Collections.Generic.Dictionary<string,string> {')
-foreach($file in @("runtime/msvcp140.dll","runtime/vcruntime140.dll","runtime/vcruntime140_1.dll","runtime/cpu.exe","runtime/cuda.exe","runtime/check.exe","runtime/verify.exe","data/batch.elf","data/join.elf","data/early.headers","data/early.kernels","data/base62.gspoint","data/base62.gskpoint","data/kernel_batch.elf","data/kernel_join.elf","data/GrinSight-Mainnet-4134220.gsz")) {
+$node = @("data/node/base.gsz","data/node/base.gskpoint","data/node/base.gsk51","data/node/base.gsrpoint","data/node/history51.elf","data/node/join51.elf","data/node/kernel_batch.elf","data/node/kernel_join.elf","data/node/rangeproof_leaf.elf","data/node/rangeproof_join.elf","data/node/prefixes.bin","data/node/rangeproofs.dump")
+foreach($file in $node + @("runtime/msvcp140.dll","runtime/vcruntime140.dll","runtime/vcruntime140_1.dll","runtime/cpu.exe","runtime/cuda.exe","runtime/check.exe","runtime/verify.exe","data/batch.elf","data/join.elf","data/early.headers","data/early.kernels","data/base62.gspoint","data/base62.gskpoint","data/kernel_batch.elf","data/kernel_join.elf","data/GrinSight-Mainnet-4134220.gsz")) {
     $path=Join-Path $bin $file
     if($QA -and $file -eq 'runtime/cuda.exe' -and !(Test-Path -LiteralPath $path)) {continue}
     $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -44,7 +45,7 @@ $opts = @('/nologo','/target:winexe','/optimize+','/platform:x64','/codepage:650
     "/reference:$fx\WPF\PresentationCore.dll","/reference:$fx\System.Xaml.dll",
     "/reference:$fx\System.Web.Extensions.dll","$pins",
     "/resource:$PSScriptRoot\Window.xaml,layout",
-    "$PSScriptRoot\Maker.cs","$PSScriptRoot\Flow.cs")
+    "$PSScriptRoot\Maker.cs","$PSScriptRoot\Flow.cs","$PSScriptRoot\Node.cs")
 if ($QA) {
     $opts += @('/define:QA',"$PSScriptRoot\RenderTest.cs")
     $exe = Join-Path $bin 'PointMakerQA.exe'
