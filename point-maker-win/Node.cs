@@ -13,7 +13,7 @@ internal sealed partial class Maker {
         var dir=Path.Combine(output,"Node");
         var panel=new StackPanel{Margin=new Thickness(24)};
         var dialog=new Window{
-            Title="GSZKR   /   Mainnet   /   0.4.3",Owner=win,Content=panel,
+            Title="GSZKR   /   Mainnet   /   0.4.4",Owner=win,Content=panel,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Background=win.Background,Foreground=win.Foreground,FontFamily=win.FontFamily,
             Width=674,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.CanMinimize
@@ -38,8 +38,8 @@ internal sealed partial class Maker {
         panel.Children.Add(log);
         panel.Children.Add(new TextBlock{Margin=new Thickness(0,13,0,14),Foreground=Ink(quiet),TextWrapping=TextWrapping.Wrap,
             Text=publicNode?L("Открыто на всех IPv4-интерфейсах. Для доступа извне нужен доступный адрес и порт TCP 19451. Адрес 0.0.0.0 указывает на привязку, его нельзя указывать как адрес пира.",
-            "Listening on all IPv4 interfaces. Other peers need your reachable IP and TCP port 19451. Do not enter 0.0.0.0 as a peer."):L("В GrinSight укажите адрес выше. GrinSight получает M3, M5 и M6. GSZKR 0.4.3 также получает M5.1. Закрытие окна остановит расчёт и раздачу.",
-            "Use the address above in GrinSight. GrinSight requests M3, M5 and M6. GSZKR 0.4.3 also requests M5.1. Closing this window stops proving and sharing.")});
+            "Listening on all IPv4 interfaces. Other peers need your reachable IP and TCP port 19451. Do not enter 0.0.0.0 as a peer."):L("GSZKR 0.4.4 получает все четыре точки по v2. Для GrinSight доступен последний совместимый набор v1. Его высота указана в журнале. Закрытие окна остановит узел.",
+            "GSZKR 0.4.4 receives all four points via v2. GrinSight receives the last compatible v1 set. See the log for its height. Closing this window stops the node.")});
         var actions=new DockPanel{LastChildFill=false};
         panel.Children.Add(actions);
         var style=(Style)win.FindResource(typeof(Button));

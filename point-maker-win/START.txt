@@ -1,22 +1,24 @@
-GSZKR Point Maker 0.4.3   /   Grin Mainnet   /   Windows x64
-УЗЕЛ 0.4.3  ·  Все точки Mainnet
+GSZKR Point Maker 0.4.4   /   Grin Mainnet   /   Windows x64
+УЗЕЛ 0.4.4  ·  Все точки Mainnet
 Распакуйте весь архив и запустите GSZKR-Point-Maker.
 Нажмите «Обновлять и раздавать» вверху. По умолчанию выбран LAN.
 В окне появятся текущая высота раздачи, адрес TCP и журнал. Сначала
 раздаётся проверенный набор. После расчёта приложение заменит его целиком.
-Адрес укажите в GrinSight как источник GSZKR. Режим «Интернет» открывает
-доступ к файлам всем, кто может подключиться к TCP 19451. Доступ извне
-не настраивается автоматически. Долгий расчёт может занять дни и дольше.
+Новый набор M6 принимает GSZKR 0.4.4 по v2. GrinSight получает
+предыдущий совместимый набор v1. Обе высоты указаны в журнале.
+Режим «Интернет» открывает файлы всем, кто может подключиться к TCP 19451.
+Внешний доступ настраивается вручную. Долгий расчёт может занять дни и дольше.
 Кнопка «Остановить» закрывает порт. Сохранённые шаги остаются.
-Инструкция и проверка — GUIDE-0.4.3.md и TEST-0.4.3-RU.md.
+Инструкция и проверка — GUIDE-0.4.4.md и TEST-0.4.4-RU.md.
 
-PROOF NODE 0.4.3  ·  All Mainnet points
+PROOF NODE 0.4.4  ·  All Mainnet points
 Extract everything, run GSZKR-Point-Maker and click Update and share.
 LAN is the default. The status window shows the verified height, endpoint
-and transfers. Add the endpoint in GrinSight as a GSZKR source. Internet
-mode serves public points to anyone who can reach TCP 19451. You supply
-routing. Proofs can take days or longer. Stop closes the listener. Restart
-to resume from saved progress. See GUIDE-0.4.3.md for the CLI and checks.
+and transfers. GSZKR 0.4.4 gets the latest set over v2.
+GrinSight gets the last compatible v1 set. Check both heights.
+Internet mode serves public points to anyone who can reach TCP 19451.
+You supply routing. Proofs can take days or longer. Stop closes the listener. Restart
+to resume from saved progress. See GUIDE-0.4.4.md for the CLI and checks.
 
 РУЧНЫЕ ТЕСТЫ  ·  MANUAL EXAMPLES  ·  1 / 2 / 1 + 2
 Русский   ·   English below

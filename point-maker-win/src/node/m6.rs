@@ -22,6 +22,10 @@ pub const JOIN_IMAGE: [u8; 32] = [
     161, 149, 75, 238, 61, 33, 133, 181, 106, 201, 14,
 ];
 
+pub const TRANSITION_IMAGE: [u8; 32] = [
+    223, 111, 37, 107, 71, 81, 150, 170, 240, 187, 77, 55, 253, 12, 121, 74, 106, 247, 151, 159,
+    158, 165, 224, 41, 160, 200, 234, 230, 223, 221, 22, 143,
+];
 const STATE: usize = 144;
 const JOURNAL: usize = 8 + 32 + 2 * STATE;
 const MAX_RECEIPT: usize = 2 * 1024 * 1024;
@@ -125,25 +129,41 @@ fn empty_state() -> [u8; STATE] {
     state
 }
 
-fn image_words() -> [u32; 8] {
+fn image_words(image: &[u8; 32]) -> [u32; 8] {
     core::array::from_fn(|i| {
-        u32::from_le_bytes(JOIN_IMAGE[4 * i..4 * i + 4].try_into().expect("4 bytes"))
+        u32::from_le_bytes(image[4 * i..4 * i + 4].try_into().expect("4 bytes"))
     })
 }
 
 /// Verify a receipt container against the pinned join program.
-pub fn verify(container: &[u8]) -> Result<VerifiedOutputs, VerifyError> {
+fn verify(container: &[u8], transition: bool) -> Result<VerifiedOutputs, VerifyError> {
     if container.len() <= 8 + JOURNAL
         || container.len() > MAX_CONTAINER_BYTES
-        || &container[..8] != b"GRINRC1\0"
+        || &container[..8]
+            != if transition {
+                b"GRINRC2\0"
+            } else {
+                b"GRINRC1\0"
+            }
     {
         return Err(VerifyError::Format);
     }
     let (journal, receipt) = container[8..].split_at(JOURNAL);
-    if &journal[..8] != b"GRINRR1\0" {
+    let image = if transition {
+        TRANSITION_IMAGE
+    } else {
+        JOIN_IMAGE
+    };
+    if &journal[..8]
+        != if transition {
+            super::bridge::DOMAIN
+        } else {
+            b"GRINRR1\0"
+        }
+    {
         return Err(VerifyError::Format);
     }
-    if journal[8..40] != JOIN_IMAGE {
+    if journal[8..40] != image {
         return Err(VerifyError::Image);
     }
     if journal[40..40 + STATE] != empty_state() {
@@ -194,7 +214,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedOutputs, VerifyError> {
             ));
         }
         decoded
-            .verify(image_words())
+            .verify(image_words(&image))
             .map_err(|_| VerifyError::Proof("verification failed".into()))
     })
     .map_err(|_| VerifyError::Proof("invalid receipt encoding".into()))??;
@@ -358,7 +378,10 @@ fn check_parts(state: &VerifiedOutputs, body: &[u8], bitmap: &[u8]) -> Result<()
 /// `GRINRPT1 | container length u32 | container | body length u32 | state body | bitmap`.
 pub fn open_point(bytes: &[u8]) -> Result<RangeProofPoint, VerifyError> {
     let mut reader = Reader(bytes);
-    if bytes.len() > MAX_POINT_BYTES || reader.take(8)? != b"GRINRPT1" {
+    let transition = bytes.starts_with(b"GRINRPT2");
+    if bytes.len() > MAX_POINT_BYTES
+        || reader.take(8)? != if transition { b"GRINRPT2" } else { b"GRINRPT1" }
+    {
         return Err(VerifyError::Format);
     }
     let container = reader.field(MAX_CONTAINER_BYTES)?;
@@ -367,7 +390,7 @@ pub fn open_point(bytes: &[u8]) -> Result<RangeProofPoint, VerifyError> {
     if bitmap.len() > MAX_BITMAP {
         return Err(VerifyError::Format);
     }
-    let outputs = verify(container)?;
+    let outputs = verify(container, transition)?;
     check_parts(&outputs, body, bitmap)?;
     Ok(RangeProofPoint {
         outputs,

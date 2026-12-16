@@ -3,6 +3,7 @@
 use super::*;
 use grin_kernel_core::Kernels;
 use std::{fs, sync::Arc};
+mod bridge;
 mod history51;
 mod m5;
 mod m6;
@@ -11,6 +12,7 @@ mod ranges;
 mod service;
 mod state;
 pub(crate) mod status;
+mod transition;
 mod wire;
 use service::save;
 
@@ -131,14 +133,26 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             ranges::inventory(root,&seed,&programs)?;
         }
         [op,path] if op=="check"=>{Points::open(Path::new(path),tools)?;}
+        [op,n] if op=="preview"=>{
+            let n=n.parse::<usize>()?;
+            ensure!((1..=64).contains(&n),"preview supports 1..64 blocks");
+            let p=Points::open(&base,tools)?;
+            let (headers,blocks)=fetch(&p.state,&p.kernels,n)?;
+            let mut d=ranges::Ledger::open(root)?;
+            let mut changes=vec![];
+            ranges::record(&mut changes,&blocks);
+            let first=d.apply(&changes,n as u64)?;
+            d.check(headers.last().context("empty preview")?)?;
+            event("preview",json!({"height":BASE+n as u64,"first_changed":first,"spends":blocks.iter().map(|b| b.inputs.len()).sum::<usize>()}));
+        }
         [op] if op=="sample"=>{
             let points=Points::open(&base,tools)?;
             fetch(&points.state,&points.kernels,1)?;
         }
-        [op,addr,out] if op=="receive"=>wire::receive(addr.parse()?,Path::new(out),tools)?,
+        [op,addr,out] if op=="receive" || op=="receive-v1"=>wire::receive(addr.parse()?,Path::new(out),tools,op=="receive-v1")?,
         [op,listen,..] if op=="serve" && args.len()<=3=>{
             let p=Points::open(args.get(2).map(Path::new).unwrap_or(&base),tools)?;
-            let _server=wire::start(listen,p)?;
+            let _server=wire::start(listen,p,None)?;
             loop{std::thread::park()}
         }
         [op,dev,dir,addr,goal] if op=="run"||op=="once"=>{
@@ -152,7 +166,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
             return service::run(tools,&programs,&prover,Path::new(dir),addr,goal,op=="once");
         }
-        _=>anyhow::bail!("--node check STEM | inventory | sample | receive ADDRESS NEW_DIRECTORY | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
+        _=>anyhow::bail!("--node check STEM | inventory | sample | preview N | receive|receive-v1 ADDRESS NEW_DIRECTORY | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
     }
     Ok(())
 }

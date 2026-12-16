@@ -48,7 +48,7 @@ static void start_node(void){
     if(!trusted()){LABEL(status,T("Проверьте runtime","Check runtime"));return;}
     g_autofree gchar *dir=g_build_filename(output,"Node",NULL);
     if(g_mkdir_with_parents(dir,0700)){LABEL(status,T("Папка недоступна","Output directory unavailable"));return;}
-    proof_dialog=gtk_dialog_new_with_buttons("GSZKR   /   Mainnet   /   0.4.3",GTK_WINDOW(win),GTK_DIALOG_MODAL,
+    proof_dialog=gtk_dialog_new_with_buttons("GSZKR   /   Mainnet   /   0.4.4",GTK_WINDOW(win),GTK_DIALOG_MODAL,
         T("Открыть папку","Open folder"),1,T("Остановить","Stop"),GTK_RESPONSE_CLOSE,NULL);
     gtk_window_set_default_size(GTK_WINDOW(proof_dialog),650,440);
     GtkWidget *v=box(gtk_dialog_get_content_area(GTK_DIALOG(proof_dialog)),FALSE,12,NULL,TRUE);
@@ -66,8 +66,8 @@ static void start_node(void){
     gtk_container_add(GTK_CONTAINER(scroll),report);
     gboolean shared=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(public_node));
     GtkWidget *help=label(v,shared?T("Все IPv4-интерфейсы. Укажите доступный IP и порт 19451. Адрес 0.0.0.0 нельзя использовать для подключения.",
-        "All IPv4 interfaces. Peers need a reachable IP and port 19451. Do not enter 0.0.0.0 as a peer."):T("В GrinSight укажите адрес выше. GrinSight получает M3, M5 и M6. GSZKR 0.4.3 также получает M5.1. Закрытие окна остановит узел.",
-        "Use the address above in GrinSight. GrinSight requests M3, M5 and M6. GSZKR 0.4.3 also requests M5.1. Closing this window stops the node."),"dim",FALSE);
+        "All IPv4 interfaces. Peers need a reachable IP and port 19451. Do not enter 0.0.0.0 as a peer."):T("GSZKR 0.4.4 получает все четыре точки по v2. Для GrinSight доступен последний совместимый набор v1. Его высота указана в журнале. Закрытие окна остановит узел.",
+        "GSZKR 0.4.4 receives all four points via v2. GrinSight receives the last compatible v1 set. See the log for its height. Closing this window stops the node."),"dim",FALSE);
     gtk_label_set_line_wrap(GTK_LABEL(help),TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(help),72);
     gtk_widget_show_all(proof_dialog);

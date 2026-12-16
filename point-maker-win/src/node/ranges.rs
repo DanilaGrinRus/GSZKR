@@ -257,10 +257,11 @@ fn cached<'a>(mut raw: &'a [u8], seed: &'a [u8], prev: &'a [u8]) -> Result<Vec<C
 }
 
 fn pack(s: &State, bitmap: &[u8], r: &Receipt) -> Result<Vec<u8>> {
-    let mut b = b"GRINRC1\0".to_vec();
+    let v2 = r.journal.bytes.starts_with(bridge::DOMAIN);
+    let mut b = if v2 { b"GRINRC2\0" } else { b"GRINRC1\0" }.to_vec();
     b.extend(&r.journal.bytes);
     b.extend(bincode::serialize(r)?);
-    let mut point = b"GRINRPT1".to_vec();
+    let mut point = if v2 { b"GRINRPT2" } else { b"GRINRPT1" }.to_vec();
     point.extend((b.len() as u32).to_be_bytes());
     point.extend(b);
     let body = s.body();
@@ -270,12 +271,9 @@ fn pack(s: &State, bitmap: &[u8], r: &Receipt) -> Result<Vec<u8>> {
     Ok(point)
 }
 pub(super) struct Plan<'a> {
-    pub root: &'a Path,
     pub cache: &'a Path,
-    pub seed: &'a Points,
     pub previous: &'a Points,
     pub ledger: Ledger,
-    pub from_seed: u64,
     pub changed: u64,
     pub header: &'a [u8],
 }
@@ -285,53 +283,49 @@ impl Plan<'_> {
         let height = num(self.header, 2);
         let d = &self.ledger;
         let changed = self.changed;
-        let from_seed = self.from_seed;
         let previous = m6::open_point(&old.ranges)?;
-        let bound = if changed >= previous.outputs().leaves() {
-            changed
-        } else {
+        let boundary = previous.outputs().leaves();
+        let transition = changed < boundary || old.ranges.starts_with(b"GRINRPT2");
+        if changed < boundary {
             ensure!(
                 previous.covers(changed),
-                "spend absent from the verified bitmap"
+                "spend absent from previous bitmap"
             );
-            changed.min(from_seed)
-        };
+        }
         event(
             "snapshot",
             json!({"height":height,"unspent":d.live.len(),"leaves":d.count,"first_changed":changed}),
         );
         let bitmap = d.check(self.header)?;
-        let raw = read(&self.root.join("data/node/prefixes.bin"), 80_000_000)?;
-        ensure!(
-            sha(&raw) == "df0229e0fa8e00193d2271a6924562a041c3e57e66366b1265dacb4796ff69f1",
-            "prefix cache"
-        );
-        let list = cached(&raw, &self.seed.ranges, &old.ranges)?;
+        // Rebuild the old prefix from local public data with spending
+        // applied. Only newly appended leaves require new Bulletproof work.
         let mut s = State::empty();
-        let mut merged = None;
         let mut i = 0;
-        while let Some(item) = list
-            .iter()
-            .filter(|e| e.start() == s.leaves() && e.end() <= bound)
-            .max_by_key(|e| e.end())
-        {
-            let before = s.committed();
-            while s.leaves() < item.end() {
-                ensure!(i + 1 < d.ends.len(), "prefix past end");
-                d.step(i, &mut s, None, None)?;
-                i += 1;
-            }
-            let n = item.j.len();
-            ensure!(
-                item.j[n - 288..n - 144] == before && item.j[n - 144..] == s.committed(),
-                "prefix mismatch"
-            );
-            let r = item.load(programs)?;
-            merged = Some(match merged {
-                None => r,
-                Some(left) => pair(prover, &programs.rj, left, r, b"GRINRR1\0", 144)?,
-            });
+        while s.leaves() < boundary {
+            ensure!(i + 1 < d.ends.len(), "short M6 prefix");
+            d.step(i, &mut s, None, None)?;
+            i += 1;
         }
+        ensure!(s.leaves() == boundary && d.count > boundary, "bad M6 cut");
+        let mut merged = None;
+        let bridge = if transition {
+            Some(transition::Prepared::new(
+                programs,
+                &old.ranges,
+                &s,
+                &bitmap,
+            )?)
+        } else {
+            // All previous leaves have identical status. This exact prefix
+            // can still be extended by a compatible v1 join.
+            let c = field(&mut &old.ranges[8..])?;
+            ensure!(
+                c.len() > 336 && c[192..336] == s.committed(),
+                "previous M6 prefix mismatch"
+            );
+            merged = Some(load_proof(&c[336..], &c[8..336], &programs.rj)?);
+            None
+        };
         event(
             "prefix",
             json!({"leaves":s.leaves(),"total":d.count,"remaining_outputs":d.live.len() as u64-num(&s.committed(),104)}),
@@ -364,7 +358,13 @@ impl Plan<'_> {
                 Some(left) => pair(prover, &programs.rj, left, r, b"GRINRR1\0", 144)?,
             });
         }
-        let result = pack(&s, &bitmap, &merged.context("empty range")?)?;
+        let suffix = merged.context("empty range")?;
+        let final_receipt = if let Some(t) = bridge {
+            t.seal(programs, prover, suffix)?
+        } else {
+            suffix
+        };
+        let result = pack(&s, &bitmap, &final_receipt)?;
         let p = m6::open_point(&result)?;
         ensure!(
             p.outputs().matches_header(

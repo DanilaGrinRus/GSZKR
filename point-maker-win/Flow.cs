@@ -368,7 +368,7 @@ internal sealed class Flow {
             if(Directory.Exists(job))throw new IOException();
             Directory.CreateDirectory(job);created=true;
             if((File.GetAttributes(job)&FileAttributes.ReparsePoint)!=0)throw new IOException();
-            Send("begin",new Row{{"event","begin"},{"utc",DateTime.UtcNow.ToString("o")},{"version","0.4.3"},{"scope",Scope},
+            Send("begin",new Row{{"event","begin"},{"utc",DateTime.UtcNow.ToString("o")},{"version","0.4.4"},{"scope",Scope},
                 {"target",Target},{"headers",Audit || Tip || Target>0?0:Count},{"operation",Tip?"tip":Audit?"check":"prove"},{"source",Mode},{"network_check",Online}});
             Proof();
             // Persist the verified point even if network confirmation later times out.

@@ -19,6 +19,7 @@ use std::{
     time::Instant,
 };
 
+static SEGMENT_PO2: OnceLock<u32> = OnceLock::new();
 static UI:OnceLock<bool>=OnceLock::new();
 static START: OnceLock<Instant> = OnceLock::new();
 fn event(name: &str, mut fields: Value) {
@@ -106,7 +107,7 @@ fn prove(
 ) -> Result<Receipt> {
     let mut build = ExecutorEnv::builder();
     build
-        .segment_limit_po2(20)
+        .segment_limit_po2(*SEGMENT_PO2.get().unwrap_or(&20))
         .session_limit(Some(2 * 1024 * 1024 * 1024))
         .write_slice(input);
     for proof in assumptions {
@@ -120,6 +121,10 @@ fn run(stage: &mut &'static str) -> Result<()> {
     let mut args: Vec<_> = env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--node") {
         *stage = "node";
+        // Keep headroom for Windows and the display on 12 GiB CUDA cards.
+        // This affects proving memory, never the guest IDs or verifier.
+        #[cfg(all(windows,feature="cuda"))]
+        let _=SEGMENT_PO2.set(19);
         if args.get(1).is_some_and(|s|s=="gui-ru" || s=="gui-en"){
             let _=UI.set(args.remove(1)=="gui-ru");
         }
