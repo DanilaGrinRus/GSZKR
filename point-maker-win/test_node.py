@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 MAGIC = b'GSZK\x01\x01'
+V2 = b'GSZK\x02\x01'
 M3 = bytes.fromhex('8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7')
 M5 = bytes.fromhex('c3f405d060510ae6edef2f804c67393a397aff24cdad36c5365749ab4a26a956')
 EXT = ('gsz','gskpoint','gsrpoint')
@@ -26,11 +27,11 @@ def query(port, kind, tag=b'', magic=MAGIC):
             buf.extend(part)
             assert len(buf) < 4*1024*1024
 
-def receive(port, prefix, height, independent):
-    data = query(port,1)
-    assert len(data)==224 and data[:8]==MAGIC+b'\x81\x01'
+def receive(port, prefix, height, independent, magic=MAGIC):
+    data = query(port,1,magic=magic)
+    assert len(data)==224 and data[:8]==magic+b'\x81\x01'
     tag = data[8:40]
-    assert data[40:104]==M3+M5 and sha(MAGIC+data[40:])==tag
+    assert data[40:104]==M3+M5 and sha(magic+data[40:])==tag
     assert int.from_bytes(data[104:112],'big')==height
     assert not query(port,1,magic=b'GSZK\x01\x02')
     assert not query(port,2)
@@ -38,8 +39,8 @@ def receive(port, prefix, height, independent):
     with tempfile.TemporaryDirectory() as d:
         files = []
         for kind,ext,pos in zip([3,5,6,0x51],(*EXT,'gsk51'),[152,188,None,None]):
-            result = query(port,kind,tag)
-            assert result[:7]==MAGIC+bytes([kind|128])
+            result = query(port,kind,tag,magic)
+            assert result[:7]==magic+bytes([kind|128])
             body = result[7:]
             if kind in (6,0x51):
                 meta,body=body[:36],body[36:]
@@ -61,7 +62,7 @@ def receive(port, prefix, height, independent):
             subprocess.run([independent/'grinsight-verify-m3m5.exe',*files[:2]],check=True)
             subprocess.run([independent/'grin-rangeproof-verify.exe',files[2],
                 str(int.from_bytes(h[210:218],'big')),h[82:114].hex(),h[114:146].hex()],check=True)
-        print('GSZKR v1 OK',height,tag.hex(),sum(f.stat().st_size for f in files),flush=True)
+        print(f'GSZKR v{magic[4]} OK',height,tag.hex(),sum(f.stat().st_size for f in files),flush=True)
     return tag
 
 def interrupted_transfer(exe, port, dest):
@@ -71,7 +72,7 @@ def interrupted_transfer(exe, port, dest):
         front.listen()
         front.settimeout(15)
         addr='127.0.0.1:'+str(front.getsockname()[1])
-        with subprocess.Popen([exe,'--node','receive',addr,dest],
+        with subprocess.Popen([exe,'--node','receive-v1',addr,dest],
                               stdout=subprocess.PIPE,stderr=subprocess.PIPE) as child:
             try:
                 for kind in (1,3,5,6,0x51):
@@ -125,7 +126,15 @@ def main():
                 row_addr=e['listen']
                 port=int(row_addr.split(':')[-1])
                 base=a.restore or prefix
-                tag=receive(port,base,e['height'],a.independent)
+                if e.get('v1_height')==e['height']:
+                    tag=receive(port,base,e['height'],a.independent)
+                else:
+                    assert not query(port,1)
+                    tag=None
+                v2=receive(port,base,e['height'],None,V2)
+                assert tag!=v2 and not query(port,3,v2)
+                if tag:
+                    assert not query(port,3,tag,V2)
                 with tempfile.TemporaryDirectory() as dest:
                     output=Path(dest)/'received'
                     subprocess.run([exe,'--node','receive',row_addr,output],check=True,timeout=35)
@@ -135,7 +144,8 @@ def main():
                         file,=output.glob('*.'+ext)
                         assert file.read_bytes()==base.with_suffix('.'+ext).read_bytes()
                     print('PASS existing directory preserved')
-                    interrupted_transfer(exe,port,Path(dest)/'incomplete')
+                    if tag:
+                        interrupted_transfer(exe,port,Path(dest)/'incomplete')
                 if not a.update:
                     break
             if e['event'] in ['failure','retrying']:

@@ -12,6 +12,7 @@ pub(super) struct Programs {
     wj: Vec<u8>,
     pub r: Vec<u8>,
     pub rj: Vec<u8>,
+    pub rt: Vec<u8>,
 }
 impl Programs {
     pub fn open(root: &Path) -> Result<Self> {
@@ -58,6 +59,11 @@ impl Programs {
                 "node/rangeproof_leaf.elf",
                 "3591646c7ec394cb4d693f342c44e4d6b53d6e70aad887f3d1f56baad18bb088",
                 &hex::decode("d0c3220c6e37e7095706be8dc56674a5629955653b589df164602f46d5674b36")?,
+            )?,
+            rt: load(
+                "node/transition.elf",
+                "30d047a1893e8e78785bfafb22f745adafcf29b17c284b22e4202c1a515f9dbb",
+                &m6::TRANSITION_IMAGE,
             )?,
             rj: load(
                 "node/rangeproof_join.elf",

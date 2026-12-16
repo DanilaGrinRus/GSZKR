@@ -51,6 +51,51 @@ fn restore(dir: &Path, tools: &Path, seed: &Arc<Points>) -> Result<(Arc<Points>,
     }
     Ok((seed.clone(), vec![]))
 }
+// Restart the v1 listener from the most recent compatible verified set.
+// Do not send a v2 receipt to an unmodified GrinSight client.
+fn compatible(
+    dir: &Path,
+    tools: &Path,
+    latest: &Points,
+    seed: &Arc<Points>,
+) -> Result<Option<Arc<Points>>> {
+    if latest.ranges.starts_with(b"GRINRPT1") {
+        return Ok(None);
+    }
+    let mut heights = vec![];
+    for item in fs::read_dir(dir)? {
+        let entry = item?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        if let Ok(h) = entry.file_name().to_string_lossy().parse::<u64>() {
+            if h > BASE && h < latest.state.height() {
+                heights.push(h)
+            }
+        }
+    }
+    heights.sort_unstable();
+    for h in heights.into_iter().rev() {
+        let path = stem(&dir.join(h.to_string()), h);
+        let mut magic = [0; 8];
+        if File::open(path.with_extension("gsrpoint"))
+            .and_then(|mut f| f.read_exact(&mut magic))
+            .is_err()
+            || &magic != b"GRINRPT1"
+        {
+            continue;
+        }
+        if let Ok(p) = Points::open(&path, tools) {
+            if p.state.height() == h
+                && p.state.work() > seed.state.work()
+                && p.state.work() < latest.state.work()
+            {
+                return Ok(Some(p));
+            }
+        }
+    }
+    Ok(Some(seed.clone()))
+}
 fn write_history(path: &Path, p: &HistorySet) -> Result<()> {
     for (ext, data) in [
         ("gsz", &p.headers),
@@ -97,7 +142,6 @@ struct Job<'a> {
     programs: &'a Programs,
     prover: &'a dyn Prover,
     dir: &'a Path,
-    seed: &'a Points,
 }
 impl Job<'_> {
     fn update(&self, old: &Points, prior: &[u8], goal: u64) -> Result<(Arc<Points>, Vec<u8>)> {
@@ -109,7 +153,7 @@ impl Job<'_> {
         };
         let mut changes = vec![];
         let mut ledger = ranges::Ledger::open(self.tools.parent().unwrap())?;
-        let from_seed = ledger.apply(prior, old.state.height() - BASE)?;
+        ledger.apply(prior, old.state.height() - BASE)?;
         ledger.check(old.state.tip())?;
         let mut changed = u64::MAX;
         while h.state.height() < goal {
@@ -155,12 +199,9 @@ impl Job<'_> {
             changes.extend(delta);
         }
         let raw = ranges::Plan {
-            root: self.tools.parent().unwrap(),
             cache: &self.dir.join("m6"),
-            seed: self.seed,
             previous: old,
             ledger,
-            from_seed,
             changed,
             header: h.state.tip(),
         }
@@ -217,7 +258,11 @@ pub(super) fn run(
     let server = if once {
         None
     } else {
-        Some(wire::start(addr, current.clone())?)
+        Some(wire::start(
+            addr,
+            current.clone(),
+            compatible(dir, tools, &current, &seed)?,
+        )?)
     };
     let manual = if goal == "auto" {
         None
@@ -229,7 +274,6 @@ pub(super) fn run(
         programs,
         prover,
         dir,
-        seed: &seed,
     };
     loop {
         let mut tick = || -> Result<()> {
@@ -252,7 +296,7 @@ pub(super) fn run(
                 save(&pending, active.to_string().as_bytes())?;
                 let (new, changes) = job.update(&current, &prior, active)?;
                 if let Some(server) = &server {
-                    *server.write().unwrap() = Arc::new(wire::Offer::new(new.clone()));
+                    server.update(new.clone());
                 }
                 current = new;
                 prior = changes;

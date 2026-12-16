@@ -1,5 +1,9 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Point Maker 0.4.4 · Инкрементальная M6
+
+Экспериментальная сборка. Узел доказывает изменения карты потраченных выходов и проверяет новые выходы на основе последней полной M6. GSZKR v2 раздаёт обновлённый набор. Для GrinSight v1 сохраняется последняя совместимая высота. [Инструкция](point-maker-win/GUIDE-0.4.4.md) · [Испытания](point-maker-win/TEST-0.4.4-RU.md) · [Формат доказательства](point-maker-win/transition/README.md)
+
 ## Point Maker 0.4.3 · Узел доказательств Mainnet
 
 [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Linux-x64.tar.gz) · [Исходники](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-source.zip) · [Примеры и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-SHA256SUMS.txt) · [Оценки времени](point-maker-win/ESTIMATES-0.4.3.md#русский)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! GSZKR v1, GrinSight's read-only public point protocol. Never serve filesystem paths.
+//! GSZKR v1 and v2. Only v2 transports transition receipts. Never serve filesystem paths.
 use super::*;
 use std::{
     net::{SocketAddr, TcpListener, TcpStream},
@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 const MAGIC: &[u8] = b"GSZK\x01\x01";
-// GSZKR 0.4.3 extension only. Legacy catalogs and requests are unchanged.
+const V2: &[u8] = b"GSZK\x02\x01";
 const WCN: u8 = 0x51;
 const REQUEST: Duration = Duration::from_secs(2);
 const SEND: Duration = Duration::from_secs(20);
@@ -28,7 +28,7 @@ fn part(bytes: &[u8]) -> Vec<u8> {
     b
 }
 impl Offer {
-    pub(super) fn new(p: Arc<Points>) -> Self {
+    fn new(p: Arc<Points>, magic: &[u8]) -> Self {
         let mut meta = hex::decode(IMAGE).unwrap();
         meta.extend(m5::JOIN_IMAGE);
         meta.extend(p.state.height().to_be_bytes());
@@ -37,11 +37,11 @@ impl Offer {
         meta.extend(part(&p.headers));
         meta.extend(part(&p.kernels));
         let id: [u8; 32] = Sha256::new()
-            .chain_update(MAGIC)
+            .chain_update(magic)
             .chain_update(&meta)
             .finalize()
             .into();
-        let mut catalog = MAGIC.to_vec();
+        let mut catalog = magic.to_vec();
         catalog.extend([0x81, 1]);
         catalog.extend(id);
         catalog.extend(meta);
@@ -51,7 +51,26 @@ impl Offer {
             point: p,
         }
     }
-
+}
+struct Offers {
+    v1: Option<Offer>,
+    v2: Offer,
+}
+impl Offers {
+    fn new(point: Arc<Points>, fallback: Option<Arc<Points>>) -> Self {
+        let v1 = if point.ranges.starts_with(b"GRINRPT1") {
+            Some(point.clone())
+        } else {
+            fallback.filter(|p| p.ranges.starts_with(b"GRINRPT1"))
+        };
+        Self {
+            v1: v1.map(|p| Offer::new(p, MAGIC)),
+            v2: Offer::new(point, V2),
+        }
+    }
+    fn legacy_height(&self) -> Option<u64> {
+        self.v1.as_ref().map(|o| o.point.state.height())
+    }
     fn reply(&self, mut socket: TcpStream) -> Result<()> {
         let limit = Instant::now() + REQUEST;
         let mut receive = |mut buf: &mut [u8]| -> Result<()> {
@@ -65,23 +84,28 @@ impl Offer {
         };
         let mut request = [0; 7];
         receive(&mut request)?;
-        ensure!(&request[..6] == MAGIC, "protocol");
+        let magic = &request[..6];
+        let offer = match magic {
+            MAGIC => self.v1.as_ref().context("no GSZKR v1 set")?,
+            V2 => &self.v2,
+            _ => anyhow::bail!("protocol"),
+        };
         let kind = request[6];
-        let mut frame = MAGIC.to_vec();
+        let mut frame = magic.to_vec();
         let body: &[u8] = match kind {
             1 => {
-                frame.clone_from(&self.catalog);
+                frame.clone_from(&offer.catalog);
                 &[]
             }
             3 | 5 | 6 | WCN => {
                 let mut id = [0; 32];
                 receive(&mut id)?;
-                ensure!(id == self.id, "stale offer");
+                ensure!(id == offer.id, "stale offer");
                 let bytes = match kind {
-                    3 => &self.point.headers,
-                    5 => &self.point.kernels,
-                    WCN => &self.point.wcn,
-                    _ => &self.point.ranges,
+                    3 => &offer.point.headers,
+                    5 => &offer.point.kernels,
+                    WCN => &offer.point.wcn,
+                    _ => &offer.point.ranges,
                 };
                 frame.push(kind | 0x80);
                 if kind == 6 || kind == WCN {
@@ -104,7 +128,7 @@ impl Offer {
         }
         event(
             "sent",
-            json!({"part":kind,"height":self.point.state.height(),"bytes":frame.len()+body.len()}),
+            json!({"version":magic[4],"part":kind,"height":offer.point.state.height(),"bytes":frame.len()+body.len()}),
         );
         Ok(())
     }
@@ -113,6 +137,7 @@ impl Offer {
 // Download one generation. Only the local verifier, never the catalog, decides
 // whether a set can leave the staging directory. No file names come from peers.
 fn request(
+    magic: &[u8],
     addr: SocketAddr,
     kind: u8,
     pair: &[u8],
@@ -126,7 +151,7 @@ fn request(
     };
     let mut peer = TcpStream::connect_timeout(&addr, remaining()?.min(Duration::from_secs(5)))?;
     peer.set_write_timeout(Some(remaining()?))?;
-    peer.write_all(&[MAGIC, &[kind], pair].concat())?;
+    peer.write_all(&[magic, &[kind], pair].concat())?;
     let mut frame = Vec::new();
     let mut buf = [0u8; 16 * 1024];
     loop {
@@ -139,23 +164,24 @@ fn request(
         frame.extend_from_slice(&buf[..n]);
     }
     ensure!(
-        frame.starts_with(MAGIC) && frame.get(6) == Some(&(kind | 0x80)),
+        frame.starts_with(magic) && frame.get(6) == Some(&(kind | 0x80)),
         "bad or unsupported response {kind:#x}"
     );
     Ok(frame)
 }
 
-pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path) -> Result<()> {
+pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path, legacy: bool) -> Result<()> {
+    let magic = if legacy { MAGIC } else { V2 };
     ensure!(!out.try_exists()?, "choose a new directory");
     let deadline = Instant::now() + Duration::from_secs(90);
-    let cat = request(addr, 1, &[], 224, deadline)?;
+    let cat = request(magic, addr, 1, &[], 224, deadline)?;
     ensure!(cat.len() == 224 && cat[7] == 1, "missing catalog");
     let pair = &cat[8..40];
     ensure!(
         cat[40..72] == hex::decode(IMAGE)?
             && cat[72..104] == m5::JOIN_IMAGE
             && Sha256::new()
-                .chain_update(MAGIC)
+                .chain_update(magic)
                 .chain_update(&cat[40..])
                 .finalize()
                 .as_slice()
@@ -166,7 +192,7 @@ pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path) -> Result<()> 
     ensure!(height >= BASE, "unsupported boundary");
     let mut files = vec![];
     for (kind, ext) in [(3, "gsz"), (5, "gskpoint"), (6, "gsrpoint"), (WCN, "gsk51")] {
-        let frame = request(addr, kind, pair, LIMIT + 79, deadline)?;
+        let frame = request(magic, addr, kind, pair, LIMIT + 79, deadline)?;
         let start = if kind == 3 || kind == 5 { 7 } else { 43 };
         ensure!(
             frame.len() > start + 36 && frame[start..start + 32] == *pair,
@@ -201,7 +227,11 @@ pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path) -> Result<()> 
             file.write_all(bytes)?;
             file.sync_all()?;
         }
-        let verified = Offer::new(Points::open(&stem, tools)?);
+        let verified = Offer::new(Points::open(&stem, tools)?, magic);
+        ensure!(
+            !legacy || verified.point.ranges.starts_with(b"GRINRPT1"),
+            "unexpected v2 receipt"
+        );
         ensure!(verified.catalog == cat, "catalog mismatch");
         ensure!(!out.try_exists()?, "destination already exists");
         fs::rename(&stage, out)?;
@@ -221,7 +251,16 @@ pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path) -> Result<()> 
     Ok(())
 }
 
-pub(super) type Published = Arc<RwLock<Arc<Offer>>>;
+pub(super) struct Published(Arc<RwLock<Arc<Offers>>>);
+impl Published {
+    pub(super) fn update(&self, p: Arc<Points>) {
+        let prev = self.0.read().unwrap().v1.as_ref().map(|o| o.point.clone());
+        let offers = Offers::new(p, prev);
+        let h = offers.legacy_height();
+        *self.0.write().unwrap() = Arc::new(offers);
+        event("legacy", json!({"height":h}));
+    }
+}
 fn local_ip() -> Option<std::net::Ipv4Addr> {
     // Route lookup only. UDP connect sends no packet.
     let route = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -240,7 +279,11 @@ fn same_lan(local: SocketAddr, remote: SocketAddr) -> bool {
         _ => false,
     }
 }
-pub(super) fn start(addr: &str, point: Arc<Points>) -> Result<Published> {
+pub(super) fn start(
+    addr: &str,
+    point: Arc<Points>,
+    fallback: Option<Arc<Points>>,
+) -> Result<Published> {
     let lan = addr == "lan";
     let bind = if lan {
         SocketAddr::from((local_ip().unwrap_or(std::net::Ipv4Addr::LOCALHOST), 19451))
@@ -249,7 +292,7 @@ pub(super) fn start(addr: &str, point: Arc<Points>) -> Result<Published> {
     };
     let listener = TcpListener::bind(bind)?;
     let bound = listener.local_addr()?;
-    let current = Arc::new(RwLock::new(Arc::new(Offer::new(point))));
+    let current = Arc::new(RwLock::new(Arc::new(Offers::new(point, fallback))));
     let shared = current.clone();
     thread::Builder::new().spawn(move || {
         let active = Arc::new(AtomicUsize::new(0));
@@ -278,11 +321,13 @@ pub(super) fn start(addr: &str, point: Arc<Points>) -> Result<Published> {
             }
         }
     })?;
+    let stable = current.read().unwrap().clone();
+    event("legacy", json!({"height":stable.legacy_height()}));
     event(
         "serving",
-        json!({"listen":bound.to_string(),"protocol":"GSZKR v1","height":current.read().unwrap().point.state.height()}),
+        json!({"listen":bound.to_string(),"protocol":"GSZKR v2","v1_height":stable.legacy_height(),"height":stable.v2.point.state.height()}),
     );
-    Ok(current)
+    Ok(Published(current))
 }
 
 #[cfg(test)]

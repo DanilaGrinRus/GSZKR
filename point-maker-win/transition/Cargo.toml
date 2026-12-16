@@ -1,0 +1,16 @@
+[package]
+name = "gszkr-m6-transition"
+version = "0.4.4"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std"] }
+blake2 = "=0.10.6"
+
+[workspace]
+
+[profile.release]
+lto = true
+opt-level = 3

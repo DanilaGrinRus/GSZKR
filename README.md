@@ -1,5 +1,9 @@
 # GSZKR — ZK proof of the Grin header history
 
+## Point Maker 0.4.4 · Incremental M6
+
+Experimental build. Verify old bitmap removals and the appended suffix in a recursive receipt. GSZKR v2 serves the updated set. GrinSight v1 continues to receive the last compatible set. [Guide](point-maker-win/GUIDE-0.4.4.md#english) · [Tests](point-maker-win/TEST-0.4.4-RU.md) · [Proof format](point-maker-win/transition/README.md)
+
 ## Point Maker 0.4.3 · Mainnet proof node
 
 [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-SHA256SUMS.txt) · [Timing estimates](point-maker-win/ESTIMATES-0.4.3.md)

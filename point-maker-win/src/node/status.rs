@@ -17,13 +17,13 @@ pub(crate) fn line(name: &str, v: &Value, ru: bool) -> Option<String> {
         ),
         "serving" if text("listen").starts_with("127.") => format!(
             "{} {height}   ·   {}   ·   {}",
-            l("Раздаю", "Serving"),
+            l("Раздаю v2", "Serving v2"),
             l("только этот ПК", "local only"),
             text("listen")
         ),
         "serving" => format!(
             "{} {height}   ·   {}",
-            l("Раздаю", "Serving"),
+            l("Раздаю v2", "Serving v2"),
             text("listen")
         ),
         "target" => format!(
@@ -51,6 +51,15 @@ pub(crate) fn line(name: &str, v: &Value, ru: bool) -> Option<String> {
             l("байт", "bytes")
         ),
         "retry" => l("Повторное подключение через 22 с", "Reconnecting in 22 s").into(),
+        "legacy" if height > 0 => format!("GrinSight v1   ·   {height}"),
+        "legacy" => l("Только GSZKR v2", "GSZKR v2 only").into(),
+        "transition" => format!(
+            "M6   ·   {} {}   ·   {} {}",
+            l("старых листьев", "old leaves"),
+            v["prefix"],
+            l("потрачено", "spent"),
+            v["removed"]
+        ),
         "proving" if text("part") == "M6" => format!(
             "M6   ·   {} {} / {}",
             l("листья", "leaves"),

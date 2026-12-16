@@ -1,6 +1,10 @@
-# GSZKR Point Maker 0.4.3 · Grin Mainnet
+# GSZKR Point Maker 0.4.4 · Grin Mainnet
 
-**Update and share** starts a GSZKR v1 proof server from a verified Mainnet snapshot at 4,149,868. It updates M3, M5, M5.1 and M6. Only a complete verified generation is exposed. The LAN listener is the default. Internet mode is opt-in. See the [node guide](GUIDE-0.4.3.md) and [test log](TEST-0.4.3-RU.md).
+**Update and share** starts a GSZKR v1/v2 proof server from a verified Mainnet snapshot at 4,149,868. It updates M3, M5, M5.1 and M6. Only a complete verified generation is exposed. The LAN listener is the default. Internet mode is opt-in. See the [node guide](GUIDE-0.4.4.md) and [test log](TEST-0.4.4-RU.md).
+
+## Point Maker 0.4.4 · Incremental M6
+
+Experimental build. Verify old bitmap removals and the appended suffix in a recursive receipt. GSZKR v2 serves the updated set. GrinSight v1 continues to receive the last compatible set. [Guide](GUIDE-0.4.4.md#english) · [Tests](TEST-0.4.4-RU.md) · [Proof format](transition/README.md)
 
 ## Manual modes retained from 0.4.2
 
@@ -181,9 +185,9 @@ Run cargo test --release --locked to check partial I/O and competing connections
 
 ## Rebuild
 
-Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.3 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](NODE-INPUTS.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
+Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.4 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](NODE-INPUTS-0.4.4.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
 
-Use GSZKR-Point-Maker-0.4.3-source.zip for the rebuild instructions
+Use GSZKR-Point-Maker-0.4.4-source.zip for the rebuild instructions
 below. If building from a repository checkout, extract the dependencies folder
 from that same asset into the checkout root. GitHub's automatic source archives
 do not include those release dependencies.
@@ -221,7 +225,7 @@ unzip dependencies/GSZKR-Point-Check-source.zip -d node-source
 bash point-maker-win/linux/build.sh linux-out GSZKR-generators-0.1.0-linux-x64.tar.gz node-source node-data
 ```
 
-For the local 0.4.3 Windows GPU build, the exact unmodified registry source of
+For the local 0.4.4 Windows GPU build, the exact unmodified registry source of
 risc0-circuit-recursion-sys 4.1.0 was copied to a neutral folder next to
 point-maker-win. In the GPU build copy only, add the following entry under
 [patch.crates-io] and refresh the lock file offline before the locked build.
