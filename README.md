@@ -2,6 +2,12 @@
 
 ## Point Maker 0.4.4 · Incremental M6
 
+[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)
+
+On an RTX 4070 one daily update is projected to take **2 h 37 min to 3 h 28 min**, about **11–15% of the day** including network time. A full daily update has yet to be timed. [Estimates and comparison with 0.4.3](point-maker-win/ESTIMATES-0.4.4.md#english)
+
+Click **Update and share** and give recipients your address. The default is LAN. There is no autostart or automatic address announcement.
+
 Experimental build. Verify old bitmap removals and the appended suffix in a recursive receipt. GSZKR v2 serves the updated set. GrinSight v1 continues to receive the last compatible set. [Guide](point-maker-win/GUIDE-0.4.4.md#english) · [Tests](point-maker-win/TEST-0.4.4-RU.md) · [Proof format](point-maker-win/transition/README.md)
 
 ## Point Maker 0.4.3 · Mainnet proof node

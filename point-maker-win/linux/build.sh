@@ -8,7 +8,7 @@ check=$(realpath "$3")
 node=$(realpath "$4")
 cd "$(dirname "$0")/.."
 mkdir -p "$dest/data" "$dest/runtime"
-cp VERIFY.html GUIDE-0.4.4.md TEST-0.4.4-RU.md NODE-INPUTS-0.4.4.md linux/START.txt "$dest/"
+cp VERIFY.html GUIDE-0.4.4.md TEST-0.4.4-RU.md NODE-INPUTS-0.4.4.md ESTIMATES-0.4.4.md estimate_044.py linux/START.txt "$dest/"
 cp ../generators/programs/{kernel_batch.elf,kernel_join.elf} "$dest/data/"
 cp assets/{base62.gspoint,base62.gskpoint,early.headers,early.kernels,batch.elf,join.elf,GrinSight-Mainnet-4134220.gsz} "$dest/data"
 echo "c7b8bc9e8ab8dfdfe33ad5800d623d7e8f37c2c1c6d280b95d4f1fa8a4d49d57  $archive" | sha256sum -c -

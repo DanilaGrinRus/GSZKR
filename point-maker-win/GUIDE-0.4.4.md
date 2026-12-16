@@ -10,6 +10,8 @@
 
 ## Запуск узла
 
+После распаковки запустите программу и нажмите **«Обновлять и раздавать»**. При каждом запуске узел нужно включить вручную. Он проверяет последний полный комплект и отвечает на запросы по адресу, указанному в окне. Пока идёт расчёт, остаётся доступен предыдущий набор. После проверки нового комплекта узел переключает раздачу и через 10 минут снова проверяет цель. Закрытие окна узла останавливает работу. [Оценки времени для RTX 4070](ESTIMATES-0.4.4.md)
+
 1. Распакуйте архив полностью. Оставьте рядом с программой папки **data**, **runtime** и **licenses**. В Windows x64 откройте **GSZKR-Point-Maker.exe**. В Linux x64 запустите **./GSZKR-Point-Maker**. Для окна нужны .NET Framework 4.8 или GTK 3 соответственно.
 2. Нажмите **«Обновлять и раздавать»** вверху. Никакие файлы выбирать не нужно. Поля ручного режима ниже не задают высоту узла. Действует только выбор вычислителя. Авто выбирает CUDA на устройстве 0 с compute capability 8.9, иначе CPU. На CPU расчёт может идти очень долго. Оставьте запас места для сохранённых поколений и кеша.
 3. В окне появятся проверенная высота и адрес. Для получения всех четырёх новых файлов используйте команду receive на втором компьютере. В GrinSight с поддержкой GSZKR v1 включите приём и укажите этот адрес как источник, если версия позволяет ввести его вручную. В журнале отправителя появятся выдача каталога и отдельные передачи. Получатель решает, подходят ли ему высота и ветвь. Если у него уже есть эта пара, он может запросить только M6 или ничего.
@@ -53,6 +55,8 @@
 В команде **receive** ниже замените 192.168.1.10 на IPv4 узла. Нужен запущенный узел 0.4.4 и **новое** имя папки. Клиент проверит каталог, размеры, SHA-256, четыре доказательства и их связь с заголовком. При отказе он не публикует недостающие файлы. Для повторной раздачи полученного комплекта передайте **serve** адрес и путь к файлу .gsz. Для сервера 0.4.3 используйте receive-v1. При явном запуске serve только с новым комплектом v2 совместимая высота v1 отсутствует. В режиме run предыдущий совместимый набор остаётся доступен. Работа по обновлению требует ещё и локального состояния. По сети оно не передаётся.
 
 ## English
+
+Extract the archive, launch the app and click **Update and share** each time you start it. The node verifies the last complete set and serves it on request while proving. It switches to the new set after verification and checks the target again after ten minutes. Closing the node window stops the service. [RTX 4070 estimates](ESTIMATES-0.4.4.md#english)
 
 **New in 0.4.4.** M6 now proves that old live bits can only be cleared, then verifies new records with the original guest. The transition receipt uses its own pinned image. The app shows two heights. GSZKR v2 clients get the latest complete set. Current GrinSight and GSZKR 0.4.3 clients see the most recent compatible v1 set, which may be older. A GrinSight update is needed to consume v2. Do not manually replace v1 points. Branch selection, chain validation, sums and wallet scanning still apply.
 
