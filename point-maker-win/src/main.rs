@@ -2,6 +2,7 @@
 mod history;
 mod kernels;
 mod peers;
+mod node;
 use anyhow::{ensure, Context, Result};
 use bincode::Options;
 use history::*;
@@ -18,8 +19,16 @@ use std::{
     time::Instant,
 };
 
+static UI:OnceLock<bool>=OnceLock::new();
 static START: OnceLock<Instant> = OnceLock::new();
 fn event(name: &str, mut fields: Value) {
+    if let Some(&ru)=UI.get(){
+        if let Some(msg)=node::status::line(name,&fields,ru){
+            println!("{name}\t{}",msg.replace(['\t','\n','\r']," "));
+            let _=std::io::stdout().flush();
+        }
+        return;
+    }
     fields["event"] = json!(name);
     fields["ms"] = json!(START.get().unwrap().elapsed().as_millis());
     println!("{fields}");
@@ -109,6 +118,13 @@ fn prove(
 }
 fn run(stage: &mut &'static str) -> Result<()> {
     let mut args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--node") {
+        *stage = "node";
+        if args.get(1).is_some_and(|s|s=="gui-ru" || s=="gui-en"){
+            let _=UI.set(args.remove(1)=="gui-ru");
+        }
+        return node::run(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "--tip") {
         *stage = "tip";
         peers::tip()?;

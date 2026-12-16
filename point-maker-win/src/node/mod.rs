@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Mainnet proof node. Its images are deliberately independent of the 0.4.2 examples.
+use super::*;
+use grin_kernel_core::Kernels;
+use std::{fs, sync::Arc};
+mod history51;
+mod m5;
+mod m6;
+mod proof;
+mod ranges;
+mod service;
+mod state;
+pub(crate) mod status;
+mod wire;
+use service::save;
+
+const LIMIT: usize = 3 * 1024 * 1024;
+const BASE: u64 = 4_149_868;
+const BASE_HASH: &str = "0002ffdfdaa5798397117efe944ec90325cbe38b6ef62806868ccf02bea6ec1f";
+
+struct Points {
+    headers: Vec<u8>,
+    kernels: Vec<u8>,
+    ranges: Vec<u8>,
+    wcn: Vec<u8>,
+    state: History,
+}
+fn kernel_state(v: &[u8], h: &[u8]) -> Result<Kernels> {
+    let kp = m5::open_point(v)?;
+    let k = kp.kernels;
+    kernels::bound(k.kernels(), k.root(), h)?;
+    let s = Kernels::new(k.kernels(), kp.peaks, &k.sum()).context("M5 invalid continuation")?;
+    ensure!(
+        s.root() == k.root() && s.state().as_slice() == &v[165..270],
+        "M5 peaks or excess"
+    );
+    Ok(s)
+}
+impl Points {
+    fn open(prefix: &Path, tools: &Path) -> Result<Arc<Self>> {
+        let path = prefix.with_extension("gsz");
+        let headers = read(&path, LIMIT)?;
+        let kernels = read(&prefix.with_extension("gskpoint"), LIMIT)?;
+        let ranges = read(&prefix.with_extension("gsrpoint"), LIMIT)?;
+        let (state, proof) = History::open(&headers)?;
+        let join = data(
+            tools.parent().unwrap(),
+            "join.elf",
+            "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
+        )?;
+        ensure!(
+            hex::encode(risc0_binfmt::compute_image_id(&join)?.as_bytes()) == IMAGE,
+            "M3 program"
+        );
+        verify_m4(tools, &path, &state)?;
+        load_proof(proof, &state.journal(), &join)?;
+        let h = state.tip();
+        ensure!(
+            state.height() >= BASE && (state.height() != BASE || hex::encode(id(h)) == BASE_HASH),
+            "Mainnet boundary"
+        );
+        ensure!(
+            u16::from_be_bytes(h[..2].try_into()?) >= 3,
+            "need header v3+"
+        );
+        let k = kernel_state(&kernels, h)?;
+        let wcn = read(&prefix.with_extension("gsk51"), LIMIT)?;
+        proof::local_wcn(&state, &wcn, &kernels)?;
+        let p = m6::open_point(&ranges)?;
+        let out = p.outputs();
+        ensure!(
+            out.matches_header(num(h, 210), h[82..114].try_into()?, h[114..146].try_into()?),
+            "M6 does not match M3"
+        );
+        event(
+            "verified",
+            json!({"height":state.height(),"hash":hex::encode(id(h)),"work":state.work(),
+            "kernels":num(&k.state(),0),"unspent":out.unspent(),"leaves":out.leaves(),
+            "sha256":[sha(&headers),sha(&kernels),sha(&ranges),sha(&wcn)]}),
+        );
+        Ok(Arc::new(Self {
+            headers,
+            kernels,
+            ranges,
+            wcn,
+            state,
+        }))
+    }
+}
+
+fn fetch(
+    base: &History,
+    kernels: &[u8],
+    count: usize,
+) -> Result<(Vec<Vec<u8>>, Vec<peers::Block>)> {
+    let mut s = kernel_state(kernels, base.tip())?;
+    let fresh = peers::fetch(base, count, None)?;
+    ensure!(fresh.headers.len() == count, "incomplete headers");
+    event(
+        "headers",
+        json!({"peer":fresh.peer.to_string(),"first":base.height()+1,"last":base.height()+count as u64,"traffic":fresh.transfer}),
+    );
+    let mut archive = peers::Archive::new(base);
+    let mut blocks = vec![];
+    for h in &fresh.headers {
+        let block = archive.block(h, |b| {
+            ensure!(
+                !b.outputs.is_empty() && b.outputs.iter().all(|o| o.len() == 710 && o[1] <= 1),
+                "M6 output"
+            );
+            kernels::append(&mut s.clone(), &b.kernels, h)
+        })?;
+        kernels::append(&mut s, &block.kernels, h)?;
+        event(
+            "block",
+            json!({"height":num(h,2),"hash":hex::encode(id(h)),"inputs":block.inputs.len(),"outputs":block.outputs.len(),"kernels":block.kernels.len()/114}),
+        );
+        blocks.push(block);
+    }
+    Ok((fresh.headers, blocks))
+}
+pub(super) fn run(args: &[String]) -> Result<()> {
+    let exe = env::current_exe()?;
+    let tools = exe.parent().context("runtime")?;
+    let root = tools.parent().context("package")?;
+    let base = root.join("data/node/base");
+    let programs = proof::Programs::open(root)?;
+    match args {
+        [op] if op=="inventory"=>{
+            let seed=Points::open(&base,tools)?;
+            ranges::inventory(root,&seed,&programs)?;
+        }
+        [op,path] if op=="check"=>{Points::open(Path::new(path),tools)?;}
+        [op] if op=="sample"=>{
+            let points=Points::open(&base,tools)?;
+            fetch(&points.state,&points.kernels,1)?;
+        }
+        [op,addr,out] if op=="receive"=>wire::receive(addr.parse()?,Path::new(out),tools)?,
+        [op,listen,..] if op=="serve" && args.len()<=3=>{
+            let p=Points::open(args.get(2).map(Path::new).unwrap_or(&base),tools)?;
+            let _server=wire::start(listen,p)?;
+            loop{std::thread::park()}
+        }
+        [op,dev,dir,addr,goal] if op=="run"||op=="once"=>{
+            ensure!(matches!(dev.as_str(),"cpu"|"cuda"),"device");
+            #[cfg(windows)]
+            let prover={
+                ensure!(cfg!(feature="cuda")== (dev=="cuda"),"device mismatch");
+                risc0_zkvm::LocalProver::new("windows")
+            };
+            #[cfg(target_os="linux")]
+            let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
+            return service::run(tools,&programs,&prover,Path::new(dir),addr,goal,op=="once");
+        }
+        _=>anyhow::bail!("--node check STEM | inventory | sample | receive ADDRESS NEW_DIRECTORY | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
+    }
+    Ok(())
+}
+
+pub(super) fn archive(tip: u64) -> u64 {
+    tip.saturating_sub(2880) / 720 * 720
+}
+
+#[test]
+fn choose_mainnet_archive() {
+    assert_eq!(archive(4152980), 4150080);
+    assert_eq!(archive(4152959), 4149360);
+    assert_eq!(archive(2880), 0);
+    assert_eq!(archive(1), 0);
+}

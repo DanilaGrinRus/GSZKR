@@ -1,6 +1,8 @@
 # M5 (experiment) — a second receipt, for kernels
 
-**Status: a working small example with measurements. Not part of the funded milestones and not reviewed. There is no kernel receipt for the real chain: the example covers 49 kernels.**
+> This folder documents the original small experiment. For Mainnet points and the newer pinned images see [Point Maker 0.4.3](../point-maker-win/GUIDE-0.4.3.md#english).
+
+**Status at the time of this experiment: a working small example with measurements. Not part of the funded milestones and not reviewed. This example covers 49 kernels.**
 
 The header proof (M2–M4) shows that the header chain is valid. It says nothing about the coins. A node that
 fast-syncs also checks the signature of every kernel since genesis and that the sum of all kernel excesses matches

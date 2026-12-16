@@ -73,6 +73,15 @@ internal sealed class Flow {
                 throw new InvalidDataException("SHA-256 mismatch: "+name);
         return path;
     }
+    internal string NodeWorker(bool cpu) {
+        foreach(string path in Pins.Sha.Keys)
+            if(path.StartsWith("data/node/") || path.EndsWith(".dll") || path=="runtime/verify.exe" || path=="data/join.elf" || path=="data/batch.elf")Component(path);
+        return Component("runtime/"+(!cpu && SupportsGpu()?"cuda":"cpu")+".exe");
+    }
+    internal void ReleaseNode(){
+        foreach(var f in locked)f.Dispose();
+        Stop.Dispose();
+    }
     static string Hash(string file) {
         using(var stream=File.OpenRead(file))
         using(var sha=SHA256.Create())
@@ -359,7 +368,7 @@ internal sealed class Flow {
             if(Directory.Exists(job))throw new IOException();
             Directory.CreateDirectory(job);created=true;
             if((File.GetAttributes(job)&FileAttributes.ReparsePoint)!=0)throw new IOException();
-            Send("begin",new Row{{"event","begin"},{"utc",DateTime.UtcNow.ToString("o")},{"version","0.4.2"},{"scope",Scope},
+            Send("begin",new Row{{"event","begin"},{"utc",DateTime.UtcNow.ToString("o")},{"version","0.4.3"},{"scope",Scope},
                 {"target",Target},{"headers",Audit || Tip || Target>0?0:Count},{"operation",Tip?"tip":Audit?"check":"prove"},{"source",Mode},{"network_check",Online}});
             Proof();
             // Persist the verified point even if network confirmation later times out.

@@ -1,7 +1,8 @@
 # M6 (experiment) — a third receipt, for range proofs
 
-**Status: a working small example with measurements. Not part of the funded milestones and not reviewed. There is
-no range proof receipt for the real chain: the example covers 48 real Mainnet range proofs placed in a made-up tree.**
+> This folder documents the original small experiment. For Mainnet points and the newer pinned images see [Point Maker 0.4.3](../point-maker-win/GUIDE-0.4.3.md#english).
+
+**Status at the time of this experiment: a working small example with measurements. Not part of the funded milestones and not reviewed. This example covers 48 real Mainnet range proofs placed in a made-up tree.**
 
 The header proof (M2–M4) shows that the header chain is valid. The kernel receipt (M5) covers kernel signatures and
 the kernel sum. What is left of a fast sync is the range proofs: a node checks one for every unspent output,

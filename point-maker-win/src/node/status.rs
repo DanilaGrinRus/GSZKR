@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+
+// Both launchers show the same status lines and keep the serving height
+// separate from the work in progress.
+pub(crate) fn line(name: &str, v: &Value, ru: bool) -> Option<String> {
+    let l = |a: &'static str, b: &'static str| if ru { a } else { b };
+    let text = |key: &str| v[key].as_str().unwrap_or("");
+    let height = v["height"].as_u64().unwrap_or(0);
+    Some(match name {
+        "verified" => format!(
+            "{} {height}   ·   {} {}   ·   UTXO {}",
+            l("Проверено", "Verified"),
+            l("ядер", "kernels"),
+            v["kernels"],
+            v["unspent"]
+        ),
+        "serving" if text("listen").starts_with("127.") => format!(
+            "{} {height}   ·   {}   ·   {}",
+            l("Раздаю", "Serving"),
+            l("только этот ПК", "local only"),
+            text("listen")
+        ),
+        "serving" => format!(
+            "{} {height}   ·   {}",
+            l("Раздаю", "Serving"),
+            text("listen")
+        ),
+        "target" => format!(
+            "{} {}   ·   {} {}",
+            l("Вершина", "Tip"),
+            v["tip"],
+            l("цель", "target"),
+            v["target"]
+        ),
+        "headers" => format!(
+            "{} {}–{}   ·   {}   ·   {} {}",
+            l("Заголовки", "Headers"),
+            v["first"],
+            v["last"],
+            text("peer"),
+            v["traffic"]["header_bytes"],
+            l("байт заголовков", "header bytes")
+        ),
+        "archive" => format!(
+            "{} {height}   ·   {}   ·   ↓ {} ↑ {} {}",
+            l("Блок", "Block"),
+            text("peer"),
+            v["received_bytes"],
+            v["sent_bytes"],
+            l("байт", "bytes")
+        ),
+        "retry" => l("Повторное подключение через 22 с", "Reconnecting in 22 s").into(),
+        "proving" if text("part") == "M6" => format!(
+            "M6   ·   {} {} / {}",
+            l("листья", "leaves"),
+            v["leaves"],
+            v["total"]
+        ),
+        "proving" => format!("{} {}   ·   {height}", l("Расчёт", "Proving"), text("part")),
+        "resumed" | "checkpoint" => format!("{} {height}", l("Промежуточная точка", "Checkpoint")),
+        "snapshot" => format!(
+            "M6   ·   {}   ·   {} UTXO",
+            l("сверка корней", "checking roots"),
+            v["unspent"]
+        ),
+        "prefix" => format!(
+            "M6   ·   {} {}",
+            l("осталось выходов", "remaining outputs"),
+            v["remaining_outputs"]
+        ),
+        "sent" => format!(
+            "{} {}   ·   {height}   ·   {} {}",
+            l("Отдано", "Sent"),
+            match v["part"].as_u64()? {
+                1 => "catalog",
+                3 => "M3",
+                5 => "M5",
+                0x51 => "M5.1",
+                _ => "M6",
+            },
+            v["bytes"],
+            l("байт", "bytes")
+        ),
+        "published" => format!("{} {height}", l("Обновлено", "Updated")),
+        "current" => l(
+            "Обновлений нет. Следующая проверка через 10 минут.",
+            "Up to date. Checking again in 10 minutes.",
+        )
+        .into(),
+        "rejected" => format!(
+            "{} {height} · {}",
+            l("Отклонено", "Rejected"),
+            text("reason")
+        ),
+        "retrying" => format!(
+            "{} · {}",
+            l("Повтор через 10 мин", "Retry in 10 min"),
+            text("reason")
+        ),
+        "failure" => format!("{} · {}", l("Ошибка", "Error"), text("detail")),
+        _ => return None,
+    })
+}

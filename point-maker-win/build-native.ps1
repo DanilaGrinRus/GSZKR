@@ -4,17 +4,19 @@ param(
   [Parameter(Mandatory=$true)][string]$PointCheck,
   [Parameter(Mandatory=$true)][string]$BuildDir,
   [Parameter(Mandatory=$true)][string]$CrtDir,
+  [Parameter(Mandatory=$true)][string]$NodeData,
   [string]$Target=(Join-Path $PSScriptRoot "build\cargo")
 )
 $ErrorActionPreference="Stop"
 $BuildDir=[IO.Path]::GetFullPath($BuildDir)
 $Target=[IO.Path]::GetFullPath($Target)
 $PointCheck=[IO.Path]::GetFullPath($PointCheck)
+$NodeData=[IO.Path]::GetFullPath($NodeData)
 $CrtDir=[IO.Path]::GetFullPath($CrtDir)
 $runtime=Join-Path $BuildDir 'runtime'
 $data=Join-Path $BuildDir 'data'
 New-Item -ItemType Directory -Force -Path $runtime,$data | Out-Null
-foreach ($guide in 'VERIFY.html','START.txt') {
+foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.3.md','TEST-0.4.3-RU.md','NODE-INPUTS.md') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $guide) -Destination $BuildDir
 }
 foreach ($file in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
@@ -56,6 +58,8 @@ try {
   cargo rustc --release --features cuda --locked -- -C link-arg=/NODEFAULTLIB:LIBCMT
   if ($LASTEXITCODE) {throw 'CUDA build failed'}
   Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\point-worker.exe') -Destination (Join-Path $runtime 'cuda.exe')
+  python -B node-data.py $BuildDir $NodeData
+  if ($LASTEXITCODE) { throw "node data" }
   & .\build.ps1 -BuildDir $BuildDir
 } finally {
   $env:CARGO_ENCODED_RUSTFLAGS=$savedFlags

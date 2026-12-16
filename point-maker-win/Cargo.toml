@@ -1,12 +1,13 @@
 [package]
 name="point-worker"
-version="0.4.2"
+version="0.4.3"
 edition="2021"
 publish=false
 license="Apache-2.0"
 [features]
 cuda=["risc0-zkvm/cuda"]
 [dependencies]
+k256 = {version="=0.13.4",default-features=false,features=["arithmetic","expose-field"]}
 grin-kernel-core = { path = "../M5-kernel-proof/Source/kernel-core" }
 grin-kernel-verify = { path = "../M5-kernel-proof/Source/verify" }
 risc0-zkvm = {version="=3.1.0",default-features=false,features=["client","disable-dev-mode"]}

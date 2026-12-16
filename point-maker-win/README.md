@@ -1,4 +1,8 @@
-# GSZKR Point Maker 0.4.2 · Grin Mainnet
+# GSZKR Point Maker 0.4.3 · Grin Mainnet
+
+**Update and share** starts a GSZKR v1 proof server from a verified Mainnet snapshot at 4,149,868. It updates M3, M5, M5.1 and M6. Only a complete verified generation is exposed. The LAN listener is the default. Internet mode is opt-in. See the [node guide](GUIDE-0.4.3.md) and [test log](TEST-0.4.3-RU.md).
+
+## Manual modes retained from 0.4.2
 
 This is an unsigned experimental test kit. Choose **Headers**, **Kernels** or
 **Both** in the Windows or Linux application. Data and workers stay next to
@@ -177,7 +181,9 @@ Run cargo test --release --locked to check partial I/O and competing connections
 
 ## Rebuild
 
-Use the attached GSZKR-Point-Maker-0.4.2-source.zip for the rebuild instructions
+Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.3 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](NODE-INPUTS.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
+
+Use GSZKR-Point-Maker-0.4.3-source.zip for the rebuild instructions
 below. If building from a repository checkout, extract the dependencies folder
 from that same asset into the checkout root. GitHub's automatic source archives
 do not include those release dependencies.
@@ -197,7 +203,7 @@ Rust flags are absent. Inspect the built files before distribution. Pass the dir
 runtime DLLs as CrtDir. For example from the source archive root run
 
 ```powershell
-.\point-maker-win\build-native.ps1 -PointCheck .\dependencies\GSZKR-Point-Check.exe -BuildDir .\windows -CrtDir "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT"
+.\point-maker-win\build-native.ps1 -PointCheck .\dependencies\GSZKR-Point-Check.exe -BuildDir .\windows -NodeData .\node-data -CrtDir "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT"
 ```
 
 Only build.ps1 is needed to recompile the WPF interface from an intact runtime
@@ -212,10 +218,10 @@ with CARGO_TARGET_DIR unset.
 
 ```sh
 unzip dependencies/GSZKR-Point-Check-source.zip -d node-source
-bash point-maker-win/linux/build.sh linux-out GSZKR-generators-0.1.0-linux-x64.tar.gz node-source
+bash point-maker-win/linux/build.sh linux-out GSZKR-generators-0.1.0-linux-x64.tar.gz node-source node-data
 ```
 
-For the local 0.4.2 Windows GPU build, the exact unmodified registry source of
+For the local 0.4.3 Windows GPU build, the exact unmodified registry source of
 risc0-circuit-recursion-sys 4.1.0 was copied to a neutral folder next to
 point-maker-win. In the GPU build copy only, add the following entry under
 [patch.crates-io] and refresh the lock file offline before the locked build.
