@@ -1,0 +1,813 @@
+--- a/patches/node.patch
++++ b/patches/node.patch
+@@ -37,7 +37,7 @@
+  env_logger = "0.7"
+  fs2 = "0.4"
+ diff --git a/chain/src/chain.rs b/chain/src/chain.rs
+-index e31e129..9c7c6bd 100644
++index e31e129..b5acf1f 100644
+ --- a/chain/src/chain.rs
+ +++ b/chain/src/chain.rs
+ @@ -18,12 +18,15 @@
+@@ -104,7 +104,7 @@
+  impl Chain {
+  	/// Initializes the blockchain and returns a new Chain instance. Does a
+  	/// check on the current chain head to make sure it exists and creates one
+-@@ -170,21 +202,232 @@ impl Chain {
++@@ -170,21 +202,235 @@ impl Chain {
+  		pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
+  		archive_mode: bool,
+  		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
+@@ -207,6 +207,9 @@
+ +		// yet takes it from the setting; a kernel receipt makes it pointless.
+ +		let light_path = Path::new(&db_root).join("header").join("light_state");
+ +		let light_pending = Path::new(&db_root).join("header").join("light_state_pending");
+++		if light_path.with_file_name("history_commit_pending").try_exists()? {
+++			return Err(Error::Other("Interrupted partial state commit. Resync chain state in a fresh directory.".into()));
+++		}
+ +		let light_record = history_point::read_light_state(&light_path)?;
+ +		let no_state = store.head().map(|h| h.height == 0).unwrap_or(true);
+ +		let pending_level = fs::read_to_string(&light_pending)
+@@ -339,7 +342,7 @@
+  		// Initialize the output_pos index based on UTXO set
+  		// and NRD kernel_pos index based recent kernel history.
+  		{
+-@@ -194,6 +437,12 @@ impl Chain {
++@@ -194,6 +440,12 @@ impl Chain {
+  			batch.commit()?;
+  		}
+  
+@@ -352,7 +355,7 @@
+  		let chain = Chain {
+  			db_root,
+  			store,
+-@@ -207,6 +456,13 @@ impl Chain {
++@@ -207,6 +459,13 @@ impl Chain {
+  			denylist: Arc::new(RwLock::new(vec![])),
+  			archive_mode,
+  			genesis,
+@@ -366,7 +369,7 @@
+  		};
+  
+  		chain.log_heads()?;
+-@@ -292,6 +548,21 @@ impl Chain {
++@@ -292,6 +551,21 @@ impl Chain {
+  			true,
+  		)?;
+  
+@@ -388,7 +391,7 @@
+  		Ok(())
+  	}
+  
+-@@ -957,6 +1228,18 @@ impl Chain {
++@@ -957,6 +1231,18 @@ impl Chain {
+  	/// PIBD segments of the three PMMR trees + Bitmap PMMR
+  	/// header should be the same header as selected for the txhashset.zip archive
+  	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
+@@ -407,7 +410,7 @@
+  		debug!(
+  			"init_desegmenter: initializing new desegmenter for {} at {}",
+  			header.hash(),
+-@@ -969,9 +1252,532 @@ impl Chain {
++@@ -969,9 +1255,532 @@ impl Chain {
+  			header.clone(),
+  			self.genesis.header.clone(),
+  			self.store.clone(),
+@@ -562,17 +565,17 @@
+ +
+ +	/// A range proof segment from a peer: is it one for the search? If so it
+ +	/// is checked and kept here and goes no further.
+-+	pub fn old_rangeproofs_accept(&self, hash: Hash, segment: &Segment<RangeProof>) -> bool {
+++	pub fn old_rangeproofs_accept(&self, hash: Hash, segment: &Segment<RangeProof>) -> Result<bool, Error> {
+ +		match self.old_rangeproofs.write().as_mut() {
+-+			Some(held) => match held.accept(hash, segment) {
+-+				Ok(taken) => taken,
+-+				Err(e) => {
+-+					debug!("old range proofs: segment refused: {}", e);
+-+					true
+-+				}
+-+			},
+-+			None => false,
+-+		}
+++			Some(held) => held.accept(hash, segment),
+++			None => Ok(false),
+++		}
+++	}
+++
+++	/// A partial state cannot serve full PIBD or txhashset history.
+++	pub fn incomplete_history(&self) -> bool {
+++		self.light_level() > 0 || self.kernel_seed.is_some()
+++			|| self.rangeproof_point.read().is_some() || self.old_rangeproofs_absent()
+ +	}
+ +
+ +	/// The range proof at this position of the range proof MMR, if this node
+@@ -940,7 +943,7 @@
+  	/// To support the ability to download the txhashset from multiple peers in parallel,
+  	/// the peers must all agree on the exact binary representation of the txhashset.
+  	/// This means compacting and rewinding to the exact same header.
+-@@ -1018,8 +1824,12 @@ impl Chain {
++@@ -1018,8 +1827,12 @@ impl Chain {
+  
+  		let mut count = 0;
+  		let mut current = header.clone();
+@@ -954,7 +957,7 @@
+  				view.rewind(&current)?;
+  				view.validate_root()?;
+  				current = batch.get_previous_header(&current)?;
+-@@ -1290,7 +2100,8 @@ impl Chain {
++@@ -1290,7 +2103,8 @@ impl Chain {
+  			return Ok(());
+  		}
+  
+@@ -964,7 +967,7 @@
+  		let tail = batch.get_block_header(&tail_hash)?;
+  
+  		// Remove old blocks (including short-lived fork blocks) which height < tail.height
+-@@ -1353,8 +2164,12 @@ impl Chain {
++@@ -1353,8 +2167,12 @@ impl Chain {
+  		{
+  			let head_header = batch.head_header()?;
+  			let current_height = head_header.height;
+@@ -979,7 +982,7 @@
+  			let horizon_hash = header_pmmr.get_header_hash_by_height(horizon_height)?;
+  			let horizon_header = batch.get_block_header(&horizon_hash)?;
+  
+-@@ -1406,6 +2221,15 @@ impl Chain {
++@@ -1406,6 +2224,15 @@ impl Chain {
+  		max_count: u64,
+  		max_pmmr_index: Option<u64>,
+  	) -> Result<(u64, u64, Vec<Output>), Error> {
+@@ -995,7 +998,7 @@
+  		let txhashset = self.txhashset.read();
+  		let last_index = match max_pmmr_index {
+  			Some(i) => i,
+-@@ -1436,8 +2260,13 @@ impl Chain {
++@@ -1436,8 +2263,13 @@ impl Chain {
+  			Some(h) => h,
+  			None => self.head_header()?.height,
+  		};
+@@ -1010,7 +1013,7 @@
+  			0
+  		} else {
+  			self.get_header_by_height(start_block_height - 1)?
+-@@ -1562,9 +2391,15 @@ impl Chain {
++@@ -1562,9 +2394,15 @@ impl Chain {
+  				if h > head.height {
+  					return Ok(None);
+  				}
+@@ -1029,7 +1032,7 @@
+  			}
+  			None => None,
+  		};
+-@@ -1574,6 +2409,8 @@ impl Chain {
++@@ -1574,6 +2412,8 @@ impl Chain {
+  				if h > head.height {
+  					None
+  				} else {
+@@ -1038,7 +1041,7 @@
+  					let header = self.get_header_by_height(h)?;
+  					Some(header.kernel_mmr_size)
+  				}
+-@@ -1609,6 +2446,19 @@ impl Chain {
++@@ -1609,6 +2449,19 @@ impl Chain {
+  			None => self.head()?.height,
+  		};
+  
+@@ -1058,7 +1061,7 @@
+  		loop {
+  			let search_height = max - (max - min) / 2;
+  			let hash = header_pmmr.get_header_hash_by_height(search_height)?;
+-@@ -1640,6 +2490,16 @@ impl Chain {
++@@ -1640,6 +2493,16 @@ impl Chain {
+  			return Err(Error::Other("not on current chain".to_string()));
+  		}
+  
+@@ -1075,7 +1078,7 @@
+  		if x.hash() == self.get_header_hash_by_height(x.height)? {
+  			Ok(())
+  		} else {
+-@@ -1856,3 +2716,19 @@ fn setup_head(
++@@ -1856,3 +2719,19 @@ fn setup_head(
+  	batch.commit()?;
+  	Ok(())
+  }
+@@ -1097,10 +1100,10 @@
+ +}
+ diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
+ new file mode 100644
+-index 0000000..4241f2a
++index 0000000..1539634
+ --- /dev/null
+ +++ b/chain/src/history_point.rs
+-@@ -0,0 +1,652 @@
++@@ -0,0 +1,664 @@
+ +// Copyright 2026 The Grin Developers
+ +//
+ +// Licensed under the Apache License, Version 2.0 (the "License");
+@@ -1420,7 +1423,19 @@
+ +		state.sum.to_hex(),
+ +		state.level
+ +	);
+-+	fs::write(path, text).map_err(|e| Error::Other(format!("light_state: {}", e)))
+++	write_record(path, &text)
+++}
+++
+++/// Publish a complete sidecar only after the state batch succeeds.
+++pub(crate) fn write_record(path: &Path, text: &str) -> Result<(), Error> {
+++	use std::io::Write;
+++	let tmp = path.with_extension("new");
+++	let mut f = fs::File::create(&tmp)?;
+++	f.write_all(text.as_bytes())?;
+++	f.sync_all()?;
+++	drop(f);
+++	fs::rename(tmp, path)?;
+++	Ok(())
+ +}
+ +
+ +/// Root of an MMR with this many leaves and these peaks.
+@@ -1920,7 +1935,7 @@
+  	pub fn save_block_header(&mut self, header: &BlockHeader) -> Result<(), Error> {
+  		let hash = header.hash();
+ diff --git a/chain/src/txhashset/desegmenter.rs b/chain/src/txhashset/desegmenter.rs
+-index b2e9d5c..c708c00 100644
++index b2e9d5c..2c86de6 100644
+ --- a/chain/src/txhashset/desegmenter.rs
+ +++ b/chain/src/txhashset/desegmenter.rs
+ @@ -45,6 +45,29 @@ pub struct Desegmenter {
+@@ -2077,14 +2092,14 @@
+  			txhashset::extending(
+  				&mut header_pmmr,
+  				&mut txhashset,
+-@@ -320,13 +406,54 @@ impl Desegmenter {
++@@ -320,13 +406,53 @@ impl Desegmenter {
+  					let extension = &mut ext.extension;
+  					extension.rewind(&self.archive_header, batch)?;
+  
+ +					// Light state: the kernel history is absent. Its sum is
+-+					// taken from the UTXO set, and recorded before anything
+-+					// is committed.
+-+					if let Some(path) = &self.light_state {
+++					// taken from the UTXO set. Keep it private until the
+++					// extension is validated and the database commits.
+++					if self.light_state.is_some() {
+ +						let kernels_from = self.last_kernel_segment().segment_pos_range(
+ +							self.archive_header.kernel_mmr_size,
+ +						);
+@@ -2099,7 +2114,6 @@
+ +							sum: absent.0,
+ +							level: self.light_level,
+ +						});
+-+						crate::history_point::write_light_state(path, light.as_ref().unwrap())?;
+ +					}
+ +
+  					// Validate the extension, generating the utxo_sum and kernel_sum.
+@@ -2134,16 +2148,10 @@
+  						None,
+  						&self.archive_header,
+  						Some(stop_state.clone()),
+-@@ -352,6 +479,18 @@ impl Desegmenter {
++@@ -352,6 +478,12 @@ impl Desegmenter {
+  			if stop_state.is_stopped() {
+  				return Ok(());
+  			}
+-+			if let Some(point) = &self.rangeproof_point {
+-+				// The state was built with the point: its old range proofs are not held.
+-+				std::fs::write(&self.rangeproof_tail_path, point.leaves.to_string())?;
+-+				self.rangeproof_tail
+-+					.store(point.leaves, std::sync::atomic::Ordering::Relaxed);
+-+			}
+ +			if let Some(light) = light {
+ +				txhashset.set_light_kernels_from(Some(light.kernels_from));
+ +				txhashset.set_kernel_seed_sum(Some(
+@@ -2153,7 +2161,41 @@
+  
+  			debug!("desegmenter_validation: finished validating and rebuilding");
+  			status.on_save();
+-@@ -958,24 +1097,58 @@ impl Desegmenter {
++@@ -372,8 +504,31 @@ impl Desegmenter {
++ 			// Rebuild our NRD kernel_pos index based on recent kernel history.
++ 			txhashset.init_recent_kernel_pos_index(&header_pmmr, &mut batch)?;
++ 
++-			// Commit all the changes to the db.
++-			batch.commit()?;
+++			if stop_state.is_stopped() {
+++				return Ok(());
+++			}
+++			// A durable intent prevents a restart treating a partial state
+++			// as complete after an interrupted post-commit sidecar write.
+++			let marker = self.rangeproof_tail_path.with_file_name("history_commit_pending");
+++			let partial = light.is_some() || self.rangeproof_point.is_some();
+++			if partial {
+++				let f = std::fs::OpenOptions::new().write(true).create_new(true).open(&marker)?;
+++				f.sync_all()?;
+++			}
+++			if let Err(e) = batch.commit() {
+++				if partial { std::fs::remove_file(&marker)?; }
+++				return Err(e.into());
+++			}
+++			if let (Some(path), Some(state)) = (&self.light_state, &light) {
+++				crate::history_point::write_light_state(path, state)?;
+++			}
+++			if let Some(point) = &self.rangeproof_point {
+++				// The state was built with the point: its old range proofs are not held.
+++				crate::history_point::write_record(&self.rangeproof_tail_path, &point.leaves.to_string())?;
+++				self.rangeproof_tail
+++					.store(point.leaves, std::sync::atomic::Ordering::Relaxed);
+++			}
+++			if partial { std::fs::remove_file(&marker)?; }
++ 
++ 			debug!("desegmenter_validation: finished committing the batch (head etc.)");
++ 
++@@ -958,24 +1113,58 @@ impl Desegmenter {
+  			segments.len(),
+  			segments.first().map(|s| s.identifier().idx).unwrap_or(0)
+  		);
+@@ -2227,7 +2269,7 @@
+  	/// Return an identifier for the next segment we need for the rangeproof pmmr
+  	fn next_required_rangeproof_segment_index(&self) -> Option<u64> {
+  		let local_rangeproof_mmr_size;
+-@@ -984,6 +1157,16 @@ impl Desegmenter {
++@@ -984,6 +1173,16 @@ impl Desegmenter {
+  			local_rangeproof_mmr_size = txhashset.rangeproof_mmr_size();
+  		}
+  
+@@ -2244,7 +2286,7 @@
+  		Self::next_required_segment_index(
+  			SegmentType::RangeProof,
+  			local_rangeproof_mmr_size,
+-@@ -1035,6 +1218,9 @@ impl Desegmenter {
++@@ -1035,6 +1234,9 @@ impl Desegmenter {
+  			segments.len(),
+  			first_idx
+  		);
+@@ -2254,7 +2296,7 @@
+  		let mut header_pmmr = self.header_pmmr.write();
+  		let mut txhashset = self.txhashset.write();
+  		let mut batch = self.store.batch()?;
+-@@ -1046,7 +1232,12 @@ impl Desegmenter {
++@@ -1046,7 +1248,12 @@ impl Desegmenter {
+  				let extension = &mut ext.extension;
+  				for segment in segments {
+  					let seg_idx = segment.identifier().idx;
+@@ -2268,7 +2310,7 @@
+  						error!(
+  							"pibd_desegmenter: failed to apply kernel segment idx {}: {}",
+  							seg_idx, e
+-@@ -1064,6 +1255,18 @@ impl Desegmenter {
++@@ -1064,6 +1271,18 @@ impl Desegmenter {
+  		Ok(())
+  	}
+  
+@@ -2287,7 +2329,7 @@
+  	/// Return an identifier for the next segment we need for the kernel pmmr
+  	fn next_required_kernel_segment_index(&self) -> Option<u64> {
+  		let local_kernel_mmr_size;
+-@@ -1072,6 +1275,13 @@ impl Desegmenter {
++@@ -1072,6 +1291,13 @@ impl Desegmenter {
+  			local_kernel_mmr_size = txhashset.kernel_mmr_size();
+  		}
+  
+@@ -3601,17 +3643,23 @@
+ +[features]
+ +history-point = ["grin_chain/history-point"]
+ diff --git a/servers/src/common/adapters.rs b/servers/src/common/adapters.rs
+-index d71dc74..b0aa100 100644
++index d71dc74..b0d5b77 100644
+ --- a/servers/src/common/adapters.rs
+ +++ b/servers/src/common/adapters.rs
+-@@ -646,6 +646,11 @@ where
++@@ -646,6 +646,17 @@ where
+  		segment: Segment<RangeProof>,
+  		peer_info: &PeerInfo,
+  	) -> Result<bool, chain::Error> {
+ +		// A segment asked for by a search for old outputs (not by the state
+ +		// download) is checked and kept by the chain and goes no further.
+-+		if self.chain().old_rangeproofs_accept(block_hash, &segment) {
+-+			return Ok(true);
+++		match self.chain().old_rangeproofs_accept(block_hash, &segment) {
+++			Ok(true) => return Ok(true),
+++			Ok(false) => {},
+++			Err(e) => {
+++				debug!("Rejected requested historical range proof segment: {}", e);
+++				// Peers::receive_rangeproof_segment applies the normal peer policy.
+++				return Ok(false);
+++			}
+ +		}
+  		self.queue_pibd_segment(PIBDSegment::RangeProof(block_hash, segment), peer_info)
+  	}
+@@ -3682,7 +3730,7 @@
+  			pool_config: pool::PoolConfig::default(),
+  			skip_sync_wait: Some(false),
+ diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
+-index 377c06a..9d867f4 100644
++index 377c06a..002a0ad 100644
+ --- a/servers/src/grin/server.rs
+ +++ b/servers/src/grin/server.rs
+ @@ -201,15 +201,33 @@ impl Server {
+@@ -3720,7 +3768,26 @@
+  		pool_adapter.set_chain(shared_chain.clone());
+  
+  		let net_adapter = Arc::new(NetToChainAdapter::new(
+-@@ -311,19 +329,23 @@ impl Server {
++@@ -222,11 +240,17 @@ impl Server {
++ 
++ 		// Initialize our capabilities.
++ 		// Currently, either "default" or with optional "archive_mode" (block history) support enabled.
++-		let capabilities = if let Some(true) = config.archive_mode {
+++		let mut capabilities = if let Some(true) = config.archive_mode {
++ 			Capabilities::default() | Capabilities::BLOCK_HIST
++ 		} else {
++ 			Capabilities::default()
++ 		};
+++		if shared_chain.header_floor() > 0 {
+++			capabilities.remove(Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST);
+++		}
+++		if shared_chain.incomplete_history() {
+++			capabilities.remove(Capabilities::PIBD_HIST_1 | Capabilities::TXHASHSET_HIST | Capabilities::BLOCK_HIST);
+++		}
++ 		debug!("Capabilities: {:?}", capabilities);
++ 
++ 		if let Some(ref server_tx) = server_tx {
++@@ -311,19 +335,23 @@ impl Server {
+  			api::types::MiningStatus::from(&*stats)
+  		});
+  
+--- a/upstream/grin-wallet/grin/chain/src/chain.rs
++++ b/upstream/grin-wallet/grin/chain/src/chain.rs
+@@ -301,6 +301,9 @@
+ 		// yet takes it from the setting; a kernel receipt makes it pointless.
+ 		let light_path = Path::new(&db_root).join("header").join("light_state");
+ 		let light_pending = Path::new(&db_root).join("header").join("light_state_pending");
++		if light_path.with_file_name("history_commit_pending").try_exists()? {
++			return Err(Error::Other("Interrupted partial state commit. Resync chain state in a fresh directory.".into()));
++		}
+ 		let light_record = history_point::read_light_state(&light_path)?;
+ 		let no_state = store.head().map(|h| h.height == 0).unwrap_or(true);
+ 		let pending_level = fs::read_to_string(&light_pending)
+@@ -1403,17 +1406,17 @@
+ 
+ 	/// A range proof segment from a peer: is it one for the search? If so it
+ 	/// is checked and kept here and goes no further.
+-	pub fn old_rangeproofs_accept(&self, hash: Hash, segment: &Segment<RangeProof>) -> bool {
++	pub fn old_rangeproofs_accept(&self, hash: Hash, segment: &Segment<RangeProof>) -> Result<bool, Error> {
+ 		match self.old_rangeproofs.write().as_mut() {
+-			Some(held) => match held.accept(hash, segment) {
+-				Ok(taken) => taken,
+-				Err(e) => {
+-					debug!("old range proofs: segment refused: {}", e);
+-					true
+-				}
+-			},
+-			None => false,
+-		}
++			Some(held) => held.accept(hash, segment),
++			None => Ok(false),
++		}
++	}
++
++	/// A partial state cannot serve full PIBD or txhashset history.
++	pub fn incomplete_history(&self) -> bool {
++		self.light_level() > 0 || self.kernel_seed.is_some()
++			|| self.rangeproof_point.read().is_some() || self.old_rangeproofs_absent()
+ 	}
+ 
+ 	/// The range proof at this position of the range proof MMR, if this node
+--- a/upstream/grin-wallet/grin/chain/src/history_point.rs
++++ b/upstream/grin-wallet/grin/chain/src/history_point.rs
+@@ -317,7 +317,19 @@
+ 		state.sum.to_hex(),
+ 		state.level
+ 	);
+-	fs::write(path, text).map_err(|e| Error::Other(format!("light_state: {}", e)))
++	write_record(path, &text)
++}
++
++/// Publish a complete sidecar only after the state batch succeeds.
++pub(crate) fn write_record(path: &Path, text: &str) -> Result<(), Error> {
++	use std::io::Write;
++	let tmp = path.with_extension("new");
++	let mut f = fs::File::create(&tmp)?;
++	f.write_all(text.as_bytes())?;
++	f.sync_all()?;
++	drop(f);
++	fs::rename(tmp, path)?;
++	Ok(())
+ }
+ 
+ /// Root of an MMR with this many leaves and these peaks.
+--- a/upstream/grin-wallet/grin/chain/src/txhashset/desegmenter.rs
++++ b/upstream/grin-wallet/grin/chain/src/txhashset/desegmenter.rs
+@@ -407,9 +407,9 @@
+ 					extension.rewind(&self.archive_header, batch)?;
+ 
+ 					// Light state: the kernel history is absent. Its sum is
+-					// taken from the UTXO set, and recorded before anything
+-					// is committed.
+-					if let Some(path) = &self.light_state {
++					// taken from the UTXO set. Keep it private until the
++					// extension is validated and the database commits.
++					if self.light_state.is_some() {
+ 						let kernels_from = self.last_kernel_segment().segment_pos_range(
+ 							self.archive_header.kernel_mmr_size,
+ 						);
+@@ -424,7 +424,6 @@
+ 							sum: absent.0,
+ 							level: self.light_level,
+ 						});
+-						crate::history_point::write_light_state(path, light.as_ref().unwrap())?;
+ 					}
+ 
+ 					// Validate the extension, generating the utxo_sum and kernel_sum.
+@@ -479,12 +478,6 @@
+ 			if stop_state.is_stopped() {
+ 				return Ok(());
+ 			}
+-			if let Some(point) = &self.rangeproof_point {
+-				// The state was built with the point: its old range proofs are not held.
+-				std::fs::write(&self.rangeproof_tail_path, point.leaves.to_string())?;
+-				self.rangeproof_tail
+-					.store(point.leaves, std::sync::atomic::Ordering::Relaxed);
+-			}
+ 			if let Some(light) = light {
+ 				txhashset.set_light_kernels_from(Some(light.kernels_from));
+ 				txhashset.set_kernel_seed_sum(Some(
+@@ -511,8 +504,31 @@
+ 			// Rebuild our NRD kernel_pos index based on recent kernel history.
+ 			txhashset.init_recent_kernel_pos_index(&header_pmmr, &mut batch)?;
+ 
+-			// Commit all the changes to the db.
+-			batch.commit()?;
++			if stop_state.is_stopped() {
++				return Ok(());
++			}
++			// A durable intent prevents a restart treating a partial state
++			// as complete after an interrupted post-commit sidecar write.
++			let marker = self.rangeproof_tail_path.with_file_name("history_commit_pending");
++			let partial = light.is_some() || self.rangeproof_point.is_some();
++			if partial {
++				let f = std::fs::OpenOptions::new().write(true).create_new(true).open(&marker)?;
++				f.sync_all()?;
++			}
++			if let Err(e) = batch.commit() {
++				if partial { std::fs::remove_file(&marker)?; }
++				return Err(e.into());
++			}
++			if let (Some(path), Some(state)) = (&self.light_state, &light) {
++				crate::history_point::write_light_state(path, state)?;
++			}
++			if let Some(point) = &self.rangeproof_point {
++				// The state was built with the point: its old range proofs are not held.
++				crate::history_point::write_record(&self.rangeproof_tail_path, &point.leaves.to_string())?;
++				self.rangeproof_tail
++					.store(point.leaves, std::sync::atomic::Ordering::Relaxed);
++			}
++			if partial { std::fs::remove_file(&marker)?; }
+ 
+ 			debug!("desegmenter_validation: finished committing the batch (head etc.)");
+ 
+--- a/upstream/grin-wallet/grin/servers/src/common/adapters.rs
++++ b/upstream/grin-wallet/grin/servers/src/common/adapters.rs
+@@ -648,8 +648,14 @@
+ 	) -> Result<bool, chain::Error> {
+ 		// A segment asked for by a search for old outputs (not by the state
+ 		// download) is checked and kept by the chain and goes no further.
+-		if self.chain().old_rangeproofs_accept(block_hash, &segment) {
+-			return Ok(true);
++		match self.chain().old_rangeproofs_accept(block_hash, &segment) {
++			Ok(true) => return Ok(true),
++			Ok(false) => {},
++			Err(e) => {
++				debug!("Rejected requested historical range proof segment: {}", e);
++				// Peers::receive_rangeproof_segment applies the normal peer policy.
++				return Ok(false);
++			}
+ 		}
+ 		self.queue_pibd_segment(PIBDSegment::RangeProof(block_hash, segment), peer_info)
+ 	}
+--- a/upstream/grin-wallet/grin/servers/src/grin/server.rs
++++ b/upstream/grin-wallet/grin/servers/src/grin/server.rs
+@@ -240,11 +240,17 @@
+ 
+ 		// Initialize our capabilities.
+ 		// Currently, either "default" or with optional "archive_mode" (block history) support enabled.
+-		let capabilities = if let Some(true) = config.archive_mode {
++		let mut capabilities = if let Some(true) = config.archive_mode {
+ 			Capabilities::default() | Capabilities::BLOCK_HIST
+ 		} else {
+ 			Capabilities::default()
+ 		};
++		if shared_chain.header_floor() > 0 {
++			capabilities.remove(Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST);
++		}
++		if shared_chain.incomplete_history() {
++			capabilities.remove(Capabilities::PIBD_HIST_1 | Capabilities::TXHASHSET_HIST | Capabilities::BLOCK_HIST);
++		}
+ 		debug!("Capabilities: {:?}", capabilities);
+ 
+ 		if let Some(ref server_tx) = server_tx {
+--- a/zk-verify/history-verify/src/lib.rs
++++ b/zk-verify/history-verify/src/lib.rs
+@@ -13,6 +13,7 @@
+ #[cfg(feature = "context")]
+ pub mod context;
+ mod receipt;
++mod succinct;
+ 
+ use std::fmt;
+ 
+--- a/zk-verify/history-verify/src/receipt.rs
++++ b/zk-verify/history-verify/src/receipt.rs
+@@ -1,7 +1,3 @@
+-use bincode::Options;
+-use risc0_zkvm::{InnerReceipt, Receipt};
+-use std::io::Cursor;
+-
+ use super::{VerifiedEndpoint, VerifyError};
+ 
+ const JOURNAL_MAGIC: &[u8; 8] = b"GRINR01\0";
+@@ -42,18 +38,7 @@
+         return Err(VerifyError::Size);
+     }
+     let endpoint = check_journal(journal)?;
+-    let mut reader = Cursor::new(proof);
+-    let receipt: Receipt = bincode::DefaultOptions::new()
+-        .with_fixint_encoding()
+-        .with_limit(MAX_RECEIPT_BYTES as u64)
+-        .deserialize_from(&mut reader)
+-        .map_err(|_| VerifyError::Encoding)?;
+-    if reader.position() != proof.len() as u64 {
+-        return Err(VerifyError::Encoding);
+-    }
+-    if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
+-        return Err(VerifyError::ReceiptKind);
+-    }
++    let receipt = crate::succinct::decode(proof).map_err(|_| VerifyError::Encoding)?;
+     if receipt.journal.bytes != journal {
+         return Err(VerifyError::ReceiptJournal);
+     }
+--- /dev/null
++++ b/zk-verify/history-verify/src/succinct.rs
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++// Identical in the three portable verifier source packages. See test_release.py.
++use bincode::Options;
++use risc0_zkvm::{InnerReceipt, Receipt};
++
++// RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
++// Do not enter the recursive receipt decoder for any other variant.
++pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
++    if bytes.len() < 12 || bytes.len() > 2 << 20 || bytes[..4] != 1u32.to_le_bytes() {
++        return Err("expected bounded succinct receipt");
++    }
++    let words = u64::from_le_bytes(bytes[4..12].try_into().unwrap());
++    if words == 0 || words > ((bytes.len() - 12) / 4) as u64 {
++        return Err("invalid seal length");
++    }
++    // The slice decoder in bincode 1.3 disables its byte limit.
++    let mut cursor = std::io::Cursor::new(bytes);
++    let receipt: Receipt = bincode::DefaultOptions::new()
++        .with_fixint_encoding()
++        .with_limit(bytes.len() as u64)
++        .deserialize_from(&mut cursor)
++        .map_err(|_| "invalid receipt encoding")?;
++    if cursor.position() != bytes.len() as u64 || !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
++        return Err("invalid receipt framing");
++    }
++    Ok(receipt)
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn strict_type_and_size() {
++        for b in [&[][..], &[0; 12], &[1; 12], &[0; 32], &[2; 12]] {
++            assert!(super::decode(b).is_err());
++        }
++    }
++}
+--- a/zk-verify/kernel-verify/src/lib.rs
++++ b/zk-verify/kernel-verify/src/lib.rs
+@@ -18,7 +18,7 @@
+ #![forbid(unsafe_code)]
+ 
+ use blake2::{digest::consts::U32, Blake2b, Digest};
+-use risc0_zkvm::{InnerReceipt, Receipt};
++mod succinct;
+ use std::fmt;
+ 
+ /// The pinned image ID of the join program.
+@@ -108,10 +108,7 @@
+     if journal[40..40 + STATE] != empty_state() {
+         return Err(VerifyError::NotFromTheFirstKernel);
+     }
+-    let receipt: Receipt = bincode::deserialize(receipt).map_err(|error| VerifyError::Proof(error.to_string()))?;
+-    if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
+-        return Err(VerifyError::Proof("not a succinct receipt".into()));
+-    }
++    let receipt = succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
+     receipt.verify(image_words()).map_err(|error| VerifyError::Proof(error.to_string()))?;
+     if receipt.journal.bytes != journal {
+         return Err(VerifyError::Proof("the receipt carries another journal".into()));
+--- /dev/null
++++ b/zk-verify/kernel-verify/src/succinct.rs
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++// Identical in the three portable verifier source packages. See test_release.py.
++use bincode::Options;
++use risc0_zkvm::{InnerReceipt, Receipt};
++
++// RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
++// Do not enter the recursive receipt decoder for any other variant.
++pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
++    if bytes.len() < 12 || bytes.len() > 2 << 20 || bytes[..4] != 1u32.to_le_bytes() {
++        return Err("expected bounded succinct receipt");
++    }
++    let words = u64::from_le_bytes(bytes[4..12].try_into().unwrap());
++    if words == 0 || words > ((bytes.len() - 12) / 4) as u64 {
++        return Err("invalid seal length");
++    }
++    // The slice decoder in bincode 1.3 disables its byte limit.
++    let mut cursor = std::io::Cursor::new(bytes);
++    let receipt: Receipt = bincode::DefaultOptions::new()
++        .with_fixint_encoding()
++        .with_limit(bytes.len() as u64)
++        .deserialize_from(&mut cursor)
++        .map_err(|_| "invalid receipt encoding")?;
++    if cursor.position() != bytes.len() as u64 || !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
++        return Err("invalid receipt framing");
++    }
++    Ok(receipt)
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn strict_type_and_size() {
++        for b in [&[][..], &[0; 12], &[1; 12], &[0; 32], &[2; 12]] {
++            assert!(super::decode(b).is_err());
++        }
++    }
++}
+--- a/zk-verify/rangeproof-verify/src/lib.rs
++++ b/zk-verify/rangeproof-verify/src/lib.rs
+@@ -10,7 +10,7 @@
+ #![forbid(unsafe_code)]
+ 
+ use blake2::{digest::consts::U32, Blake2b, Digest};
+-use risc0_zkvm::{InnerReceipt, Receipt};
++mod succinct;
+ use std::fmt;
+ 
+ /// Image ID of the join program this build accepts.
+@@ -123,10 +123,7 @@
+     if journal[40..40 + STATE] != empty_state() {
+         return Err(VerifyError::NotFromTheFirstLeaf);
+     }
+-    let receipt: Receipt = bincode::deserialize(receipt).map_err(|error| VerifyError::Proof(error.to_string()))?;
+-    if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
+-        return Err(VerifyError::Proof("not a succinct receipt".into()));
+-    }
++    let receipt = succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
+     receipt.verify(image_words()).map_err(|error| VerifyError::Proof(error.to_string()))?;
+     if receipt.journal.bytes != journal {
+         return Err(VerifyError::Proof("the receipt carries another journal".into()));
+--- /dev/null
++++ b/zk-verify/rangeproof-verify/src/succinct.rs
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++// Identical in the three portable verifier source packages. See test_release.py.
++use bincode::Options;
++use risc0_zkvm::{InnerReceipt, Receipt};
++
++// RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
++// Do not enter the recursive receipt decoder for any other variant.
++pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
++    if bytes.len() < 12 || bytes.len() > 2 << 20 || bytes[..4] != 1u32.to_le_bytes() {
++        return Err("expected bounded succinct receipt");
++    }
++    let words = u64::from_le_bytes(bytes[4..12].try_into().unwrap());
++    if words == 0 || words > ((bytes.len() - 12) / 4) as u64 {
++        return Err("invalid seal length");
++    }
++    // The slice decoder in bincode 1.3 disables its byte limit.
++    let mut cursor = std::io::Cursor::new(bytes);
++    let receipt: Receipt = bincode::DefaultOptions::new()
++        .with_fixint_encoding()
++        .with_limit(bytes.len() as u64)
++        .deserialize_from(&mut cursor)
++        .map_err(|_| "invalid receipt encoding")?;
++    if cursor.position() != bytes.len() as u64 || !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
++        return Err("invalid receipt framing");
++    }
++    Ok(receipt)
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn strict_type_and_size() {
++        for b in [&[][..], &[0; 12], &[1; 12], &[0; 32], &[2; 12]] {
++            assert!(super::decode(b).is_err());
++        }
++    }
++}

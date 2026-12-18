@@ -14,7 +14,7 @@ foreach($file in $node + @("runtime/msvcp140.dll","runtime/vcruntime140.dll","ru
     $path=Join-Path $bin $file
     if($QA -and $file -eq 'runtime/cuda.exe' -and !(Test-Path -LiteralPath $path)) {continue}
     $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-    if ($file -eq 'runtime/check.exe' -and $hash -ne '6e515f32a502050091430d395f3080b91ef1c58440e7d23b6c5656281bc40319') {throw 'Point Check mismatch'}
+    if ($file -eq 'runtime/check.exe' -and $hash -ne 'bee41c470a398ca8b869552f4b00a92574be3c9746b67ad844793cdfb82291dc') {throw 'Point Check mismatch'}
     $hashes+='{"'+$file+'","'+$hash+'"},'
 }
 $hashes+='}; }'

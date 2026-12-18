@@ -16,12 +16,18 @@ EXT = ('gsz','gskpoint','gsrpoint')
 def sha(data):
     return hashlib.sha256(data).digest()
 
-def query(port, kind, tag=b'', magic=MAGIC):
+def query(port, kind, tag=b'', magic=MAGIC, *, expect_refusal=False):
     with socket.create_connection(('127.0.0.1',port),timeout=10) as s:
         s.sendall(magic + bytes([kind]) + tag)
         buf = bytearray()
         while True:
-            part = s.recv(65536)
+            try:
+                part = s.recv(65536)
+            except ConnectionResetError:
+                # A v2-only server can close before consuming a v1 request body.
+                if expect_refusal and not buf:
+                    return b""
+                raise
             if not part:
                 return bytes(buf)
             buf.extend(part)
@@ -34,8 +40,8 @@ def receive(port, prefix, height, independent, magic=MAGIC):
     assert data[40:104]==M3+M5 and sha(magic+data[40:])==tag
     assert int.from_bytes(data[104:112],'big')==height
     assert not query(port,1,magic=b'GSZK\x01\x02')
-    assert not query(port,2)
-    assert not query(port,6,bytes(32))
+    assert not query(port,2,magic=magic)
+    assert not query(port,6,bytes(32),magic)
     with tempfile.TemporaryDirectory() as d:
         files = []
         for kind,ext,pos in zip([3,5,6,0x51],(*EXT,'gsk51'),[152,188,None,None]):
@@ -132,7 +138,7 @@ def main():
                     assert not query(port,1)
                     tag=None
                 v2=receive(port,base,e['height'],None,V2)
-                assert tag!=v2 and not query(port,3,v2)
+                assert tag!=v2 and not query(port,3,v2,expect_refusal=tag is None)
                 if tag:
                     assert not query(port,3,tag,V2)
                 with tempfile.TemporaryDirectory() as dest:

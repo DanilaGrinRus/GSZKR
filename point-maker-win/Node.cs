@@ -13,7 +13,7 @@ internal sealed partial class Maker {
         var dir=Path.Combine(output,"Node");
         var panel=new StackPanel{Margin=new Thickness(24)};
         var dialog=new Window{
-            Title="GSZKR   /   Mainnet   /   0.4.5",Owner=win,Content=panel,
+            Title="GSZKR   /   Mainnet   /   0.4.6",Owner=win,Content=panel,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Background=win.Background,Foreground=win.Foreground,FontFamily=win.FontFamily,
             Width=674,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.CanMinimize
@@ -131,7 +131,9 @@ internal sealed partial class Maker {
             }catch(Exception ex){show("error\t"+ex.Message);}
             finally{
                 if(!ended){fetch.IsEnabled=false;line.Text=L("Узел остановлен","Node stopped");stop.Content=L("Закрыть","Close");}
-                if(job!=null)job.Dispose();
+                var finished=job;
+                job=null;
+                if(finished!=null)finished.Dispose();
                 flow.ReleaseNode();
             }
         };

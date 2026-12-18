@@ -16,7 +16,7 @@ $CrtDir=[IO.Path]::GetFullPath($CrtDir)
 $runtime=Join-Path $BuildDir 'runtime'
 $data=Join-Path $BuildDir 'data'
 New-Item -ItemType Directory -Force -Path $runtime,$data | Out-Null
-foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.5.md','TEST-0.4.5-RU.md','NODE-INPUTS-0.4.5.md','ESTIMATES-0.4.4.md','TEST-0.4.4-RU.md','estimate_044.py') {
+foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.6.md','TEST-0.4.6-RU.md','NODE-INPUTS-0.4.6.md','ESTIMATES-0.4.4.md','TEST-0.4.4-RU.md','estimate_044.py') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $guide) -Destination $BuildDir
 }
 foreach ($file in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
@@ -45,6 +45,9 @@ try {
   cargo build --manifest-path ..\M5-kernel-proof\Source\verify\Cargo.toml --release --locked
   if ($LASTEXITCODE) {throw 'M5 build failed'}
   Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\grin-kernel-verify.exe') -Destination (Join-Path $runtime 'verify-kernels.exe')
+  cargo build --manifest-path ..\M6-rangeproof-proof\Source\verify\Cargo.toml --release --locked
+  if ($LASTEXITCODE) {throw 'M6 build failed'}
+  Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\grin-rangeproof-verify.exe') -Destination (Join-Path $runtime 'verify-ranges.exe')
   $env:CARGO_TARGET_DIR=Join-Path $Target 'cpu'
   $env:CXX='clang-cl'
   $env:CXXFLAGS='/EHsc /bigobj /std:c++17 /DNOMINMAX'

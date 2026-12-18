@@ -1,4 +1,4 @@
-"""Build the public 0.4.5 sidecars. No wallet files, keys, or node configuration."""
+"""Build the public 0.4.6 sidecars. No wallet files, keys, or node configuration."""
 import hashlib
 from pathlib import Path
 import argparse

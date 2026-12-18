@@ -75,7 +75,7 @@ static void start_node(void){
     if(!trusted()){LABEL(status,T("Проверьте runtime","Check runtime"));return;}
     g_autofree gchar *dir=g_build_filename(output,"Node",NULL);
     if(g_mkdir_with_parents(dir,0700)){LABEL(status,T("Папка недоступна","Output directory unavailable"));return;}
-    proof_dialog=gtk_dialog_new_with_buttons("GSZKR   /   Mainnet   /   0.4.5",GTK_WINDOW(win),GTK_DIALOG_MODAL,
+    proof_dialog=gtk_dialog_new_with_buttons("GSZKR   /   Mainnet   /   0.4.6",GTK_WINDOW(win),GTK_DIALOG_MODAL,
         T("Открыть папку","Open folder"),1,T("Остановить","Stop"),GTK_RESPONSE_CLOSE,NULL);
     gtk_window_set_default_size(GTK_WINDOW(proof_dialog),650,440);
     GtkWidget *v=box(gtk_dialog_get_content_area(GTK_DIALOG(proof_dialog)),FALSE,12,NULL,TRUE);

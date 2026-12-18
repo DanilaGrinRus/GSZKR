@@ -15,7 +15,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Row=System.Collections.Generic.Dictionary<string,object>;
 [assembly:AssemblyTitle("GSZKR Point Maker")]
-[assembly:AssemblyVersion("0.4.5.0")]
+[assembly:AssemblyVersion("0.4.6.0")]
 
 internal sealed partial class Maker {
     readonly Window win;
