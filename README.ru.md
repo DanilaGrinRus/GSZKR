@@ -1,5 +1,11 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Локальная сборка 0.4.8 · граница обрезанного PMMR
+
+Узел восстанавливает хеши по журналу изменений, сверяет их с пиками M6 и отдаёт по запросу GSZKR v2. Получателю нужна отдельная проверка по данным PIBD.
+
+[Инструкция](point-maker-win/GUIDE-0.4.8.md) · [GSZKR v2](point-maker-win/NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Испытания](point-maker-win/TEST-0.4.8-RU.md)
+
 ## Point Maker 0.4.7 · PIBD в Mainnet и поиск пиров
 
 [Выпуск 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)

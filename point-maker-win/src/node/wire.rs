@@ -91,9 +91,10 @@ impl Offer {
 struct Offers {
     v1: Option<Offer>,
     v2: Offer,
+    index: Option<boundary::Index>,
 }
 impl Offers {
-    fn new(point: Arc<Points>, fallback: Option<Arc<Points>>) -> Self {
+    fn new(point: Arc<Points>, fallback: Option<Arc<Points>>, index: Option<boundary::Index>) -> Self {
         let v1 = if point.ranges.starts_with(b"GRINRPT1") {
             Some(point.clone())
         } else {
@@ -102,6 +103,7 @@ impl Offers {
         Self {
             v1: v1.map(|p| Offer::new(p, MAGIC)),
             v2: Offer::new(point, V2),
+            index,
         }
     }
     fn legacy_height(&self) -> Option<u64> {
@@ -138,6 +140,14 @@ impl Offers {
                 frame.extend(discovery::instance());
                 frame.extend(self.legacy_height().unwrap_or(0).to_be_bytes());
                 frame.extend(&offer.catalog);
+                &[]
+            }
+            boundary::KIND if magic == V2 => {
+                let mut req = [0; boundary::REQUEST];
+                receive(&mut req)?;
+                let index = self.index.as_ref().context("no boundary data")?;
+                frame.push(kind | 0x80);
+                frame.extend(index.respond(&offer.id, &req)?);
                 &[]
             }
             3 | 5 | 6 | WCN => {
@@ -214,6 +224,22 @@ fn request(
         "bad or unsupported response {kind:#x}"
     );
     Ok(frame)
+}
+
+/// Diagnostic transport only. A matching digest is not an inclusion proof.
+pub(super) fn get_boundary(addr: SocketAddr, cut: boundary::Cut, context: &[u8]) -> Result<()> {
+    let len = 7 + 32 + cut.size()?;
+    ensure!(context.len() == 32 && context != [0;32], "context digest");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let cat = request(V2, addr, 1, &[], 224, deadline)?;
+    let height = catalog(&cat, V2)?;
+    let req = cut.request(&cat[8..40], context)?;
+    let frame = request(V2, addr, boundary::KIND, &req, len, deadline)?;
+    ensure!(frame.len() == len && frame[7..39] == boundary::binding(&req), "wrong boundary response");
+    event("boundary_candidate", json!({"verified":false,"peer":addr.to_string(),
+        "source_height":height,"source_id":hex::encode(&cat[8..40]),"context":hex::encode(context),
+        "leaves":cut.n,"spans":cut.spans,"bytes":len-39,"hashes":hex::encode(&frame[39..])}));
+    Ok(())
 }
 
 pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path, legacy: bool) -> Result<()> {
@@ -355,9 +381,9 @@ pub(super) fn download(
 
 pub(super) struct Published(Arc<RwLock<Arc<Offers>>>);
 impl Published {
-    pub(super) fn update(&self, p: Arc<Points>) {
+    pub(super) fn update(&self, p: Arc<Points>, index: Option<boundary::Index>) {
         let prev = self.0.read().unwrap().v1.as_ref().map(|o| o.point.clone());
-        let offers = Offers::new(p, prev);
+        let offers = Offers::new(p, prev, index);
         let h = offers.legacy_height();
         *self.0.write().unwrap() = Arc::new(offers);
         event("legacy", json!({"height":h}));
@@ -386,6 +412,7 @@ pub(super) fn start(
     point: Arc<Points>,
     fallback: Option<Arc<Points>>,
     folder: Option<&Path>,
+    index: Option<boundary::Index>,
 ) -> Result<Published> {
     let lan = addr == "lan";
     let bind = if addr == "local" {
@@ -414,7 +441,7 @@ pub(super) fn start(
     };
     let listener = TcpListener::bind(bind)?;
     let bound = listener.local_addr()?;
-    let current = Arc::new(RwLock::new(Arc::new(Offers::new(point, fallback))));
+    let current = Arc::new(RwLock::new(Arc::new(Offers::new(point, fallback, index))));
     let shared = current.clone();
     thread::Builder::new().spawn(move || {
         let active = Clients::default();
@@ -439,7 +466,7 @@ pub(super) fn start(
     event("legacy", json!({"height":stable.legacy_height()}));
     event(
         "serving",
-        json!({"listen":bound.to_string(),"protocol":"GSZKR v2","v1_height":stable.legacy_height(),"height":stable.v2.point.state.height()}),
+        json!({"listen":bound.to_string(),"boundary":stable.index.is_some(),"protocol":"GSZKR v2","v1_height":stable.legacy_height(),"height":stable.v2.point.state.height()}),
     );
     if matches!(addr, "internet" | "local") || lan {
         discovery::serve(addr, bound, folder);

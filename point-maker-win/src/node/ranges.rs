@@ -4,7 +4,6 @@
 use super::proof::{hint, pair, Programs};
 use super::state::State;
 use super::*;
-use blake2::{digest::consts::U32, Blake2b};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn record(delta: &mut Vec<u8>, blocks: &[peers::Block]) {
@@ -22,26 +21,32 @@ pub(super) fn record(delta: &mut Vec<u8>, blocks: &[peers::Block]) {
 fn length(raw: &mut &[u8]) -> Result<usize> {
     Ok(u32::from_be_bytes(split(raw, 4)?.try_into()?) as usize)
 }
-fn field<'a>(raw: &mut &'a [u8]) -> Result<&'a [u8]> {
+pub(super) fn field<'a>(raw: &mut &'a [u8]) -> Result<&'a [u8]> {
     let n = length(raw)?;
     Ok(split(raw, n)?)
 }
+// Shared framing for the ledger and the optional PMMR index.
+pub(super) fn block<'a>(delta: &mut &'a [u8]) -> Result<(&'a [u8], &'a [u8])> {
+    let ins = length(delta)?;
+    let outs = length(delta)?;
+    ensure!(ins <= 40000 && (1..=1904).contains(&outs), "delta size");
+    let inputs = split(delta, 33 * ins)?;
+    let outputs = split(delta, 710 * outs)?;
+    ensure!(outputs.chunks_exact(710).all(|r| r[0] == 0 && r[1] <= 1), "invalid output");
+    Ok((inputs, outputs))
+}
+pub(super) fn leaf_hashes(i: u64, item: &[u8]) -> [state::Hash; 2] {
+    let pos = bridge::nodes(i).to_be_bytes();
+    [
+        bridge::hash(&[&pos, &item[1..35]]),
+        bridge::hash(&[&pos, &675u64.to_be_bytes(), &item[35..]]),
+    ]
+}
 fn pruned(i: u64, item: &[u8]) -> Vec<u8> {
-    let pos = (2 * i - i.count_ones() as u64).to_be_bytes();
+    let [output, proof] = leaf_hashes(i, item);
     let mut out = vec![1, 0];
-    out.extend(
-        Blake2b::<U32>::new()
-            .chain_update(pos)
-            .chain_update(&item[1..35])
-            .finalize(),
-    );
-    out.extend(
-        Blake2b::<U32>::new()
-            .chain_update(pos)
-            .chain_update(675u64.to_be_bytes())
-            .chain_update(&item[35..])
-            .finalize(),
-    );
+    out.extend(output);
+    out.extend(proof);
     out
 }
 pub(super) struct Ledger {
@@ -97,18 +102,13 @@ impl Ledger {
     pub(super) fn apply(&mut self, mut delta: &[u8], count: u64) -> Result<u64> {
         let mut first = self.count;
         for _ in 0..count {
-            let ins = length(&mut delta)?;
-            let outs = length(&mut delta)?;
-            ensure!(ins <= 40000 && (1..=1904).contains(&outs), "delta size");
-            for _ in 0..ins {
-                let c = split(&mut delta, 33)?;
+            let (inputs, outputs) = block(&mut delta)?;
+            for c in inputs.chunks_exact(33) {
                 let i = self.live.remove(c).context("missing or spent input")?;
                 self.spent.insert(i);
                 first = first.min(i);
             }
-            for _ in 0..outs {
-                let r = split(&mut delta, 710)?;
-                ensure!(r[0] == 0, "invalid output");
+            for r in outputs.chunks_exact(710) {
                 let at = self.items.len();
                 self.items.extend(r);
                 self.index(at)?;

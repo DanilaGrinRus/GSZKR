@@ -15,6 +15,26 @@ pub(super) fn save(path: &Path, bytes: &[u8]) -> Result<()> {
 fn stem(dir: &Path, height: u64) -> PathBuf {
     dir.join(format!("GrinSight-Mainnet-{height}"))
 }
+fn read_changes(folder: &Path) -> Result<Vec<u8>> {
+    let delta = read(&folder.join("changes.bin"), DELTA_LIMIT)?;
+    ensure!(read(&folder.join("changes.sha256"), 64)? == sha(&delta).as_bytes(), "changes");
+    Ok(delta)
+}
+
+// Standalone --node serve also accepts a plain set without producer data.
+pub(super) fn adjacent(prefix: &Path, base: &Path, tools: &Path, tip: &Points) -> Option<boundary::Index> {
+    let dir = prefix.parent()?;
+    if tip.state.height() == BASE || !dir.join("changes.bin").exists() {
+        return None;
+    }
+    match read_changes(dir).and_then(|delta| Ok((Points::open(base, tools)?, delta))) {
+        Ok((seed, delta)) => boundary::Index::prepare(&seed, tip, &delta),
+        Err(e) => {
+            event("boundary_unavailable", json!({"reason":e.to_string()}));
+            None
+        }
+    }
+}
 fn restore(dir: &Path, tools: &Path, seed: &Arc<Points>) -> Result<(Arc<Points>, Vec<u8>)> {
     let mut list = vec![];
     for e in fs::read_dir(dir)? {
@@ -32,11 +52,7 @@ fn restore(dir: &Path, tools: &Path, seed: &Arc<Points>) -> Result<(Arc<Points>,
     for h in list.into_iter().rev() {
         let folder = dir.join(h.to_string());
         let load = || -> Result<_> {
-            let delta = read(&folder.join("changes.bin"), DELTA_LIMIT)?;
-            ensure!(
-                read(&folder.join("changes.sha256"), 64)? == sha(&delta).as_bytes(),
-                "changes"
-            );
+            let delta = read_changes(&folder)?;
             let p = Points::open(&stem(&folder, h), tools)?;
             ensure!(
                 p.state.height() == h && p.state.work() > seed.state.work(),
@@ -263,6 +279,7 @@ pub(super) fn run(
             current.clone(),
             compatible(dir, tools, &current, &seed)?,
             Some(dir),
+            boundary::Index::prepare(&seed, &current, &prior),
         )?)
     };
     let manual = if goal == "auto" {
@@ -297,7 +314,8 @@ pub(super) fn run(
                 save(&pending, active.to_string().as_bytes())?;
                 let (new, changes) = job.update(&current, &prior, active)?;
                 if let Some(server) = &server {
-                    server.update(new.clone());
+                    let index = boundary::Index::prepare(&seed, &new, &changes);
+                    server.update(new.clone(), index);
                 }
                 current = new;
                 prior = changes;

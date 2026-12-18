@@ -1,5 +1,11 @@
 # GSZKR — ZK proof of the Grin header history
 
+## 0.4.8 development build · pruned PMMR boundaries
+
+A producer reconstructs right siblings from its change log, checks both sets of M6 peaks and serves them over GSZKR v2. Clients must check each reply against authenticated PIBD data.
+
+[Guide](point-maker-win/GUIDE-0.4.8.md#english) · [GSZKR v2](point-maker-win/NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](point-maker-win/TEST-0.4.8-RU.md)
+
 ## Point Maker 0.4.7 · Mainnet PIBD and peer discovery
 
 [Release 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)

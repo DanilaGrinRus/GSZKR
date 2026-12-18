@@ -1,4 +1,10 @@
-# GSZKR Point Maker 0.4.7 · Grin Mainnet
+# GSZKR Point Maker 0.4.8 · Grin Mainnet
+
+## 0.4.8 development build · pruned PMMR boundaries
+
+A producer reconstructs right siblings from its change log, checks both sets of M6 peaks and serves them over GSZKR v2. Clients must check each reply against authenticated PIBD data.
+
+[Guide](GUIDE-0.4.8.md#english) · [GSZKR v2](NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.8-RU.md)
 
 ## Point Maker 0.4.7 · Mainnet PIBD and peer discovery
 

@@ -29,7 +29,7 @@ internal sealed partial class Maker {
         var dir=Path.Combine(output,"Node-4149868");
         var panel=new StackPanel{Margin=new Thickness(24)};
         var dialog=new Window{
-            Title="GSZKR   /   Mainnet   /   0.4.7",Owner=win,Content=panel,
+            Title="GSZKR   /   Mainnet   /   0.4.8",Owner=win,Content=panel,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Background=win.Background,Foreground=win.Foreground,FontFamily=win.FontFamily,
             Width=674,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.CanMinimize
