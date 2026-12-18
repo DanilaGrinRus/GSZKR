@@ -1,5 +1,9 @@
 # GSZKR — ZK proof of the Grin header history
 
+## Point Maker 0.4.7 · local build
+
+The publication script passes its local verifier through both steps. Header streaming handles the tip. Internet discovery checks up to four addresses at once and limits each public /24 to two entries. Proof formats remain compatible with 0.4.6. [Guide](point-maker-win/GUIDE-0.4.7.md#english) · [Tests](point-maker-win/TEST-0.4.7-RU.md)
+
 ## Point Maker 0.4.6 · Proof verification and peer selection
 
 [Release 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)

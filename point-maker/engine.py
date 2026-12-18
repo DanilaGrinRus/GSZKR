@@ -37,7 +37,7 @@ ANCHORS = {
 PINS = {
     "tools/make-vectors.py": "b27ba6dd38c10724892594d3a4352f9ef7afa340343503b5d0a8d05d8e7b1da5",
     "tools/extend-point.py": "2a6494945240aeade5448968d4b8fff28d271553d7712b12af7a753b543112ec",
-    "tools/peer.py": "6f878c65fa0cadc6f33f143509619b037c4e66c42cc8940be888bd5c7ad49a0e",
+    "tools/peer.py": "4e2159eb78858aa821acb95e27d70c22c888824c1b3d3ce7e874446e04f92663",
     "from-scratch/2-prepare-batches.py": "1b2ac09361147d977ef4a036423cc597878ec5c8129693d9375934a1afb4907a",
     "from-scratch/common.py": "8cdd6adec9d546802c67cef922ff32ed0a297e23fb0304f83875c78702e27380",
     "from-scratch/4-pack-point.py": "5f107525fa65526971a8f03fa77bfbaf88c6d07ea1a7560191217cf8b4cdef82",

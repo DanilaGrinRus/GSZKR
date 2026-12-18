@@ -8,12 +8,28 @@ using System.Windows;
 using System.Windows.Controls;
 
 internal sealed partial class Maker {
+    // A process can finish between HasExited and Kill. A failure to stop
+    // a process that is still running must remain visible to the user.
+    internal static string StopNode(Func<bool> hasExited, Action kill) {
+        try {
+            if(!hasExited())kill();
+        } catch(InvalidOperationException) {
+            return null;
+        } catch(System.ComponentModel.Win32Exception ex) {
+            try { if(hasExited())return null; }
+            catch(InvalidOperationException){return null;}
+            catch(System.ComponentModel.Win32Exception){return ex.Message;}
+            return ex.Message;
+        }
+        return null;
+    }
+
     void RunNode() {
         if(busy || querying)return;
         var dir=Path.Combine(output,"Node-4149868");
         var panel=new StackPanel{Margin=new Thickness(24)};
         var dialog=new Window{
-            Title="GSZKR   /   Mainnet   /   0.4.6",Owner=win,Content=panel,
+            Title="GSZKR   /   Mainnet   /   0.4.7",Owner=win,Content=panel,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,
             Background=win.Background,Foreground=win.Foreground,FontFamily=win.FontFamily,
             Width=674,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.CanMinimize
@@ -66,7 +82,9 @@ internal sealed partial class Maker {
         files.Click+=(s,e)=>{Directory.CreateDirectory(dir);Process.Start(new ProcessStartInfo(dir){UseShellExecute=true});};
         dialog.Closed+=(s,e)=>{
             ended=true;
-            if(job!=null)try{if(!job.HasExited)job.Kill();}catch(InvalidOperationException){}
+            if(job==null)return;
+            var failure=StopNode(()=>job.HasExited,()=>job.Kill());
+            if(failure!=null)MessageBox.Show(win,failure,L("Не удалось остановить узел","Could not stop node"));
         };
         string address="";
         Action<string> show=raw=>{

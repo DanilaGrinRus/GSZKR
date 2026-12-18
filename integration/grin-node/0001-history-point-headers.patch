@@ -14,26 +14,32 @@ index d8def1e..e43e842 100644
 +# Start the header chain from a ZK history point (grin-rfcs#96); see doc/history_point.md.
 +history-point = ["grin_servers/history-point"]
 diff --git a/chain/Cargo.toml b/chain/Cargo.toml
-index e4c7221..0e0855f 100644
+index e4c7221..c60ca22 100644
 --- a/chain/Cargo.toml
 +++ b/chain/Cargo.toml
-@@ -27,6 +27,14 @@ grin_keychain = { path = "../keychain", version = "5.5.2" }
+@@ -27,6 +27,20 @@
  grin_store = { path = "../store", version = "5.5.2" }
  grin_util = { path = "../util", version = "5.5.2" }
  
 +# Start the header chain from a ZK history point (grin-rfcs#96). Off by default:
 +# the receipt verifier brings in risc0-zkvm.
++# A parent workspace resolves its own lockfile. The 4.2 circuits reject
++# the 4.1 receipts even with risc0-zkvm pinned to 3.1.0.
++risc0-circuit-keccak = { version = "=4.1.0", default-features = false, optional = true }
++risc0-circuit-recursion = { version = "=4.1.0", default-features = false, optional = true }
++risc0-circuit-rv32im = { version = "=4.1.0", default-features = false, optional = true }
 +blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
 +grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
 +
 +[features]
-+history-point = ["dep:grin-history-verify", "dep:blake2"]
++history-point = ["dep:grin-history-verify", "dep:blake2",
++    "dep:risc0-circuit-keccak", "dep:risc0-circuit-recursion", "dep:risc0-circuit-rv32im"]
 +
  [dev-dependencies]
  env_logger = "0.7"
  fs2 = "0.4"
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index e31e129..1bccffb 100644
+index e31e129..694783b 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -24,6 +24,7 @@ use crate::core::global;
@@ -131,7 +137,19 @@ index e31e129..1bccffb 100644
  		};
  
  		chain.log_heads()?;
-@@ -969,6 +1022,7 @@ impl Chain {
+@@ -333,6 +386,11 @@ impl Chain {
+ 		self.txhashset.clone()
+ 	}
+ 
++	/// First available header, including when this database is reopened.
++	pub fn header_floor(&self) -> u64 {
++		self.header_floor
++	}
++
+ 	/// return genesis header
+ 	pub fn genesis(&self) -> BlockHeader {
+ 		self.genesis.header.clone()
+@@ -969,6 +1027,7 @@ impl Chain {
  			header.clone(),
  			self.genesis.header.clone(),
  			self.store.clone(),
@@ -139,7 +157,7 @@ index e31e129..1bccffb 100644
  		))
  	}
  
-@@ -1018,8 +1072,12 @@ impl Chain {
+@@ -1018,8 +1077,12 @@ impl Chain {
  
  		let mut count = 0;
  		let mut current = header.clone();
@@ -153,7 +171,7 @@ index e31e129..1bccffb 100644
  				view.rewind(&current)?;
  				view.validate_root()?;
  				current = batch.get_previous_header(&current)?;
-@@ -1640,6 +1698,16 @@ impl Chain {
+@@ -1640,6 +1703,16 @@ impl Chain {
  			return Err(Error::Other("not on current chain".to_string()));
  		}
  
@@ -916,10 +934,34 @@ index c717eca..824f99c 100644
  			pool_config: pool::PoolConfig::default(),
  			skip_sync_wait: Some(false),
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index 377c06a..cc1ad27 100644
+index 377c06a..faf0869 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
-@@ -201,13 +201,22 @@ impl Server {
+@@ -79,6 +79,23 @@ pub struct Server {
+ 	stratum_thread: RwLock<Option<JoinHandle<()>>>,
+ }
+ 
++// The database may have been bootstrapped by an earlier process, or may
++// have ignored the configured point. Advertise the history we actually hold.
++fn history_capabilities(mut caps: Capabilities, header_floor: u64) -> Capabilities {
++	if header_floor > 0 {
++		caps.remove(Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST);
++	}
++	caps
++}
++
++#[test]
++fn history_point_capabilities() {
++	let archive = Capabilities::default() | Capabilities::BLOCK_HIST;
++	assert_eq!(history_capabilities(archive, 0), archive);
++	let sparse = history_capabilities(archive, 1);
++	assert_eq!(sparse, archive - (Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST));
++}
++
+ impl Server {
+ 	/// Instantiates and starts a new server, optionally sending initialization
+ 	/// status updates through the provided channel.
+@@ -201,13 +218,22 @@ impl Server {
  			});
  		}
  
@@ -943,3 +985,11 @@ index 377c06a..cc1ad27 100644
  		)?);
  
  		pool_adapter.set_chain(shared_chain.clone());
+@@ -227,6 +253,7 @@ impl Server {
+ 		} else {
+ 			Capabilities::default()
+ 		};
++		let capabilities = history_capabilities(capabilities, shared_chain.header_floor());
+ 		debug!("Capabilities: {:?}", capabilities);
+ 
+ 		if let Some(ref server_tx) = server_tx {

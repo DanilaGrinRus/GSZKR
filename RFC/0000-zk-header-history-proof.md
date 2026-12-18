@@ -32,7 +32,7 @@ A succinct proof of full validation avoids all three problems. The client has to
 - the image ID pinned in the client binary, which it trusts anyway.
 
 ## Specification
-[reference-level-explanation]: #reference-level-explanation
+[reference-level-explanation]: #specification
 
 ### 1. Statement
 
@@ -54,7 +54,7 @@ The rules are those of grin-core 5.5.2, as in `chain::pipe::validate_header` and
 2. **Parent:** `h.prev_hash == hash(p)`.
 3. **Header MMR:** `h.prev_root` equals the root of the header MMR over h<sub>0</sub>…p.
 4. **Version:** `h.version == min(5, 1 + height / 262 080)`.
-5. **Timestamp:** `h.timestamp > p.timestamp`.
+5. **Timestamp.** Require `h.timestamp > p.timestamp` and a timestamp within the range accepted by the [Grin 5.5.2 header reader](https://github.com/mimblewimble/grin/blob/b8904f956b9f93711180f1a1ba10a3003382cb72/core/src/core/block.rs#L282-L310). The Mainnet genesis timestamp is positive. The upper bound is `8_210_266_790_400` seconds since the Unix epoch.
 6. **MMR growth:** the output and kernel MMRs each grow by at least one leaf, and the implied weight is at most 40 000.
 7. **PoW:** 42 nonces; primary (`edge_bits ≥ 31`) or secondary (`edge_bits == 29`); the cycle verifies under the era's variant.
 8. **Difficulty:** `target = h.total_difficulty − p.total_difficulty` must be positive, must not exceed the proof's scaled difficulty, and must equal `next_difficulty(height, window)`.
@@ -72,7 +72,7 @@ The primary PoW is Cuckatoo31+ in all eras. Three more details must be reproduce
 
 - The C31 graph weight decays weekly from height 524 160 and reaches zero at 826 560.
 - Before HF4 the target secondary share is `90 − height / 11 648` percent.
-- DMA pads pre-genesis rows as `global::difficulty_data_to_vector` does.
+- DMA pads pre-genesis rows as `global::difficulty_data_to_vector` does. Compute the damped time span with checked arithmetic. Reject overflow in `elapsed + 7_200`.
 
 Header serialisation, BLAKE2b hashing and SipHash keying must be byte-identical to grin-core, preferably by reusing its code.
 
@@ -85,7 +85,7 @@ endpoint  = height u64 | header_hash [32] | total_work u64
           | header_mmr_root [32] | context_commitment [32]
 ```
 
-The receipt is a RISC Zero `Succinct` receipt. Integers are big-endian.
+The journal and endpoint encode integers in big-endian order. The RISC Zero `Succinct` receipt uses a separate encoding. The reference implementation uses RISC Zero 3.1.0 and bincode 1.3 with fixed-width little-endian integers.
 
 #### 3.1 Portable point
 
@@ -117,7 +117,7 @@ A Grin header hash covers only the proof of work; the other header fields are bo
 
 ### 5. Extension
 
-The proof is built by two programs:
+The following construction describes proofs within one program version.
 
 - **Leaf program** (`history_batch`). It takes a starting state and up to 1 024 consecutive headers, checks every header by §2, and commits the start state and the end state. A state is the 112-byte endpoint of §3.
 - **Recursive program** (`history_join`). Its image ID is the one clients pin. It joins two neighbouring ranges:
@@ -132,21 +132,23 @@ The proof is built by two programs:
 
 **Soundness.** A verifier accepts a receipt only if it verifies against the pinned ID *and* its journal carries that same ID (§6, check 3). So the journal was produced by the pinned recursive program. That program accepted its branch children only against the ID it committed, which is again the pinned ID. By induction, every branch in the tree was produced by the pinned program, and every leaf by the leaf program compiled into it. The verifier also checks that the start state is the pinned genesis endpoint (§6, check 4). This avoids the circularity of a program embedding its own ID.
 
+For a migration that authenticates a single predecessor statement (U6), the induction for the new program starts at that statement. The new program must verify the old receipt against the fixed predecessor ID and complete journal, and establish that the prefix satisfies the refined rule. Subsequent joins must verify the migrated parent and the corrected leaf, matching all 112 bytes of the intermediate endpoint.
+
 Verifiers see only the final `Succinct` receipt. Its size and check time do not depend on *H* or on how many times the receipt was extended.
 
 ### 6. Verification
 
-A verifier refuses the receipt at the first check that fails:
+A verifier rejects the receipt at the first failed check.
 
-1. size limit and `GRINGP1\0` magic;
-2. `GRINR01\0` magic;
-3. `image_id` equals the pinned constant, which is compiled in and never read from input;
-4. `genesis_endpoint` equals the pinned value;
-5. `height > 0` and `total_work > 0`;
-6. strict bincode decoding with no trailing bytes;
-7. the receipt is `Succinct`; dev-mode and composite receipts are refused;
-8. the receipt's journal equals the journal byte for byte;
-9. `receipt.verify(image_id)` succeeds.
+1. Check the size limit and `GRINGP1\0` magic.
+2. Check the `GRINR01\0` magic.
+3. Select the expected image ID from the client's pinned rules for the claimed endpoint height. Require the journal's `image_id` to match. Treat the height as unverified until step 9 succeeds.
+4. Require `genesis_endpoint` to equal the pinned value.
+5. Require `height > 0` and `total_work > 0`.
+6. Before decoding, check the `Succinct` variant tag and ensure the declared seal length is nonzero and fits in the remaining input. Reject all other variants, including composite and development receipts.
+7. Decode through a bounded reader and require exact end of input.
+8. Compare the receipt's journal with the container journal byte for byte.
+9. Require `receipt.verify(expected_image_id)` to succeed using the ID selected in step 3.
 
 After that the client:
 
@@ -190,7 +192,7 @@ The point is published with its SHA-256, height, header hash and the log of the 
 
 - **Freshness.** Peers' work decides the best tip, as for any client.
 - **State:** bodies, kernels, range proofs, UTXO set.
-- **The future-time limit.** It concerns when a header was received and cannot be proven later. Before *E* only strictly increasing timestamps are checked.
+- **The future-time limit.** The proof checks timestamp ordering and representability (§2). Whether a header was too far ahead of a particular receiver's clock at arrival is outside the statement.
 - **Wallet restore.** For complete seed recovery a wallet must scan every live output, including coinbase outputs, and obtain the original range proof for each one. A validity receipt cannot recover the embedded wallet data. A node that discarded old headers must distinguish an upper bound from a known creation height. The stock grin-wallet 5.5.1 scan selects legacy rewind using the reported height, so substituting the archive height can silently hide unspent pre-HF1 outputs. For the unknown-height prefix (e.g. positions through the authenticated output PMMR size at the retained header floor), try both legacy and current rewind and validate ownership. Use conservative maturity bounds and report incomplete coverage if proofs are unavailable. Spent history and actual creation dates may require archival data.
 
 ### 8. Threat model
@@ -245,7 +247,7 @@ These figures come from the GrinSight 0.5.2 reference implementation and the GSZ
 
 | | |
 |---|---|
-| Current Mainnet endpoint | height 4 134 220 |
+| Mainnet endpoint used for these measurements | height 4 134 220 |
 | Receipt | 250 318 B, SHA-256 `5ddc808e…f8f1c7dc` |
 | Image ID (recursive program, pinned by clients) | `8a6b7979…7c277cf7` |
 | Image ID (leaf program) | `0cd51b0b…03755639` |
@@ -254,6 +256,8 @@ These figures come from the GrinSight 0.5.2 reference implementation and the GSZ
 | Extension speed | ~1.5 s per header on one RTX 4070, measured on short runs: ~36 min per day of blocks |
 | Extension, about 6 months | headers: ~110 GPU-hours on one RTX 4070, from the speed above. With the kernel receipt (future work, 1.7–1.9 s per kernel measured on short runs) another ~120–220 GPU-hours. About $350 for both, with margin (*estimate*) |
 | Empty profile to public tip | 510 s |
+
+The image IDs in the table belong to that earlier measurement. The [GSZKR 0.4.6 reference implementation](https://github.com/DanilaGrinRus/GSZKR/blob/point-maker-0.4.6/node-guests/IMAGES.txt) uses `join` below Mainnet height 4 149 868 and `cut_header` at and above it. The latter verifies the fixed predecessor statement at that height and uses `bounded_batch` for later headers. This boundary is a property of the reference implementation, independent of Grin consensus.
 
 Phone timings are not measured yet.
 

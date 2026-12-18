@@ -1,21 +1,21 @@
 diff --git a/chain/Cargo.toml b/chain/Cargo.toml
-index 0e0855f..137132e 100644
+index c60ca22..1a24377 100644
 --- a/chain/Cargo.toml
 +++ b/chain/Cargo.toml
-@@ -31,9 +31,10 @@ grin_util = { path = "../util", version = "5.5.2" }
- # the receipt verifier brings in risc0-zkvm.
+@@ -36,9 +36,10 @@
+ risc0-circuit-rv32im = { version = "=4.1.0", default-features = false, optional = true }
  blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
  grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
 +grin-kernel-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", optional = true }
  
  [features]
--history-point = ["dep:grin-history-verify", "dep:blake2"]
-+history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:blake2"]
+-history-point = ["dep:grin-history-verify", "dep:blake2",
++history-point = ["dep:grin-history-verify", "dep:grin-kernel-verify", "dep:blake2",
+     "dep:risc0-circuit-keccak", "dep:risc0-circuit-recursion", "dep:risc0-circuit-rv32im"]
  
  [dev-dependencies]
- env_logger = "0.7"
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index 1bccffb..f74c1d7 100644
+index 694783b..c03b0ce 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -183,6 +183,7 @@ impl Chain {
@@ -105,7 +105,7 @@ index 1bccffb..f74c1d7 100644
  		setup_head(&genesis, &store, &mut header_pmmr, &mut txhashset, false)?;
  
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
-index c34dd54..3dc5ae1 100644
+index c34dd54..3f66901 100644
 --- a/chain/src/history_point.rs
 +++ b/chain/src/history_point.rs
 @@ -36,8 +36,8 @@
@@ -119,7 +119,7 @@ index c34dd54..3dc5ae1 100644
  
  use crate::core::core::hash::Hash;
  use crate::core::core::BlockHeader;
-@@ -46,7 +46,7 @@ use crate::error::Error;
+@@ -46,7 +46,7 @@
  use crate::store::ChainStore;
  use crate::txhashset::{self, PMMRHandle};
  use crate::types::Tip;
@@ -128,7 +128,7 @@ index c34dd54..3dc5ae1 100644
  use std::fs;
  use std::path::Path;
  
-@@ -68,7 +68,8 @@ pub struct HistoryPoint {
+@@ -68,7 +68,8 @@
  	pub below: Option<BlockHeader>,
  	/// Root of the header MMR after the endpoint, as the receipt commits it.
  	pub root: Hash,
@@ -138,7 +138,7 @@ index c34dd54..3dc5ae1 100644
  	pub kernels: Option<KernelPoint>,
  }
  
-@@ -79,53 +80,124 @@ impl HistoryPoint {
+@@ -79,53 +80,135 @@
  	}
  }
  
@@ -182,6 +182,25 @@ index c34dd54..3dc5ae1 100644
  	pub root: Hash,
 -	/// Sum of their excesses.
 -	pub sum: Commitment,
+-}
+-
+-/// The height recorded by a node that started from a point, if it did.
+-pub fn read_floor(marker: &Path) -> Result<Option<u64>, Error> {
+-	match fs::read_to_string(marker) {
+-		Ok(text) => text
+-			.trim()
+-			.parse()
+-			.map(Some)
+-			.map_err(|_| Error::Other("unreadable history_point marker".to_string())),
+-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+-		Err(e) => Err(Error::Other(format!("history_point marker: {}", e))),
+-	}
+-}
+-
+-/// Record that the header MMR starts from peaks below `first`.
+-pub fn write_floor(marker: &Path, first: u64) -> Result<(), Error> {
+-	fs::write(marker, format!("{}\n", first))
+-		.map_err(|e| Error::Other(format!("history_point marker: {}", e)))
 +	/// Sum of their excesses, as a compressed curve point (02/03 | x).
 +	pub sum: [u8; 33],
 +	/// Peaks of the kernel MMR over those kernels.
@@ -229,31 +248,17 @@ index c34dd54..3dc5ae1 100644
 +		return Err(unreadable());
 +	}
 +	Ok(Some(Marker { first, kernels }))
- }
- 
--/// The height recorded by a node that started from a point, if it did.
--pub fn read_floor(marker: &Path) -> Result<Option<u64>, Error> {
--	match fs::read_to_string(marker) {
--		Ok(text) => text
--			.trim()
--			.parse()
--			.map(Some)
--			.map_err(|_| Error::Other("unreadable history_point marker".to_string())),
--		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
--		Err(e) => Err(Error::Other(format!("history_point marker: {}", e))),
++}
++
 +/// Record what the node started from.
 +pub fn write_marker(marker: &Path, record: &Marker) -> Result<(), Error> {
 +	let mut text = format!("{}\n", record.first);
 +	if let Some((count, root)) = record.kernels {
 +		text.push_str(&format!("kernels {} {}\n", count, root.to_hex()));
- 	}
++	}
 +	fs::write(marker, text).map_err(|e| Error::Other(format!("history_point marker: {}", e)))
- }
- 
--/// Record that the header MMR starts from peaks below `first`.
--pub fn write_floor(marker: &Path, first: u64) -> Result<(), Error> {
--	fs::write(marker, format!("{}\n", first))
--		.map_err(|e| Error::Other(format!("history_point marker: {}", e)))
++}
++
 +/// Verify a kernel point file against the endpoint header of a history point.
 +#[cfg(not(feature = "history-point"))]
 +pub fn open_kernels(_bytes: &[u8], _endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
@@ -272,10 +277,21 @@ index c34dd54..3dc5ae1 100644
 +pub fn open_kernels(bytes: &[u8], endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
 +	use crate::core::core::pmmr;
 +
-+	let point = grin_kernel_verify::open_point(bytes)
-+		.map_err(|e| Error::Other(format!("kernel point: {}", e)))?;
-+	let kernels = point.kernels.kernels();
-+	let root = Hash::from_vec(&point.kernels.root());
++	// Dispatch to the same two compiled M5 pins as the standalone CLI.
++	// Never retry another verifier on failure. Each verifies its own image,
++	// journal, genesis state and peaks before binding to the header below.
++	let (kernels, root, sum, peaks) = if bytes.get(28..60) == Some(&grin_kernel_verify::node::JOIN_IMAGE) {
++		let point = grin_kernel_verify::node::open_point(bytes)
++			.map_err(|e| Error::Other(format!("kernel point: {}", e)))?;
++		(point.kernels.kernels(), point.kernels.root(), point.kernels.sum(), point.peaks)
++	} else if bytes.get(28..60) == Some(&grin_kernel_verify::JOIN_IMAGE) {
++		let point = grin_kernel_verify::open_point(bytes)
++			.map_err(|e| Error::Other(format!("kernel point: {}", e)))?;
++		(point.kernels.kernels(), point.kernels.root(), point.kernels.sum(), point.peaks)
++	} else {
++		return Err(Error::Other("kernel point: unknown or missing image".to_string()));
++	};
++	let root = Hash::from_vec(&root);
 +	if kernels != pmmr::n_leaves(endpoint.kernel_mmr_size) || root != endpoint.kernel_root {
 +		return Err(Error::Other(format!(
 +			"kernel point: the receipt covers {} kernels with root {}, the endpoint header at {} names {} with root {}",
@@ -289,8 +305,8 @@ index c34dd54..3dc5ae1 100644
 +	Ok(KernelPoint {
 +		kernels,
 +		root,
-+		sum: point.kernels.sum(),
-+		peaks: point.peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
++		sum,
++		peaks: peaks.iter().map(|peak| Hash::from_vec(peak)).collect(),
 +	})
  }
  
@@ -417,10 +433,10 @@ index a440730..460fa51 100644
  				let kernel = self
  					.kernel_pmmr
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
-index b53afa0..baae72b 100644
+index b53afa0..84ca1e9 100644
 --- a/chain/tests/history_point.rs
 +++ b/chain/tests/history_point.rs
-@@ -28,6 +28,14 @@ use std::sync::Arc;
+@@ -28,6 +28,14 @@
  use std::{env, fs};
  
  fn start(dir: &str, point: Option<&[u8]>) -> Result<Chain, chain::Error> {
@@ -435,7 +451,7 @@ index b53afa0..baae72b 100644
  	Chain::init_with_history_point(
  		dir.to_string(),
  		Arc::new(NoopAdapter {}),
-@@ -36,6 +44,7 @@ fn start(dir: &str, point: Option<&[u8]>) -> Result<Chain, chain::Error> {
+@@ -36,6 +44,7 @@
  		false,
  		None,
  		point,
@@ -443,7 +459,7 @@ index b53afa0..baae72b 100644
  	)
  }
  
-@@ -93,4 +102,25 @@ fn a_node_starts_from_a_history_point() {
+@@ -93,4 +102,51 @@
  		fs::remove_dir_all(dir).unwrap();
  	}
  	println!("started from height {} {}", height, hash);
@@ -469,6 +485,32 @@ index b53afa0..baae72b 100644
 +		println!("kernel receipt for other kernels refused");
 +	}
  }
++
++/// The release kit supplies a real M5 point for the same header endpoint.
++#[test]
++fn matching_kernel_point_and_restart() {
++	let (Ok(path), Ok(kpath)) = (env::var("GRIN_HISTORY_POINT"), env::var("GRIN_MATCHING_KERNEL_POINT")) else {
++		return;
++	};
++	global::set_local_chain_type(ChainTypes::Mainnet);
++	let point = fs::read(path).unwrap();
++	let kernels = fs::read(kpath).unwrap();
++	let temp = tempfile::tempdir().unwrap();
++	let dir = temp.path().to_str().unwrap();
++	{
++		let chain = start_with_kernels(dir, Some(&point), Some(&kernels)).unwrap();
++		assert!(chain.header_floor() > 0);
++	}
++	let chain = start(dir, None).unwrap();
++	assert!(chain.header_floor() > 0);
++	drop(chain);
++	for at in [28, kernels.len() / 2, kernels.len() - 1] {
++		let mut bad = kernels.clone();
++		bad[at] ^= 1;
++		let tmp = tempfile::tempdir().unwrap();
++		assert!(start_with_kernels(tmp.path().to_str().unwrap(), Some(&point), Some(&bad)).is_err());
++	}
++}
 diff --git a/doc/history_point.md b/doc/history_point.md
 index f59d4ed..b3ca70b 100644
 --- a/doc/history_point.md
@@ -528,10 +570,10 @@ index 824f99c..42dfc88 100644
  			pool_config: pool::PoolConfig::default(),
  			skip_sync_wait: Some(false),
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index cc1ad27..e3de161 100644
+index faf0869..4046e86 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
-@@ -203,12 +203,14 @@ impl Server {
+@@ -220,12 +220,14 @@ impl Server {
  
  		// A history point lets a node with no headers start from a verified
  		// endpoint; a node that already has headers ignores it.
@@ -551,7 +593,7 @@ index cc1ad27..e3de161 100644
  		let shared_chain = Arc::new(chain::Chain::init_with_history_point(
  			config.db_root.clone(),
  			chain_adapter.clone(),
-@@ -217,6 +219,7 @@ impl Server {
+@@ -234,6 +236,7 @@ impl Server {
  			archive_mode,
  			Some(db_migration_prog_tx),
  			history_point.as_deref(),

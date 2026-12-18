@@ -1,5 +1,5 @@
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index f74c1d7..1d77412 100644
+index c03b0ce..2d79248 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -161,6 +161,9 @@ pub struct Chain {
@@ -20,19 +20,18 @@ index f74c1d7..1d77412 100644
  		)
  	}
  
-@@ -194,6 +198,11 @@ impl Chain {
+@@ -194,6 +198,10 @@ impl Chain {
  	///
  	/// `kernel_point` is a kernel receipt for the same endpoint. It is used
  	/// only together with a history point, and it too has to verify.
 +	///
-+	/// With `skip_proven_kernels` the kernels the receipt covers are not
-+	/// downloaded at all: the kernel MMR starts from the receipt's peaks and
-+	/// the kernel sum from its sum. EXPERIMENTAL: compiles, never run against
-+	/// the network.
++	/// With `skip_proven_kernels` and an even count, start the kernel MMR
++	/// from the receipt's peaks and the kernel sum from its sum. An odd
++	/// count requires kernel data, so keep the receipt and download kernels.
  	pub fn init_with_history_point(
  		db_root: String,
  		adapter: Arc<dyn ChainAdapter + Send + Sync>,
-@@ -203,12 +212,10 @@ impl Chain {
+@@ -203,12 +211,10 @@ impl Chain {
  		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
  		history_point: Option<&[u8]>,
  		kernel_point: Option<&[u8]>,
@@ -46,12 +45,23 @@ index f74c1d7..1d77412 100644
  		// The lowest header this node holds. Above zero only for a node that
  		// started from a history point; the marker file records it.
  		let marker_path = Path::new(&db_root).join("header").join("history_point");
-@@ -223,6 +230,13 @@ impl Chain {
+@@ -223,6 +229,24 @@ impl Chain {
  			}
  			_ => None,
  		};
-+		let seed_kernels = skip_proven_kernels
-+			&& seed.as_ref().map(|p| p.kernels.is_some()).unwrap_or(false);
++		// A final singleton peak needs the actual kernel data record. Decide
++		// before opening a prunable backend or persisting a seed marker.
++		let seed_kernels = match seed.as_ref().and_then(|p| p.kernels.as_ref()) {
++			Some(k) if skip_proven_kernels && k.kernels % 2 == 1 => {
++				warn!(
++					"init: {} kernels, final peak is a leaf. Downloading kernels with the verified receipt",
++					k.kernels
++				);
++				false
++			}
++			Some(k) => skip_proven_kernels && k.kernels > 0,
++			None => false,
++		};
 +		let kernels_seeded = seed_kernels || marker.and_then(|m| m.seeded).is_some();
 +
 +		// open the txhashset, creating a new one if necessary
@@ -60,7 +70,7 @@ index f74c1d7..1d77412 100644
  
  		// A header MMR that starts from peaks holds them as pruned subtrees.
  		let mut header_pmmr = PMMRHandle::new(
-@@ -232,12 +246,19 @@ impl Chain {
+@@ -232,12 +256,19 @@ impl Chain {
  			None,
  		)?;
  
@@ -80,7 +90,7 @@ index f74c1d7..1d77412 100644
  			history_point::write_marker(&marker_path, &record)?;
  			marker = Some(record);
  			info!(
-@@ -257,8 +278,38 @@ impl Chain {
+@@ -257,8 +288,38 @@ impl Chain {
  		// not verify those signatures again.
  		txhashset.set_proven_kernels(marker.and_then(|m| m.kernels));
  
@@ -119,7 +129,7 @@ index f74c1d7..1d77412 100644
  		// Initialize the output_pos index based on UTXO set
  		// and NRD kernel_pos index based recent kernel history.
  		{
-@@ -282,6 +333,7 @@ impl Chain {
+@@ -282,6 +343,7 @@ impl Chain {
  			archive_mode,
  			genesis,
  			header_floor,
@@ -127,7 +137,7 @@ index f74c1d7..1d77412 100644
  		};
  
  		chain.log_heads()?;
-@@ -367,6 +419,11 @@ impl Chain {
+@@ -367,6 +429,11 @@ impl Chain {
  			true,
  		)?;
  
@@ -139,7 +149,7 @@ index f74c1d7..1d77412 100644
  		Ok(())
  	}
  
-@@ -1032,6 +1089,15 @@ impl Chain {
+@@ -1037,6 +1104,15 @@ impl Chain {
  	/// PIBD segments of the three PMMR trees + Bitmap PMMR
  	/// header should be the same header as selected for the txhashset.zip archive
  	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
@@ -155,7 +165,7 @@ index f74c1d7..1d77412 100644
  		debug!(
  			"init_desegmenter: initializing new desegmenter for {} at {}",
  			header.hash(),
-@@ -1045,9 +1111,16 @@ impl Chain {
+@@ -1050,9 +1126,20 @@ impl Chain {
  			self.genesis.header.clone(),
  			self.store.clone(),
  			self.header_floor,
@@ -163,8 +173,12 @@ index f74c1d7..1d77412 100644
  		))
  	}
  
-+	/// Height below which the kernel MMR cannot be rewound: the endpoint of
-+	/// the kernel receipt it was started from, or 0.
++	/// A seeded kernel MMR cannot supply the complete historical kernel set.
++	pub fn has_kernel_seed(&self) -> bool {
++		self.kernel_seed.is_some()
++	}
++
++	/// The lowest height the seeded kernel MMR can rewind to, or zero.
 +	fn kernel_floor(&self) -> u64 {
 +		self.kernel_seed.as_ref().map(|(_, h)| *h).unwrap_or(0)
 +	}
@@ -172,7 +186,7 @@ index f74c1d7..1d77412 100644
  	/// To support the ability to download the txhashset from multiple peers in parallel,
  	/// the peers must all agree on the exact binary representation of the txhashset.
  	/// This means compacting and rewinding to the exact same header.
-@@ -1097,7 +1170,7 @@ impl Chain {
+@@ -1102,7 +1189,7 @@ impl Chain {
  		// A node that started from a history point holds no headers below its
  		// floor, so the kernel root can be checked for every header above it only.
  		// Below the floor the kernel MMR is bound by the root in the floor header.
@@ -181,7 +195,7 @@ index f74c1d7..1d77412 100644
  		txhashset::rewindable_kernel_view(txhashset, |view, batch| {
  			while current.height > floor {
  				view.rewind(&current)?;
-@@ -1946,3 +2019,19 @@ fn setup_head(
+@@ -1951,3 +2038,19 @@ fn setup_head(
  	batch.commit()?;
  	Ok(())
  }
@@ -202,7 +216,7 @@ index f74c1d7..1d77412 100644
 +	Ok(())
 +}
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
-index 3dc5ae1..2aae7e9 100644
+index 3f66901..cabf8aa 100644
 --- a/chain/src/history_point.rs
 +++ b/chain/src/history_point.rs
 @@ -95,8 +95,9 @@ impl HistoryPoint {
@@ -211,7 +225,7 @@ index 3dc5ae1..2aae7e9 100644
  ///   kernel MMR starts with exactly those kernels;
 -/// * a later step (not in this patch): start the kernel sum from `sum` and
 -///   not download those kernels at all, starting the kernel MMR from `peaks`.
-+/// * with `skip_proven_kernels`: the kernel sum starts from `sum` and the
++/// * with `skip_proven_kernels` and an even count, the sum starts from `sum` and the
 +///   kernel MMR from `peaks`; those kernels are never downloaded.
 +#[derive(Clone, Debug)]
  pub struct KernelPoint {
@@ -526,7 +540,7 @@ index 460fa51..31f2bbc 100644
  	fn apply_kernel(&mut self, kernel: &TxKernel) -> Result<u64, Error> {
  		let pos = self.kernel_pmmr.push(kernel).map_err(Error::TxHashSetErr)?;
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
-index baae72b..8136ad8 100644
+index 84ca1e9..b78aee1 100644
 --- a/chain/tests/history_point.rs
 +++ b/chain/tests/history_point.rs
 @@ -45,9 +45,84 @@ fn start_with_kernels(
@@ -614,11 +628,48 @@ index baae72b..8136ad8 100644
  #[test]
  fn a_node_starts_from_a_history_point() {
  	let Ok(path) = env::var("GRIN_HISTORY_POINT") else {
+@@ -149,4 +224,36 @@ fn matching_kernel_point_and_restart() {
+ 		let tmp = tempfile::tempdir().unwrap();
+ 		assert!(start_with_kernels(tmp.path().to_str().unwrap(), Some(&point), Some(&bad)).is_err());
+ 	}
++
++	// Exercise both even and odd Mainnet counts. Reopen without either flag.
++	let expected_seed;
++	let seeded = tempfile::tempdir().unwrap();
++	let dir = seeded.path().to_str().unwrap();
++	{
++		let chain = Chain::init_with_history_point(
++			dir.to_string(),
++			Arc::new(NoopAdapter {}),
++			genesis::genesis_main(),
++			pow::verify_size,
++			false,
++			None,
++			Some(&point),
++			Some(&kernels),
++			true,
++		).unwrap();
++		let height = chain.header_head().unwrap().height;
++		let head = chain.get_header_by_height(height).unwrap();
++		let count = crate::core::core::pmmr::n_leaves(head.kernel_mmr_size);
++		expected_seed = count > 0 && count % 2 == 0;
++		assert_eq!(chain.has_kernel_seed(), expected_seed);
++		let header = seeded.path().join("header");
++		assert_eq!(header.join("kernel_seed").exists(), expected_seed);
++		let marker = fs::read_to_string(header.join("history_point")).unwrap();
++		assert!(marker.lines().any(|line| line.starts_with("kernels ")));
++		assert_eq!(marker.lines().any(|line| line.starts_with("seeded ")), expected_seed);
++		println!("verified kernels {}, seeded {}", count, expected_seed);
++	}
++	let chain = start(dir, None).unwrap();
++	assert_eq!(chain.has_kernel_seed(), expected_seed);
++	assert!(chain.header_floor() > 0);
+ }
 diff --git a/doc/history_point.md b/doc/history_point.md
-index b3ca70b..d54b9f4 100644
+index b3ca70b..fb00740 100644
 --- a/doc/history_point.md
 +++ b/doc/history_point.md
-@@ -82,3 +82,31 @@ only up to the refusal of a receipt that is about other kernels (the 49-kernel e
+@@ -82,3 +82,26 @@ only up to the refusal of a receipt that is about other kernels (the 49-kernel e
  - No test in the node's test suite.
  - The verifier crate is a git dependency of the author's repository; for a real integration it would be vendored
    or published.
@@ -632,35 +683,30 @@ index b3ca70b..d54b9f4 100644
 +skip_proven_kernels = true
 +```
 +
-+With this the kernels the receipt covers are never downloaded. The kernel MMR
-+starts from the peaks in the kernel point file (they are bound to the receipt,
-+and must bag to the kernel root of the endpoint header), and the kernel sum
-+starts from the sum the receipt proves. PIBD asks for kernel segments from the
-+endpoint on.
++The node verifies the receipt and binds it to the endpoint header first.
++An even number of kernels lets it start the kernel MMR from the proven peaks
++and the sum from the receipt. PIBD requests kernel segments from the endpoint.
++A seeded node cannot serve older kernels or rewind below the endpoint, which
++must be at or below the PIBD archive header.
 +
-+Status: it compiles, and the mechanism (a kernel MMR that starts from peaks and
-+survives a restart) has a test. It has never been run against the network,
-+because no kernel receipt for the whole Mainnet history exists yet.
++An odd count leaves a single kernel at the last peak. The backend needs its
++data record. The node logs the fallback, retains the verified receipt and
++downloads kernels as in variant 2. This decision precedes writing the marker.
++Invalid or mismatched receipts still fail.
 +
-+What such a node cannot do:
-+
-+* serve kernel segments below the endpoint to other nodes, or look up a kernel
-+  from before the endpoint (`get_kernel` for an old excess finds nothing);
-+* rewind the kernel MMR below the endpoint, so the endpoint has to be at or
-+  below the PIBD archive header (checked);
-+* start from a receipt for an odd number of kernels (the prover has to end at
-+  a header with an even kernel count).
++Local tests cover startup and reopening on both paths. Full PIBD synchronization
++with a seeded kernel MMR remains experimental.
 diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
-index 42dfc88..b853c50 100644
+index 42dfc88..2ffe45c 100644
 --- a/servers/src/common/types.rs
 +++ b/servers/src/common/types.rs
 @@ -178,6 +178,12 @@ pub struct ServerConfig {
  	#[serde(default)]
  	pub kernel_point: Option<String>,
  
-+	/// EXPERIMENTAL. With `kernel_point`: do not download the kernels the
-+	/// receipt covers. The kernel MMR starts from the receipt's peaks and the
-+	/// kernel sum from its sum.
++	/// EXPERIMENTAL. With a verified kernel point and an even kernel count,
++	/// skip downloading covered kernels. Odd counts retain receipt verification
++	/// and use the normal download path.
 +	#[serde(default)]
 +	pub skip_proven_kernels: Option<bool>,
 +
@@ -676,10 +722,39 @@ index 42dfc88..b853c50 100644
  			pool_config: pool::PoolConfig::default(),
  			skip_sync_wait: Some(false),
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index e3de161..97dfe36 100644
+index 4046e86..ba54528 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
-@@ -220,6 +220,7 @@ impl Server {
+@@ -81,19 +81,25 @@ pub struct Server {
+ 
+ // The database may have been bootstrapped by an earlier process, or may
+ // have ignored the configured point. Advertise the history we actually hold.
+-fn history_capabilities(mut caps: Capabilities, header_floor: u64) -> Capabilities {
++fn history_capabilities(mut caps: Capabilities, header_floor: u64, seeded: bool) -> Capabilities {
+ 	if header_floor > 0 {
+ 		caps.remove(Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST);
+ 	}
++	if seeded {
++		caps.remove(Capabilities::PIBD_HIST_1 | Capabilities::TXHASHSET_HIST | Capabilities::BLOCK_HIST);
++	}
+ 	caps
+ }
+ 
+ #[test]
+ fn history_point_capabilities() {
+ 	let archive = Capabilities::default() | Capabilities::BLOCK_HIST;
+-	assert_eq!(history_capabilities(archive, 0), archive);
+-	let sparse = history_capabilities(archive, 1);
++	assert_eq!(history_capabilities(archive, 0, false), archive);
++	let sparse = history_capabilities(archive, 1, false);
+ 	assert_eq!(sparse, archive - (Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST));
++	let missing = Capabilities::PIBD_HIST_1 | Capabilities::TXHASHSET_HIST | Capabilities::BLOCK_HIST;
++	assert_eq!(history_capabilities(archive, 0, true), archive - missing);
++	assert_eq!(history_capabilities(archive, 1, true), sparse - missing);
+ }
+ 
+ impl Server {
+@@ -237,6 +243,7 @@ impl Server {
  			Some(db_migration_prog_tx),
  			history_point.as_deref(),
  			kernel_point.as_deref(),
@@ -687,3 +762,16 @@ index e3de161..97dfe36 100644
  		)?);
  
  		pool_adapter.set_chain(shared_chain.clone());
+@@ -256,7 +263,11 @@ impl Server {
+ 		} else {
+ 			Capabilities::default()
+ 		};
+-		let capabilities = history_capabilities(capabilities, shared_chain.header_floor());
++		let capabilities = history_capabilities(
++			capabilities,
++			shared_chain.header_floor(),
++			shared_chain.has_kernel_seed(),
++		);
+ 		debug!("Capabilities: {:?}", capabilities);
+ 
+ 		if let Some(ref server_tx) = server_tx {

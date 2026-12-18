@@ -65,8 +65,8 @@ fn times(p:Fast,s:Scalar)->Fast {
     p.mul(&words(&s.to_bytes()),&mut out);
     out
 }
-// Test variant only. All weights are bound to the whole ordered batch of full
-// 114-byte kernels. Do not use this experiment as an audited consensus rule.
+// The M5 proof program binds weights to the ordered batch of full 114-byte
+// kernels. The domain string below is part of the existing transcript.
 pub(super) fn batch(state: &mut Kernels, kernels: &[u8], hints:&[u8])->Option<()> {
     let mut pre=Sha256::new();
     pre.update(b"GSZKR M5 batch experiment 1");

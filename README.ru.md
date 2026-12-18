@@ -1,5 +1,9 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Point Maker 0.4.7 · локальная сборка
+
+Исправлена проверка продолжения истории на вершине цепи и запуск локального верификатора. Поиск интернет-узлов проверяет до четырёх адресов одновременно, не более двух из одной подсети /24. Форматы точек совместимы с 0.4.6. [Инструкция](point-maker-win/GUIDE-0.4.7.md) · [Проверки](point-maker-win/TEST-0.4.7-RU.md)
+
 ## Point Maker 0.4.6 · Проверка доказательств и источников
 
 [Выпуск 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)

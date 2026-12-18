@@ -69,8 +69,12 @@ def _receive(conn, deadline, wanted, work, height):
 
 
 def _headers(body):
+    # At the tip Grin replies with exactly a u16 zero. Keep the exact EOF
+    # check below so neither a short frame nor a padded zero ends the stream.
+    if len(body) < 2:
+        raise ValueError("missing header count")
     count = int.from_bytes(body[:2], "big")
-    if not 1 <= count <= 512:
+    if count > 512:
         raise ValueError("invalid header count")
     at = 2
     for _ in range(count):

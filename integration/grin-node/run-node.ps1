@@ -42,8 +42,7 @@ if ($KernelPoint) {
     $KernelPoint = (Resolve-Path $KernelPoint).Path
 } elseif ($Variant -ne '1') {
     Write-Host "No -KernelPoint given: variant $Variant will run as variant 1 does."
-    Write-Host '(A kernel receipt for the whole Mainnet history has not been made yet;'
-    Write-Host ' the demo receipt in M5-kernel-proof\demo is not about Mainnet and is refused.)'
+    Write-Host "Use -Point and -KernelPoint with matching data/node/base.gsz and base.gskpoint files."
 }
 if (-not $Data) { $Data = Join-Path $Work "data-variant-$Variant" }
 New-Item -ItemType Directory -Force -Path $Data | Out-Null

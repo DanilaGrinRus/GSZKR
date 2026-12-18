@@ -25,6 +25,36 @@ const UDP: u16 = 19452;
 const MAGIC: &[u8] = b"GSZKR\x01\x01\x03";
 const ROOM: &[u8] = b"GSZKR/Grin-Mainnet/proof-node/cut-4149868/v2/tcp/19451";
 const MAX: usize = 48;
+// Only public discovery needs prefix diversity. LAN discovery deliberately
+// finds several machines on the same subnet.
+const PER_PREFIX: usize = 2;
+const WAN_WORKERS: usize = 4;
+type Prefix = (u8, u128);
+fn prefix(addr: SocketAddr) -> Prefix {
+    match addr.ip().to_canonical() {
+        std::net::IpAddr::V4(ip) => (4, u128::from(u32::from(ip) >> 8)),
+        std::net::IpAddr::V6(ip) => (6, u128::from(ip) >> 80),
+    }
+}
+fn has_room<T>(set: &HashMap<SocketAddr, T>, addr: SocketAddr, wan: bool) -> bool {
+    set.len() < MAX && (!wan || set.keys().filter(|&&x| prefix(x) == prefix(addr)).count() < PER_PREFIX)
+}
+
+// Apply admission before queueing (including duplicate DHT responses), and
+// again across lookups when reserving a probe. Do not rate-limit refreshes
+// of already live offers here: they are subject to the normal cooldown.
+#[derive(Default)]
+struct Window(HashMap<SocketAddr, Instant>);
+impl Window {
+    fn admit(&mut self, addr: SocketAddr, now: Instant, cooldown: Duration, wan: bool) -> bool {
+        self.0.retain(|_, until| *until > now);
+        if self.0.contains_key(&addr) || !has_room(&self.0, addr, wan) {
+            return false;
+        }
+        self.0.insert(addr, now + cooldown);
+        true
+    }
+}
 
 pub(super) fn instance() -> [u8; 16] {
     static ID: OnceLock<[u8; 16]> = OnceLock::new();
@@ -158,8 +188,10 @@ fn internet(announce: bool, peers: &SyncSender<SocketAddr>) -> Result<()> {
     ensure!(block_on(dht.bootstrapped()), "DHT unavailable");
     let mut next = Instant::now();
     loop {
+        let mut batch = Window::default();
+        let start = Instant::now();
         lookup(&dht, |a| {
-            if public(*a.ip()) {
+            if public(*a.ip()) && batch.admit(a.into(), start, Duration::from_secs(60), true) {
                 let _ = peers.try_send(a.into());
             }
         });
@@ -174,6 +206,7 @@ fn internet(announce: bool, peers: &SyncSender<SocketAddr>) -> Result<()> {
 
 #[derive(Default)]
 struct Book {
+    wan: bool,
     live: HashMap<SocketAddr, (Peer, Instant)>,
 }
 impl Book {
@@ -183,7 +216,7 @@ impl Book {
         self.live.len() != n
     }
     fn insert(&mut self, p: Peer, until: Instant) -> bool {
-        if self.live.len() >= MAX && !self.live.contains_key(&p.addr) {
+        if !self.live.contains_key(&p.addr) && !has_room(&self.live, p.addr, self.wan) {
             return false;
         }
         let changed = self.live.get(&p.addr).is_none_or(|(old, _)| old != &p);
@@ -204,10 +237,7 @@ impl Book {
         let mut networks = HashMap::new();
         let mut rounds = HashMap::new();
         for peer in &list {
-            let prefix = match peer.addr.ip().to_canonical() {
-                std::net::IpAddr::V4(ip) => (4, u128::from(u32::from(ip) >> 8)),
-                std::net::IpAddr::V6(ip) => (6, u128::from(ip) >> 80),
-            };
+            let prefix = prefix(peer.addr);
             let round = networks.entry(prefix).or_insert(0usize);
             rounds.insert(peer.addr, *round);
             *round += 1;
@@ -227,7 +257,9 @@ impl Book {
 type Shared = Arc<Mutex<Book>>;
 fn remember(book: &Shared, p: Peer, ttl: Duration) {
     let mut b = book.lock().unwrap();
-    if b.insert(p.clone(), Instant::now() + ttl) {
+    let now = Instant::now();
+    b.expire(now);
+    if b.insert(p.clone(), now + ttl) {
         event(
             "peer",
             json!({"peer":p.addr.to_string(),"height":p.height,"v1_height":p.legacy,"work":p.work}),
@@ -235,38 +267,53 @@ fn remember(book: &Shared, p: Peer, ttl: Duration) {
         b.summary();
     }
 }
-fn start(wan: bool, ip: Option<Ipv4Addr>, announce: bool) -> Result<Shared> {
-    let book = Shared::default();
-    let (tx, rx) = mpsc::sync_channel::<SocketAddr>(MAX);
-    let inner = book.clone();
+// One bounded receiver and one shared cooldown ledger. Neither mutex is
+// held during I/O. Four three-second WAN probes drain 48 slow candidates
+// in 12 waves, within the 60-second search when supplied at the start.
+fn probes(
+    wan: bool,
+    rx: mpsc::Receiver<SocketAddr>,
+    book: Shared,
+    hello: impl Fn(SocketAddr) -> Result<Peer> + Send + Sync + 'static,
+) -> Result<Vec<thread::JoinHandle<()>>> {
     let ttl = Duration::from_secs(if wan { 360 } else { 48 });
     let cooldown = Duration::from_secs(if wan { 60 } else { 15 });
-    let name = if wan { "DHT" } else { "LAN" };
-    event("discovery", json!({"scope":name,"announce":announce}));
-    thread::Builder::new().spawn(move || {
-        let mut recent = HashMap::new();
-        loop {
+    let queue = Arc::new(Mutex::new(rx));
+    let recent = Arc::new(Mutex::new(Window::default()));
+    let hello = Arc::new(hello);
+    let mut handles = Vec::new();
+    for _ in 0..if wan { WAN_WORKERS } else { 1 } {
+        let (queue, recent, inner, hello) =
+            (queue.clone(), recent.clone(), book.clone(), hello.clone());
+        handles.push(thread::Builder::new().spawn(move || loop {
+            let msg = queue.lock().unwrap().recv_timeout(Duration::from_secs(1));
             let now = Instant::now();
-            recent.retain(|_, until| *until > now);
-            let mut b = inner.lock().unwrap();
-            if b.expire(now) {
-                b.summary();
+            {
+                let mut b = inner.lock().unwrap();
+                if b.expire(now) {
+                    b.summary();
+                }
             }
-            drop(b);
-            match rx.recv_timeout(Duration::from_secs(1)) {
-                Ok(addr) if recent.len() < MAX && !recent.contains_key(&addr) => {
-                    recent.insert(addr, now + cooldown);
-                    if let Ok(peer) = wire::hello(addr) {
+            match msg {
+                Ok(addr) if recent.lock().unwrap().admit(addr, now, cooldown, wan) => {
+                    if let Ok(peer) = hello(addr) {
                         remember(&inner, peer, ttl);
                     }
                     thread::sleep(Duration::from_millis(100));
                 }
-                Ok(_) => {}
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(_) => return,
+                Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
             }
-        }
-    })?;
+        })?);
+    }
+    Ok(handles)
+}
+fn start(wan: bool, ip: Option<Ipv4Addr>, announce: bool) -> Result<Shared> {
+    let book = Arc::new(Mutex::new(Book { wan, ..Book::default() }));
+    let (tx, rx) = mpsc::sync_channel::<SocketAddr>(MAX);
+    let name = if wan { "DHT" } else { "LAN" };
+    event("discovery", json!({"scope":name,"announce":announce}));
+    probes(wan, rx, book.clone(), wire::hello)?;
     thread::Builder::new().spawn(move || loop {
         let result = if wan {
             internet(announce, &tx)
@@ -465,6 +512,68 @@ mod tests {
         assert_eq!(b.live.len(), 1);
         assert!(b.expire(t + Duration::from_secs(2)));
         assert!(b.live.is_empty());
+    }
+    fn peer(addr: SocketAddr) -> Peer {
+        Peer { addr, height: BASE, legacy: BASE, work: 1, pair: [2; 32] }
+    }
+    #[test]
+    fn public_prefix_cap_allows_refresh_and_expiry_without_limiting_lan() {
+        let t = Instant::now();
+        let ttl = Duration::from_secs(60);
+        let addr = |n| SocketAddr::from(([192, 0, 2, n], PORT));
+        let mut wan = Book { wan: true, ..Book::default() };
+        let mut lan = Book::default();
+        let mut recent = Window::default();
+        for n in 1..=3 {
+            assert_eq!(recent.admit(addr(n), t, ttl, true), n <= 2);
+            assert_eq!(wan.insert(peer(addr(n)), t + ttl), n <= 2);
+            assert!(lan.insert(peer(addr(n)), t + ttl));
+        }
+        assert!(!recent.admit(addr(1), t, ttl, true));
+        assert!(!wan.insert(peer(addr(1)), t + ttl + ttl));
+        assert!(wan.insert(peer("192.0.3.1:19451".parse().unwrap()), t + ttl));
+        assert!(wan.expire(t + ttl));
+        assert_eq!(wan.live.len(), 1);
+        assert!(wan.insert(peer(addr(3)), t + ttl + ttl));
+        assert!(recent.admit(addr(3), t + ttl, ttl, true));
+    }
+    #[test]
+    fn bounded_probes_reach_last_offer_after_slow_peers() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        crate::START.get_or_init(Instant::now);
+        let book = Arc::new(Mutex::new(Book { wan: true, ..Book::default() }));
+        let (tx, rx) = mpsc::sync_channel(MAX);
+        let addr = |n| SocketAddr::from(([198, 18, n, 1], PORT));
+        let last = addr((MAX - 1) as u8);
+        let counts = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)));
+        let c = counts.clone();
+        // The optional full-deadline run is offline as well. Only the mock sleeps.
+        let slow = std::env::var_os("GSZKR_TEST_PROBE_DEADLINES").is_some();
+        let delay = if slow { Duration::from_secs(3) } else { Duration::from_millis(25) };
+        let start = Instant::now();
+        let handles = probes(true, rx, book.clone(), move |a| {
+            c.0.fetch_add(1, SeqCst);
+            let running = c.1.fetch_add(1, SeqCst) + 1;
+            c.2.fetch_max(running, SeqCst);
+            thread::sleep(delay);
+            c.1.fetch_sub(1, SeqCst);
+            ensure!(a == last, "offline");
+            Ok(peer(a))
+        }).unwrap();
+        for n in 0..MAX as u8 {
+            tx.send(addr(n)).unwrap();
+        }
+        tx.send(last).unwrap();
+        tx.send(addr(MAX as u8)).unwrap();
+        drop(tx);
+        for h in handles { h.join().unwrap(); }
+        if slow {
+            eprintln!("{} probes in {:?}, peak {}", MAX, start.elapsed(), counts.2.load(SeqCst));
+            assert!(start.elapsed() < Duration::from_secs(60));
+        }
+        assert_eq!(counts.0.load(SeqCst), MAX);
+        assert!((2..=WAN_WORKERS).contains(&counts.2.load(SeqCst)));
+        assert_eq!(book.lock().unwrap().candidates(), vec![peer(last)]);
     }
     #[test]
     fn multicast_on_loopback() {

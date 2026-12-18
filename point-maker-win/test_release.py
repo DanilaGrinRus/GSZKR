@@ -1,4 +1,4 @@
-"""Offline 0.4.6 acceptance. Pass the kit folder and a migrated .gsz from evidence."""
+"""Offline 0.4.7 acceptance. Pass the kit folder and a migrated .gsz from evidence."""
 import argparse
 import importlib.util
 import hashlib
@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check_sources():
     dirs = ["M4-verifier/Source/chain/history-verify", "M5-kernel-proof/Source/verify",
-            "M6-rangeproof-proof/Source/verify"]
+            "M6-rangeproof-proof/Source/verify", "M5-kernel-proof/Source/host",
+            "M6-rangeproof-proof/Source/host", "M2-programs/Source/header-proof-bench/host"]
     assert len({(ROOT / d / "src/succinct.rs").read_bytes() for d in dirs}) == 1
     spec = importlib.util.spec_from_file_location("engine", ROOT / "point-maker/engine.py")
     engine = importlib.util.module_from_spec(spec)

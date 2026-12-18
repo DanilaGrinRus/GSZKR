@@ -1,6 +1,8 @@
 # Grin node: starting from a ZK history point
 
-> **10 December 2026.** The node work goes on in the branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): one patch with what these three do, plus the state modes, the node's own anchor, a range proof receipt and a kernel receipt without a history point, and the wallet next to it. The three patches here stay as they were measured.
+> **10 December 2026.** The node work goes on in the branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): one patch with what these three do, plus the state modes, the node's own anchor, a range proof receipt and a kernel receipt without a history point, and the wallet next to it. The historical measurements below predate the 0.4.7 capability fixes.
+
+**0.4.7.** The node reads the header floor from the opened database, including on restart. With a nonzero floor it drops HEADER_HIST and BLOCK_HIST. Variant 3 also drops PIBD_HIST_1, TXHASHSET_HIST and BLOCK_HIST when it uses a seeded kernel MMR. A receipt alone does not imply missing data. Build each variant in its own Cargo target to avoid stale artifacts from other variants.
 
 Three patches for the Grin node, to be applied in order. Each one is a
 complete variant: stop after any of them and the node builds and works.
@@ -13,8 +15,8 @@ the stock node.
 | Variant | Patches | What the node skips | Status |
 |---|---|---|---|
 | 1. Headers | `0001` | downloading and checking headers from genesis | runs on Mainnet |
-| 2. Headers + kernel receipt | `0001` `0002` | also re-checking the signatures of the kernels the receipt covers | builds, tested on the refusal path only |
-| 3. Final | `0001` `0002` `0003` | also downloading those kernels at all | builds, mechanism tested, never run on the network |
+| 2. Headers + kernel receipt | `0001` `0002` | also re-checking the signatures of the kernels the receipt covers | Local start and reopen tested at 4,149,903 and 4,149,904 |
+| 3. Final | `0001` `0002` `0003` | also downloading covered kernels when the count is even | Local start and reopen tested at 4,149,903 and 4,149,904 |
 
 ## What you need
 
@@ -28,9 +30,7 @@ the stock node.
   the two verifiers from `M4-verifier` and `M5-kernel-proof`.
 * About 6 GB of disk for the build and about 5 GB for a fully synced chain.
 * Network access to GitHub and crates.io for the build.
-* A history point file. The Mainnet one is in `M3-prover/demo`. For the kernel
-  features of variants 2 and 3 also a kernel point for the endpoint of that
-  history point; none exists for Mainnet yet.
+* For headers alone use the example in M3-prover/demo. For variants 2 and 3 provide **base.gsz and base.gskpoint** together from the same 0.4.6 or 0.4.7 data/node folder. Start with a separate, empty database. The M3-prover/demo point is at a different height.
 
 ## Build and run with the scripts
 
@@ -39,7 +39,7 @@ Linux:
 ```
 ./build-node.sh 1        # or 2, 3
 ./run-node.sh 1          # Mainnet, the point from this repository
-./run-node.sh 3 --kernel-point /path/to/kernels.gskpoint
+./run-node.sh 3 --point /kit/data/node/base.gsz --kernel-point /kit/data/node/base.gskpoint
 ```
 
 Windows (PowerShell):
@@ -47,11 +47,11 @@ Windows (PowerShell):
 ```
 .\build-node.ps1 -Variant 1
 .\run-node.ps1 -Variant 1
-.\run-node.ps1 -Variant 3 -KernelPoint C:\path\kernels.gskpoint
+.\run-node.ps1 -Variant 3 -Point C:\kit\data\node\base.gsz -KernelPoint C:\kit\data\node\base.gskpoint
 ```
 
 The build goes to `~/gszkr-node` (`%USERPROFILE%\gszkr-node`): the Grin
-sources at the base commit, one source tree per variant, one shared `target`,
+sources at the base commit, one source tree per variant, a separate Cargo target per variant,
 the binaries in `bin`. `run-node` keeps the chain data in
 `data-variant-<N>` there, writes the point into `grin-server.toml` and starts
 the node with a plain log. It uses the standard Grin ports, so stop any other
@@ -81,9 +81,9 @@ cargo; the scripts point them at this copy of the repository instead.
 In `grin-server.toml`, section `[server]`:
 
 ```toml
-history_point = "/path/to/GrinSight-Mainnet-4134220.gsz"
+history_point = "/kit/data/node/base.gsz"
 # variants 2 and 3:
-kernel_point = "/path/to/kernels.gskpoint"
+kernel_point = "/kit/data/node/base.gskpoint"
 # variant 3 only:
 skip_proven_kernels = true
 ```
@@ -110,21 +110,24 @@ Variant 1, live on Mainnet with the point at height 4 134 220 (250 318 bytes):
   the log in 6 minutes;
 * neither run was left to finish the state download and the final validation.
 
-Variant 2: the demo kernel receipt in this repository (49 kernels, not the
-Mainnet history) verifies and is then refused, as it must be, because it is not
-about the endpoint of the history point. A receipt for the whole Mainnet kernel
-history has not been made, so the accepting path has not been run. Proving cost
-measured for the kernel program: about 380 000 cycles per kernel, 1.73 s per
-kernel on the GPU above (see `M5-kernel-proof`).
+### 0.4.7 regression checks
 
-Variant 3: a test starts a kernel MMR from peaks, checks its root, restarts and
-finds it again. Nothing more: there is no full receipt to run it with.
+A fresh Cargo resolution selected RISC Zero 4.2.0 circuits and rejected valid history. Patch 0001 pins keccak, recursion and rv32im to 4.1.0 for the history-point feature. Patch 0002 selects one of two compiled M5 IDs. Failed verification never retries under the other ID. The peaks, kernel count and header root must match. Variant 3 uses the actual kernel seed state, including on restart.
+
+With an odd kernel count, the last peak needs its actual kernel data. Variant 3 logs the fallback before writing a seed marker and uses the variant 2 download path with the verified receipt. Invalid receipts still fail. Use the 4,149,903 (even) and 4,149,904 (odd) pairs from the evidence archive to exercise both paths. The count refers to kernels, regardless of block height.
+
+Set GRIN_HISTORY_POINT and GRIN_MATCHING_KERNEL_POINT to a matching pair and GRIN_KERNEL_POINT to M5-kernel-proof/demo/kernels-demo-49.gskpoint for the mismatch case. Run these commands in the prepared Grin tree. Variant 1 uses the header file only. These tests cover local initialization and restart. Full network state sync was outside the test.
+
+~~~sh
+cargo test -p grin_servers --lib --features history-point history_point_capabilities
+cargo test -p grin_chain --test history_point --features history-point -- --test-threads=1
+~~~
 
 ## What a node started from a point does not have
 
 * headers below the first context header of the point (about 60 below the
   endpoint): it cannot serve them to peers or answer API calls about them;
-* variant 3: the kernels below the endpoint.
+* variant 3 with a seeded kernel MMR lacks kernels below the endpoint.
 
 Details and the list of touched code paths: `doc/history_point.md` inside the
 patched tree.

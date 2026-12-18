@@ -423,7 +423,7 @@ int main(int argc,char **argv){
     #else
     win=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     #endif
-    gtk_window_set_title(GTK_WINDOW(win),"GSZKR   /   Point Maker 0.4.6   /   Grin Mainnet");
+    gtk_window_set_title(GTK_WINDOW(win),"GSZKR   /   Point Maker 0.4.7   /   Grin Mainnet");
     gtk_window_set_default_size(GTK_WINDOW(win),740,-1);gtk_container_set_border_width(GTK_CONTAINER(win),24);
     GtkWidget *v=gtk_box_new(GTK_ORIENTATION_VERTICAL,14);gtk_container_add(GTK_CONTAINER(win),v);
     GtkWidget *row=box(v,TRUE,14,NULL,FALSE);brand=label(row,"GSZKR   /   Point Maker","brand",TRUE);

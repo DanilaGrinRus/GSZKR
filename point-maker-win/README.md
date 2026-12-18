@@ -1,4 +1,8 @@
-# GSZKR Point Maker 0.4.6 · Grin Mainnet
+# GSZKR Point Maker 0.4.7 · Grin Mainnet
+
+## Point Maker 0.4.7 · local build
+
+The publication script passes its local verifier through both steps. Header streaming handles the tip. Internet discovery checks up to four addresses at once and limits each public /24 to two entries. Proof formats remain compatible with 0.4.6. [Guide](GUIDE-0.4.7.md#english) · [Tests](TEST-0.4.7-RU.md)
 
 ## Point Maker 0.4.6 · Proof verification and peer selection
 
