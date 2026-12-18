@@ -69,8 +69,8 @@ if grep -q 'DanilaGrinRus/GSZKR' chain/Cargo.toml; then
     echo "chain/Cargo.toml still points at the network repository"; exit 1
 fi
 
-# --- build (one target dir for all variants: the second build is much faster)
-export CARGO_TARGET_DIR="$WORK/target"
+# Separate variants. Their path dependencies have the same package versions but incompatible APIs.
+export CARGO_TARGET_DIR="$WORK/target-variant-$V"
 cargo build --release --features history-point
 cp "$CARGO_TARGET_DIR/release/grin" "$WORK/bin/grin-variant-$V"
 echo

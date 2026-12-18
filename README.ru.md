@@ -1,6 +1,20 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
-## Point Maker 0.4.6 RC · Проверка доказательств и источников
+## Point Maker 0.4.7 · PIBD в Mainnet и поиск пиров
+
+[Выпуск 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)
+
+Сохраните комплекты точек 0.4.6 и файлы changes.bin. Пересчёт не нужен. Обе стадии проверки используют один верификатор. Поток заголовков корректно завершается на вершине цепи. Поиск в интернете проверяет до четырёх пиров одновременно и оставляет до двух адресов на публичную подсеть IPv4 /24.
+
+Узел Grin с дополнительными патчами прошёл PIBD в Mainnet от точек на 4 149 903, принял новые блоки и повторно открыл базу без параметров точек. Испытание проведено на Linux с вариантом 3. Доказательства диапазонов проверял сам Grin.
+
+[Инструкция](point-maker-win/GUIDE-0.4.7.md) · [Журнал испытаний](point-maker-win/TEST-0.4.7-RU.md) · [Отчёт PIBD](point-maker-win/PIBD-0.4.7.md#результат-на-mainnet) · [Протокол](point-maker-win/NODE-INPUTS-0.4.7.md)
+
+## Point Maker 0.4.6 · Проверка доказательств и источников
+
+[Выпуск 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)
+
+**При обновлении с 0.4.5** распакуйте полный комплект в новую папку на каждом компьютере. Используйте перенесённую базу из комплекта. Продления выше 4 149 868 создайте заново от этой базы.
 
 С высоты 4 149 868 узел требует новые доказательства заголовков и истории ядер. В комплекте уже есть перенесённая база, два исходных публичных доказательства и исходники всех закреплённых программ. [Порядок воспроизведения](node-guests/README.md).
 

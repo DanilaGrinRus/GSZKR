@@ -1,5 +1,6 @@
 use anyhow::{bail, ensure, Context, Result};
-use bincode::Options;
+#[path = "../succinct.rs"]
+mod succinct;
 use risc0_binfmt::compute_image_id;
 use risc0_zkvm::{Executor, ExecutorEnv, ExternalProver, InnerReceipt, Prover, ProverOpts, Receipt};
 use std::{fs, io::Read, path::Path, time::Instant};
@@ -50,11 +51,7 @@ fn verify(receipt: &Receipt, expected: &[u8], elf: &[u8]) -> Result<()> {
 
 fn load(path: &str, expected: &[u8], elf: &[u8]) -> Result<Receipt> {
     let bytes = read(path, MAX_RECEIPT)?;
-    let receipt = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(MAX_RECEIPT as u64)
-        .reject_trailing_bytes()
-        .deserialize(&bytes)?;
+    let receipt = succinct::decode(&bytes).map_err(anyhow::Error::msg)?;
     verify(&receipt, expected, elf)?;
     Ok(receipt)
 }

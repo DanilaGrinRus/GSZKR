@@ -99,8 +99,8 @@ $text = $text.Replace("grin-kernel-verify = { $repo", ('grin-kernel-verify = { p
 if ($text.Contains('DanilaGrinRus/GSZKR')) { throw 'chain\Cargo.toml still points at the network repository' }
 [IO.File]::WriteAllText($toml, $text)
 
-# --- build (one target dir for all variants: the second build is much faster)
-$env:CARGO_TARGET_DIR = Join-Path $Work 'target'
+# Separate variants. Their path dependencies have the same package versions but incompatible APIs.
+$env:CARGO_TARGET_DIR = Join-Path $Work "target-variant-$Variant"
 Run cargo build --release --features history-point
 $bin = Join-Path $Work "bin\grin-variant-$Variant.exe"
 Copy-Item (Join-Path $env:CARGO_TARGET_DIR 'release\grin.exe') $bin -Force

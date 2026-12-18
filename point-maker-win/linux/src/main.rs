@@ -269,7 +269,7 @@ impl Job {
             },
             "range"
         );
-        self.emit(json!({"event":"begin","version":"0.4.6","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
+        self.emit(json!({"event":"begin","version":"0.4.7","target":target,"operation":if tip{"tip"}else if audit {"check"}else{"prove"},"scope":scope,"source":mode,"headers":if audit || tip || target.is_some(){0}else{n},"network_check":online,"device":dev}));
         ensure!(
             !audit || (mode != "genesis" && !online),
             "check needs a point and local mode"

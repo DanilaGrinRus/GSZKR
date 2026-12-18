@@ -43,8 +43,7 @@ if [ -n "$KPOINT" ]; then
     KPOINT="$(cd "$(dirname "$KPOINT")" && pwd)/$(basename "$KPOINT")"
 elif [ "$V" != 1 ]; then
     echo "No --kernel-point given: variant $V will run as variant 1 does."
-    echo "(A kernel receipt for the whole Mainnet history has not been made yet;"
-    echo " the demo receipt in M5-kernel-proof/demo is not about Mainnet and is refused.)"
+    echo "Use --point and --kernel-point with matching data/node/base.gsz and base.gskpoint files."
 fi
 DATA="${DATA:-$WORK/data-variant-$V}"
 mkdir -p "$DATA"; cd "$DATA"

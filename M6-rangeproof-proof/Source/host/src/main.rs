@@ -89,8 +89,19 @@ fn run(program: &str, input: &str, expected: &str, out: Option<&str>) -> Result<
 }
 
 /// A receipt from a file, checked against the program it must come from and the journal it must carry.
+mod succinct;
+
+fn receipt_bytes(path: &str) -> Result<Vec<u8>> {
+    use std::io::Read;
+    const LIMIT: u64 = 2 << 20;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= LIMIT, "receipt too large");
+    Ok(bytes)
+}
+
 fn load(path: &str, journal: &[u8], program: &[u8]) -> Result<Receipt> {
-    let receipt: Receipt = bincode::deserialize(&fs::read(path)?).context("not a receipt")?;
+    let receipt: Receipt = succinct::decode(&receipt_bytes(path)?).map_err(anyhow::Error::msg)?;
     ensure!(matches!(receipt.inner, InnerReceipt::Succinct(_)), "expected a succinct receipt");
     receipt.verify(compute_image_id(program)?).context("receipt verification")?;
     ensure!(receipt.journal.bytes == journal, "the receipt carries another journal");
@@ -139,9 +150,9 @@ fn join(args: &[&str]) -> Result<()> {
 
 fn verify(program: &str, journal: &str, receipt: &str) -> Result<()> {
     let (program, journal) = (fs::read(program)?, fs::read(journal)?);
-    let raw = fs::read(receipt)?;
+    let raw = receipt_bytes(receipt)?;
     let start = Instant::now();
-    let receipt: Receipt = bincode::deserialize(&raw).context("not a receipt")?;
+    let receipt: Receipt = succinct::decode(&raw).map_err(anyhow::Error::msg)?;
     ensure!(matches!(receipt.inner, InnerReceipt::Succinct(_)), "expected a succinct receipt");
     receipt.verify(compute_image_id(&program)?).context("receipt verification")?;
     ensure!(receipt.journal.bytes == journal, "the receipt carries another journal");

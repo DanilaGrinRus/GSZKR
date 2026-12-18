@@ -1,4 +1,4 @@
-# Reproducing the GSZKR 0.4.6 proof programs
+# Reproducing the GSZKR 0.4.6 and 0.4.7 proof programs
 
 The verifier accepts a proof for a pinned program. To inspect which program produced a statement, rebuild it and compare it with the pin in your own source tree. The proof server supplies no trust anchors.
 

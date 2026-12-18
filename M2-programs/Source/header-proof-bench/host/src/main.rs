@@ -1,5 +1,5 @@
 use anyhow::{bail, ensure, Context, Result};
-use bincode::Options;
+mod succinct;
 use risc0_zkvm::{InnerReceipt, Receipt};
 use std::{fs, io::Read, path::Path, time::Instant};
 
@@ -39,8 +39,7 @@ fn verify(id: &str, expected: &str, proof: &str) -> Result<()> {
     let expected = read(expected, JOURNAL_LEN)?;
     let raw = read(proof, MAX_PROOF)?;
     let start = Instant::now();
-    let proof: Receipt = bincode::DefaultOptions::new().with_fixint_encoding()
-        .with_limit(MAX_PROOF as u64).reject_trailing_bytes().deserialize(&raw)?;
+    let proof = succinct::decode(&raw).map_err(anyhow::Error::msg)?;
     check_receipt(&proof, &expected, id)?;
     println!("verify_ms={:.3} receipt_bytes={}", start.elapsed().as_secs_f64() * 1000.0, raw.len());
     Ok(())

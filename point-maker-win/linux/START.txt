@@ -1,8 +1,8 @@
-GSZKR Point Maker 0.4.6   /   Grin Mainnet   /   Linux x86-64
+GSZKR Point Maker 0.4.7   /   Grin Mainnet   /   Linux x86-64
 
-Точка 4 149 868 уже перенесена. Используйте 0.4.6 на обеих машинах. Результаты сохраняются в Node-4149868.
-The base at 4,149,868 is already migrated. Use 0.4.6 on both computers. New work goes to Node-4149868.
-УЗЕЛ 0.4.6  ·  Grin Mainnet
+Точка 4 149 868 уже перенесена. Комплекты 0.4.6 совместимы. Результаты сохраняются в Node-4149868.
+The base at 4,149,868 is already migrated. 0.4.6 sets remain compatible. New work goes to Node-4149868.
+УЗЕЛ 0.4.7  ·  Grin Mainnet
 
 1. Распакуйте весь архив. Оставьте data, runtime и licenses рядом с программой.
 2. На двух компьютерах откройте GSZKR-Point-Maker и нажмите «Обновлять и раздавать».
@@ -15,9 +15,9 @@ The base at 4,149,868 is already migrated. Use 0.4.6 on both computers. New work
 Режим «Интернет» объявляет публичный IP и порт через Mainline DHT.
 Для раздачи требуется доступный TCP 19451. Вход через NAT не гарантируется.
 Закрытие окна останавливает узел. Автозапуск по умолчанию выключен.
-См. GUIDE-0.4.6.md и TEST-0.4.6-RU.md.
+См. GUIDE-0.4.7.md и TEST-0.4.7-RU.md.
 
-PROOF NODE 0.4.6  ·  Grin Mainnet
+PROOF NODE 0.4.7  ·  Grin Mainnet
 
 1. Extract everything. Keep data, runtime and licenses beside the launcher.
 2. Run GSZKR-Point-Maker and click Update and share on two computers.
@@ -29,7 +29,7 @@ PROOF NODE 0.4.6  ·  Grin Mainnet
 Internet mode announces your public IP and port on Mainline DHT.
 Public serving needs inbound TCP 19451. No automatic NAT traversal.
 Closing the node window stops the service. Autostart is off by default.
-See GUIDE-0.4.6.md and TEST-0.4.6-RU.md.
+See GUIDE-0.4.7.md and TEST-0.4.7-RU.md.
 
 РУЧНЫЕ ТЕСТЫ  ·  MANUAL EXAMPLES  ·  1 / 2 / 1 + 2
 Русский   ·   English below

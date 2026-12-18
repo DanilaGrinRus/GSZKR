@@ -1,6 +1,20 @@
 # GSZKR — ZK proof of the Grin header history
 
-## Point Maker 0.4.6 RC · Proof verification and peer selection
+## Point Maker 0.4.7 · Mainnet PIBD and peer discovery
+
+[Release 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)
+
+Keep your 0.4.6 proof sets and changes.bin files. No migration is needed. The checkpoint script now uses the same verifier for both steps, streaming stops cleanly at the tip, and Internet discovery checks up to four peers concurrently with two entries per public IPv4 /24.
+
+The optional Grin integration completed a Mainnet PIBD sync from the proofs at 4,149,903, accepted new blocks and reopened the database without the point settings. The test used variant 3 on Linux and verified range proofs directly in Grin.
+
+[Guide](point-maker-win/GUIDE-0.4.7.md#english) · [Test log (Russian)](point-maker-win/TEST-0.4.7-RU.md) · [Mainnet PIBD report](point-maker-win/PIBD-0.4.7.md) · [Protocol](point-maker-win/NODE-INPUTS-0.4.7.md)
+
+## Point Maker 0.4.6 · Proof verification and peer selection
+
+[Release 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)
+
+**Upgrading from 0.4.5?** Extract the full kit into a new folder on each computer. Use the migrated base included in the kit. Regenerate any extensions above 4,149,868 from that base.
 
 The node now requires migrated header and kernel history proofs from Mainnet height 4,149,868. The kit contains the migrated base, both public legacy inputs and the sources for all pinned programs. [Rebuild the pinned guests](node-guests/README.md).
 

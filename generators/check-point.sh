@@ -25,7 +25,7 @@ grep -q '^VALID point' <<<"$out" || { echo "FAIL: a point file (receipt and cont
 
 echo
 echo "== 2 and 3. on the public chain, deep enough"
-python3 "$here/check-point-peers.py" "$point" "$@"
+GSZKR_VERIFY="$verifier" python3 "$here/check-point-peers.py" "$point" "$@"
 
 echo
 echo "PASS"
