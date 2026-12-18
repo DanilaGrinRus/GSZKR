@@ -160,8 +160,9 @@ Get-FileHash -LiteralPath $p -Algorithm SHA256
 <h3>Linux · Bash</h3><pre>p="$PWD/point.gspoint"
 sha256sum "$p"
 ./runtime/verify "$p"</pre>
-<p><span class="ru">Сравните SHA-256 на двух компьютерах. Для одного и того же файла значения должны совпасть. Ожидайте код 0 и первую строку</span><span class="en" lang="en">Compare the SHA-256 values on both machines. Copies of the same file must match. Expect exit code 0 and the first line</span> <b>VALID point (receipt + context)</b>. <span class="ru">Проверьте height, header_hash и header_mmr_root по шагу 03. Для версии 0.4.6 программа доказательства имеет идентификатор</span><span class="en" lang="en">Compare height, header_hash and header_mmr_root with step 03. For version 0.4.6 the program identifier is</span></p>
-<pre>image_id  8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7</pre>
+<p><span class="ru">Сравните SHA-256 на двух компьютерах. Для одного и того же файла значения должны совпасть. Ожидайте код 0 и первую строку</span><span class="en" lang="en">Compare the SHA-256 values on both machines. Copies of the same file must match. Expect exit code 0 and the first line</span> <b>VALID point (receipt + context)</b>. <span class="ru">Проверьте height, header_hash и header_mmr_root по шагу 03. В 0.4.6 идентификатор зависит от высоты</span><span class="en" lang="en">Compare height, header_hash and header_mmr_root with step 03. In 0.4.6 the program ID depends on the height</span></p>
+<pre>H &lt;  4149868    8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7
+H &gt;= 4149868    1c99e2d29577e11b24d5b95379068a39bbbeed7d6b5c0c9fb9013e3d54cd1da7</pre>
 <p class="muted"><span class="ru">Сообщение receipt only не подтверждает контекст. При REJECTED или несовпадении хотя бы одного поля остановитесь. Повторный запуск проверяет файл, но использует тот же код верификации.</span><span class="en" lang="en">A receipt-only result does not confirm context. Stop on REJECTED or any mismatched field. Re-running the bundled verifier uses the same verification code.</span></p>
 <details><summary><span class="ru">Как собрать верификатор самостоятельно</span><span class="en" lang="en">Build the verifier yourself</span></summary>
 <p><span class="ru">Получите исходники из проверенного источника и посмотрите</span><span class="en" lang="en">Obtain source from a trusted source and review</span> <a href="https://github.com/DanilaGrinRus/GSZKR/tree/4347408c5ddc4e5a42f4a48a16ec4b7eadcfa4ca/M4-verifier/Source/chain/history-verify" target="_blank" rel="noopener noreferrer">GSZKR M4 · 4347408</a>. <span class="ru">Из корня исходников с установленными Rust и инструментами сборки выполните команды. Первая сборка может потребовать скачивания зависимостей.</span><span class="en" lang="en">Run these commands from the source root with Rust and build tools installed. The first build may download dependencies.</span></p>
@@ -239,7 +240,7 @@ async function compare(list){
  checked(tag(0,'GRINPT1\0')&&tag(12,'GRINGP1\0')&&tag(20,'GRINR01\0')&&ctx>284&&tag(ctx,'GRINCTX1')&&data[ctx+9]===62,'GRINPT1 / GRINCTX1');
  const n=Number(view.getBigUint64(172)),hash=at(data,180),root=at(data,220),image=at(data,28);
  const genesis='40adad0aec27797b48840aa9e00472015c21baea118ce7a2ff1a82c0f8f5bf82';
- checked(at(data,68)===genesis&&image==='8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7','Mainnet / image_id');
+ checked(at(data,68)===genesis&&image===(n>=4149868?'1c99e2d29577e11b24d5b95379068a39bbbeed7d6b5c0c9fb9013e3d54cd1da7':'8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7'),'Mainnet / image_id');
  checked(Number.isSafeInteger(n)&&n>=62&&n<Number.MAX_SAFE_INTEGER,'height');
  checked(globalThis.crypto&&crypto.subtle,t('Нужен браузер с Web Crypto.','This check requires Web Crypto.'));
  const sum=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',data)));

@@ -4,6 +4,10 @@
 
 ## Что изменилось в 0.4.6
 
+**Миграция уже выполнена.** Для узла используйте новый комплект целиком на обеих машинах. Запускать пересчёт от первого блока не нужно. Программа хранит новые результаты в Node-4149868. Старая папка Node остаётся на диске. У CLI укажите отдельную пустую рабочую папку. Поиск узлов отделён от предыдущей версии. В обозначениях v1 и v2 речь идёт о формате раздачи M6. Для обоих нужны новые идентификаторы M2 и M5.1. Клиент со старыми идентификаторами не сможет принять набор.
+
+Высота перехода равна 4 149 868. Более позднюю точку старой версии нельзя переименовать или перенести заменой ID. Запустите узел от новой комплектной базы, он докажет изменения после неё. Учебные примеры старой истории до перехода сохранены. В ручном режиме при пересечении границы программа проверяет отрезок до неё и сверяет все 112 байт состояния с перенесённой точкой. Полный комплект из четырёх файлов создаёт режим узла. [Порядок независимой проверки](NODE-INPUTS-0.4.6.md#cutover).
+
 Автономные проверяющие программы поставляются рядом с worker. Для проверки файлов узла используйте runtime/verify для .gsz, runtime/verify-kernels для .gskpoint и runtime/verify-ranges для .gsrpoint. В Windows добавьте расширение .exe. Передайте программе полный путь к файлу. Для .gsk51 и общей проверки обязательна команда --node check из инструкции ниже. Сохранённый комплект нельзя автоматически считать лучшей цепью. Свойства и ограничения описаны в журнале испытаний.
 
 ## Найти узел и получить комплект
@@ -37,7 +41,7 @@ Windows использует ярлык GSZKR Point Maker.lnk в папке ав
 |---|---|---|
 | .gsz · M3 | История заголовков, PoW, контекст и корень истории. M4 повторно проверяет результат | Да |
 | .gskpoint · M5 | Подписи ядер, сумма excess, размер и корень дерева ядер | Да |
-| .gsk51 · M5.1 | История дерева ядер на цепочке заголовков, точная копия M5 внутри | GSZKR v2 и 0.4.3. В GrinSight v1 запроса нет |
+| .gsk51 · M5.1 | История дерева ядер на цепочке заголовков, точная копия M5 внутри | Клиент с поддержкой новых идентификаторов и запроса 0x51 |
 | .gsrpoint · M6 | Rangeproofs выходов, неизрасходованных на выбранной высоте, корни PMMR и битовая карта | Новая M6 только по v2. По v1 выдаётся совместимое поколение |
 
 Готовая база имеет высоту **4 149 868**. При старте программа проверяет доказательства RISC Zero по закреплённым идентификаторам программ, общий заголовок и сохранённое продолжение. Сначала она открывает раздачу последнего проверенного набора. Затем опрашивает Mainnet. Требуются минимум три разных IP и большинство ответов в пределах трёх блоков от медианы.
@@ -48,18 +52,20 @@ Windows использует ярлык GSZKR Point Maker.lnk в папке ав
 
 **Остановить** или закрытие окна прекращает расчёт и раздачу. При следующем нажатии программа проверит завершённые файлы и возобновит работу. Во время вычисления или при отказе сети сохраняется раздача предыдущего набора. При расхождении ветвей автоматической замены исходной базы нет.
 
-**Открыть папку** ведёт в каталог узла. В Windows это `%LOCALAPPDATA%\GSZKR\Points\Node`, в Linux обычно `~/.local/share/GSZKR/Points/Node`. Каталоги с номером высоты содержат завершённые наборы. Сохраняйте рядом changes.bin и changes.sha256 для последующих обновлений. Лимит журнала изменений одного поколения составляет 512 МиБ. Автоматического удаления старых поколений нет. Сетевой сервер отдаёт только четыре проверенных доказательства из памяти. Файлы из work, m6 и .stage-* не раздаются.
+**Открыть папку** ведёт в каталог узла. В Windows это `%LOCALAPPDATA%\GSZKR\Points\Node-4149868`, в Linux обычно `~/.local/share/GSZKR/Points/Node-4149868`. Каталоги с номером высоты содержат завершённые наборы. Сохраняйте рядом changes.bin и changes.sha256 для последующих обновлений. Лимит журнала изменений одного поколения составляет 512 МиБ. Автоматического удаления старых поколений нет. Сетевой сервер отдаёт только четыре проверенных доказательства из памяти. Файлы из work, m6 и .stage-* не раздаются.
 
 Команда `--node preview N` загружает от 1 до 64 блоков от встроенной базы, пересчитывает изменения выходов и сверяет их с заголовком. Доказательства при этом не создаются. В Windows для режима узла на CUDA используется размер сегмента 2^19 тактов, чтобы снизить потребление видеопамяти. Для остальных режимов оставлено 2^20.
 
 ## Независимая проверка
 
 * Сравните SHA-256 скачанного архива с контрольным файлом из доверенного источника. Контрольная сумма из того же архива помогает обнаружить повреждение при копировании. Сборка экспериментальная и без цифровой подписи.
-* Сравните высоту и хеш с независимой синхронизированной нодой Grin. Сравните размер и корень дерева ядер, размер дерева выходов, корни выходов и rangeproofs. Для 4 149 901 значения приведены в журнале испытаний.
-* На второй машине запросите каталог и файлы клиентом GSZKR. Приём байтов и проверка SHA-256 подтверждают передачу. Доказательства дополнительно должен проверить получатель. Пример такого клиента есть в исходниках, в test_node.py. Верификаторы GrinSight использовались отдельно при испытании.
+* Сравните высоту и хеш с независимой синхронизированной нодой Grin. Сравните размер и корень дерева ядер, размер дерева выходов, корни выходов и rangeproofs. Для 4 149 868 сравните хеш с NODE-INPUTS-0.4.6.md.
+* На второй машине запросите каталог и файлы клиентом GSZKR. Приём байтов и проверка SHA-256 подтверждают передачу. Доказательства дополнительно должен проверить получатель. Пример такого клиента есть в исходниках, в test_node.py. Поддержку новых идентификаторов в кошельке проверяйте отдельно.
 * Встроенная проверка всех четырёх файлов выполняется командой ниже. Передайте путь к любому из четырёх файлов. Верификатор найдёт остальные по имени. VERIFY.html описывает прежние учебные режимы. Они используют другую версию M5 и не подходят для проверки сетевого набора.
 
 ## English
+
+The node kit already contains the migrated state at 4,149,868. Install the full kit on both machines. The GUI uses Node-4149868 and leaves the old Node directory alone. For the CLI, choose a fresh working directory. Old sets above the boundary must be regenerated from the included base. The pre-cutover teaching examples stay separate. A manual history run that crosses the boundary proves the segment up to it and checks the complete 112-byte state against the migrated point before continuing. Use node mode for all four files. [To reproduce the cutover](NODE-INPUTS-0.4.6.md#cutover), use an empty destination that does not yet exist.
 
 The 0.4.6 package includes runtime/verify for .gsz, runtime/verify-kernels for .gskpoint and runtime/verify-ranges for .gsrpoint. Append .exe on Windows. Pass the file path to the relevant program. Use the worker's --node check command below to include .gsk51 and bind all four proofs to the same header. A locally verified set still requires chain selection before use by a wallet.
 
@@ -73,7 +79,7 @@ The 0.4.6 package includes runtime/verify for .gsz, runtime/verify-kernels for .
 
 **Start node at sign-in** is off by default. Choose network and device before checking it. Internet mode requires separate consent. At the next desktop sign-in the normal visible update and share window opens. Windows uses a current-user Startup shortcut. Linux uses XDG desktop autostart. Uncheck to remove the entry. Uncheck before moving the program, or uncheck and recheck to change the saved options. Stop only ends the current session.
 
-**Updates and compatibility.** The bundled proofs start at 4,149,868. The update target is the Grin peer median minus 2,880 rounded down to a multiple of 720. The manual 5,100-block suggestion is separate. GSZKR v2 supports incremental M6. Older v1 clients get the last compatible set in run mode. Retain changes.bin and changes.sha256 for continuation. A received set alone can be served but cannot resume proving. See [earlier timing scenarios](ESTIMATES-0.4.4.md#english). This is an unsigned experimental kit.
+**Updates and compatibility.** The bundled proofs start at 4,149,868. The update target is the Grin peer median minus 2,880 rounded down to a multiple of 720. The manual 5,100-block suggestion is separate. GSZKR v2 supports incremental M6. Both transfer versions require the new M2 and M5.1 IDs. A v1 request selects the last compatible M6 in run mode. Discovery uses a separate room. Retain changes.bin and changes.sha256 for continuation. A received set alone can be served but cannot resume proving. See [earlier timing scenarios](ESTIMATES-0.4.4.md#english). This is an unsigned experimental kit.
 
 ## CLI
 

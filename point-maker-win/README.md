@@ -2,7 +2,7 @@
 
 ## Point Maker 0.4.6 RC · Proof verification and peer selection
 
-The kit includes updated standalone verifiers and sources for all nine node programs. [Rebuild the pinned guests](../node-guests/README.md).
+The node now requires migrated header and kernel history proofs from Mainnet height 4,149,868. The kit contains the migrated base, both public legacy inputs and the sources for all pinned programs. [Rebuild the pinned guests](../node-guests/README.md).
 
 Click **Update and share** on two computers. LAN discovery works by default. Internet mode asks before announcing a public endpoint on Mainline DHT. Inbound TCP 19451 is required for public serving. **Get from peer** verifies all four files and saves them separately. The optional sign-in checkbox opens the visible node window. It is disabled by default.
 

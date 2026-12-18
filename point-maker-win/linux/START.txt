@@ -1,4 +1,7 @@
 GSZKR Point Maker 0.4.6   /   Grin Mainnet   /   Linux x86-64
+
+Точка 4 149 868 уже перенесена. Используйте 0.4.6 на обеих машинах. Результаты сохраняются в Node-4149868.
+The base at 4,149,868 is already migrated. Use 0.4.6 on both computers. New work goes to Node-4149868.
 УЗЕЛ 0.4.6  ·  Grin Mainnet
 
 1. Распакуйте весь архив. Оставьте data, runtime и licenses рядом с программой.
