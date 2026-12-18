@@ -16,7 +16,7 @@ the stock node.
 |---|---|---|---|
 | 1. Headers | `0001` | downloading and checking headers from genesis | runs on Mainnet |
 | 2. Headers + kernel receipt | `0001` `0002` | also re-checking the signatures of the kernels the receipt covers | Local start and reopen tested at 4,149,903 and 4,149,904 |
-| 3. Final | `0001` `0002` `0003` | also downloading covered kernels when the count is even | Local start and reopen tested at 4,149,903 and 4,149,904 |
+| 3. Final | `0001` `0002` `0003` | also skips covered kernel downloads for an even count and non-neutral sum | [Mainnet PIBD, live blocks and restart](../../point-maker-win/PIBD-0.4.7.md) from 4,149,903. Odd count tested locally. |
 
 ## What you need
 
@@ -116,12 +116,18 @@ A fresh Cargo resolution selected RISC Zero 4.2.0 circuits and rejected valid hi
 
 With an odd kernel count, the last peak needs its actual kernel data. Variant 3 logs the fallback before writing a seed marker and uses the variant 2 download path with the verified receipt. Invalid receipts still fail. Use the 4,149,903 (even) and 4,149,904 (odd) pairs from the evidence archive to exercise both paths. The count refers to kernels, regardless of block height.
 
-Set GRIN_HISTORY_POINT and GRIN_MATCHING_KERNEL_POINT to a matching pair and GRIN_KERNEL_POINT to M5-kernel-proof/demo/kernels-demo-49.gskpoint for the mismatch case. Run these commands in the prepared Grin tree. Variant 1 uses the header file only. These tests cover local initialization and restart. Full network state sync was outside the test.
+Set GRIN_HISTORY_POINT and GRIN_MATCHING_KERNEL_POINT to a matching pair and GRIN_KERNEL_POINT to M5-kernel-proof/demo/kernels-demo-49.gskpoint for the mismatch case. Run these commands in the prepared Grin tree. Variant 1 uses the header file only. These tests cover local initialization and restart. See the separate Mainnet PIBD run below.
 
 ~~~sh
 cargo test -p grin_servers --lib --features history-point history_point_capabilities
 cargo test -p grin_chain --test history_point --features history-point -- --test-threads=1
 ~~~
+
+### Checking the seeded kernel sum
+
+The M5 journal stores the sum of excess public keys in compressed SEC1 form. Grin uses a different encoding for Pedersen commitments. A direct copy of the 33 bytes produced `InvalidCommit` on a real pair. Variant 3 parses the public key and converts the same curve point with Grin's `Commitment::from_pubkey`. The seed on disk stays in M5 format. A neutral sum, like an odd count, selects the normal kernel download path. Malformed persisted keys fail to open. Neither the reward, offset nor balance rules change.
+
+Run `cargo test -p grin_chain --lib --features history-point kernel_excess_encoding` to exercise both parity bits and cases where SEC1 and commitment sign bits differ. A real Mainnet balance replay is described in the [PIBD report](../../point-maker-win/PIBD-0.4.7.md).
 
 ## What a node started from a point does not have
 
