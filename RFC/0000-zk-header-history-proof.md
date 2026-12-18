@@ -87,6 +87,20 @@ endpoint  = height u64 | header_hash [32] | total_work u64
 
 The receipt is a RISC Zero `Succinct` receipt. Integers are big-endian.
 
+#### 3.1 Portable point
+
+A client continuing from the verified endpoint also needs the following wrapper. Integer fields of this wrapper are unsigned and big-endian. There is no padding.
+
+~~~text
+point   = "GRINPT1\0" | container_length:u32 | container | context
+context = "GRINCTX1" | peak_count:u8 | header_count:u8
+        | peaks[peak_count] | frames[header_count]
+peak    = 32 bytes
+frame   = encoded_length:u16 | header in canonical Grin serialization
+~~~
+
+The container length counts only the complete GRINGP1 container above. Reject unknown tags, truncation, extra bytes, noncanonical headers and lengths outside the verifier bounds. Check for the succinct variant of the pinned fixed-width receipt encoding before decoding. The header count equals min(E.height + 1, 62). Peaks are the ordered MMR peaks immediately before the first context header, with exactly the count implied by that prefix and at most 64 entries. Verify the receipt and perform every context check in §4 before exposing a continuation state.
+
 ### 4. Context
 
 The context carries what is needed to continue validation after *E*: the last `min(H+1, 62)` headers (the difficulty window) and up to 64 header MMR peaks.
@@ -148,24 +162,26 @@ A newer receipt from any source may replace the current one only if it passes th
 
 *E* is fixed when a receipt is published and SHOULD be at least 5 100 blocks below the public tip at that moment. It is deliberately not the PIBD horizon: the horizon moves every 12 hours, and an *E* that had to follow it would need a prover online.
 
-The depth matters for clients that also download the state (PIBD). The state archive is taken at a multiple of 720 that is at least 2 880 blocks below the tip, so it can lie up to 3 599 blocks below it. *E* must not be above the archive, or the client would receive state at a height for which it has no validated header. Below the archive the client also needs the coinbase maturity window of 1 440 blocks. 3 600 + 1 440 = 5 040, rounded up to 5 100. The same depth makes a reorganisation below *E* impractical (§6.2).
+The depth matters for clients that also download the state (PIBD). The state archive is taken at a multiple of 720 that is at least 2 880 blocks below the tip, so it can lie up to 3 599 blocks below it. *E* must not be above the archive, or the client would receive state at a height for which it has no validated header. Below the archive the client also needs the coinbase maturity window of 1 440 blocks. 3 600 + 1 440 = 5 040, rounded up to 5 100. This is an operational margin for state download. Reorganisation handling is described in §6.2.
 
 ### 6.2 Reorganisations
 
 - **Above *E*.** Nothing special: the headers after *E* are validated by §2, and the branch with more work becomes the tip, as in any node. The receipt takes no part.
-- **Below the oldest header a client keeps.** A client that prunes old headers cannot follow such a reorganisation. It MUST NOT switch silently; it syncs again from *E*. This is the same limit as the horizon of a pruned full node.
-- **Below *E*.** The chain through *E* is no longer the heaviest. The receipt stays a valid proof, but of a chain that lost. Honest peers have no headers that continue *E*, so tip gating stops the client, which reports it. The fix is a new receipt. With *E* at least 5 100 blocks deep, this needs a reorganisation that would also break every pruned node in the network.
+- **Below the oldest header a client keeps.** A client that prunes old headers cannot follow such a reorganisation. It MUST NOT switch silently; it syncs again from *E*. The retained header floor and the state pruning horizon are separate limits.
+- **Below *E*.** The chain through *E* is no longer the heaviest. The receipt stays a valid proof, but of a chain that lost. Honest peers have no headers that continue *E*, so tip gating stops the client, which reports it. The fix is a new receipt. A fork that crosses *E* requires recovery even when a pruned full node could still rewind. Grin 5.5.2 sets CUT_THROUGH_HORIZON to WEEK_HEIGHT (10 080 blocks on Mainnet). A client MUST NOT equate that horizon with the recommended publication margin of 5 100 blocks.
 
 ### 6.3 No online prover
 
 Clients never need a prover online. An old receipt only means more headers to download after *E* (about 0.6 MB per day). New receipts can be published by anyone: an extension needs no trust in its author (§5).
+
+A node that cannot serve the complete header history must clear HEADER_HIST. Implementations omitting historical kernels or range proofs must also clear any state-serving capabilities they cannot honor.
 
 ### 6.4 Publishing a point (informative)
 
 A receipt with its context, a *point*, is meant to be built into a wallet release and used for about a year. Anyone may make one. Before it is published or built in, it passes the same three checks, whoever made it:
 
 1. the standalone verifier (§9) accepts it, receipt and context;
-2. at least three Mainnet peers, found independently, follow a chain that contains *E*: asked for the headers after *E*, they return headers that link to it;
+2. at least three Mainnet peers, found independently, follow a chain that contains *E*: asked for the headers after *E*, they return headers that link to it. Verify the continuations locally under §2, including PoW, difficulty adjustment and cumulative work. Different DNS seed names and address prefixes improve diversity without establishing independent ownership;
 3. *E* is at least 5 100 blocks below the tip of those peers (§6.1).
 
 The point is published with its SHA-256, height, header hash and the log of the checks. The SHA-256 names the file only: two honest provers of the same height may produce different bytes, so a point is named by its endpoint. A wallet SHOULD repeat check 2 on its own peers (§6). These checks do not catch an error in the program itself (A2); that needs review and test vectors (U1). The reference implementation is `generators/check-point.sh` in [GSZKR](https://github.com/DanilaGrinRus/GSZKR).
@@ -175,7 +191,7 @@ The point is published with its SHA-256, height, header hash and the log of the 
 - **Freshness.** Peers' work decides the best tip, as for any client.
 - **State:** bodies, kernels, range proofs, UTXO set.
 - **The future-time limit.** It concerns when a header was received and cannot be proven later. Before *E* only strictly increasing timestamps are checked.
-- **Wallet restore.** It uses the UTXO set from the state archive, not this receipt. Outputs spent before the archive cannot be recovered, as with any pruned node.
+- **Wallet restore.** For complete seed recovery a wallet must scan every live output, including coinbase outputs, and obtain the original range proof for each one. A validity receipt cannot recover the embedded wallet data. A node that discarded old headers must distinguish an upper bound from a known creation height. The stock grin-wallet 5.5.1 scan selects legacy rewind using the reported height, so substituting the archive height can silently hide unspent pre-HF1 outputs. For the unknown-height prefix (e.g. positions through the authenticated output PMMR size at the retained header floor), try both legacy and current rewind and validate ownership. Use conservative maturity bounds and report incomplete coverage if proofs are unavailable. Spent history and actual creation dates may require archival data.
 
 ### 8. Threat model
 
