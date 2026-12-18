@@ -1,10 +1,12 @@
 # GSZKR Point Maker 0.4.8 · Grin Mainnet
 
-## 0.4.8 development build · pruned PMMR boundaries
+## Point Maker 0.4.8 · pruned PMMR boundaries
 
-A producer reconstructs right siblings from its change log, checks both sets of M6 peaks and serves them over GSZKR v2. Clients must check each reply against authenticated PIBD data.
+[Release 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-SHA256SUMS.txt)
 
-[Guide](GUIDE-0.4.8.md#english) · [GSZKR v2](NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.8-RU.md)
+When a Grin peer prunes a spent subtree across an older M6 checkpoint, a GSZKR producer can supply the missing hashes. The receiving client must verify them against authenticated PIBD data. Keep the node directory, including `changes.bin` and `changes.sha256`. Existing 0.4.6 and 0.4.7 sets remain compatible.
+
+[Guide](GUIDE-0.4.8.md#english) · [GSZKR v2](NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.8-RU.md) · [Test data](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip)
 
 ## Point Maker 0.4.7 · Mainnet PIBD and peer discovery
 

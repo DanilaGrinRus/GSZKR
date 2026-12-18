@@ -10,7 +10,7 @@
 
 Для использования хешей кошельку требуется поддержка запроса 0x62 и локальная проверка по сегментам PIBD. Автоматического ускорения в старом клиенте нет. При отсутствии донора остаются архивные блоки, другая пригодная точка или разрешённая полная проверка. Исходная граница Mainnet остаётся на высоте 4 149 868. Поддержка годового интервала зависит от сохранённого журнала, ограниченного 512 МиБ.
 
-При обновлении с 0.4.6 или 0.4.7 сохраняются четыре файла точки, программы доказательства и формат обмена. Пересчёт не нужен. Распакуйте комплект в отдельную папку и закройте старую программу перед запуском новой. Сохраните рабочую папку узла и файлы changes.bin для продолжения собственной работы. В режиме Интернета проверяются до четырёх адресов одновременно. На одну публичную подсеть /24 выделяется до двух мест. На локальную сеть это ограничение не распространяется.
+При обновлении с 0.4.6 или 0.4.7 сохраняются четыре файла точки, программы доказательства и формат обмена. Пересчёт не нужен. Распакуйте комплект в отдельную папку и закройте старую программу перед запуском новой. Сохраните рабочую папку узла с файлами changes.bin и changes.sha256 для продолжения собственной работы. В режиме Интернета проверяются до четырёх адресов одновременно. На одну публичную подсеть /24 выделяется до двух мест. На локальную сеть это ограничение не распространяется.
 
 **Если у вас 0.4.5 или старее.** Для узла используйте новый комплект целиком на обеих машинах. Запускать пересчёт от первого блока не нужно. Программа хранит новые результаты в Node-4149868. Старая папка Node остаётся на диске. У CLI укажите отдельную пустую рабочую папку. Поиск узлов отделён от сети 0.4.5. В обозначениях v1 и v2 речь идёт о формате раздачи M6. Для обоих нужны новые идентификаторы M2 и M5.1. Клиент со старыми идентификаторами не сможет принять набор.
 
@@ -60,7 +60,7 @@ Windows использует ярлык GSZKR Point Maker.lnk в папке ав
 
 **Остановить** или закрытие окна прекращает расчёт и раздачу. При следующем нажатии программа проверит завершённые файлы и возобновит работу. Во время вычисления или при отказе сети сохраняется раздача предыдущего набора. При расхождении ветвей автоматической замены исходной базы нет.
 
-**Открыть папку** ведёт в каталог узла. В Windows это `%LOCALAPPDATA%\GSZKR\Points\Node-4149868`, в Linux обычно `~/.local/share/GSZKR/Points/Node-4149868`. Каталоги с номером высоты содержат завершённые наборы. Сохраняйте рядом changes.bin и changes.sha256 для последующих обновлений. Лимит журнала изменений одного поколения составляет 512 МиБ. Автоматического удаления старых поколений нет. Сетевой сервер отдаёт только четыре проверенных доказательства из памяти. Файлы из work, m6 и .stage-* не раздаются.
+**Открыть папку** ведёт в каталог узла. В Windows это `%LOCALAPPDATA%\GSZKR\Points\Node-4149868`, в Linux обычно `~/.local/share/GSZKR/Points/Node-4149868`. Каталоги с номером высоты содержат завершённые наборы. Сохраняйте рядом changes.bin и changes.sha256 для последующих обновлений. Лимит журнала изменений одного поколения составляет 512 МиБ. Автоматического удаления старых поколений нет. Сервер отдаёт четыре проверенных файла и, если журнал достаточен, хеши границы PMMR по отдельному запросу 0x62. Журнал изменений и файлы из work, m6 и .stage-* по сети не передаются.
 
 Команда `--node preview N` загружает от 1 до 64 блоков от встроенной базы, пересчитывает изменения выходов и сверяет их с заголовком. Доказательства при этом не создаются. В Windows для режима узла на CUDA используется размер сегмента 2^19 тактов, чтобы снизить потребление видеопамяти. Для остальных режимов оставлено 2^20.
 
@@ -77,7 +77,7 @@ In 0.4.8 a producer can share a short PMMR witness if a Grin peer has pruned a s
 
 Only a client implementing request 0x62 and checking the response against authenticated PIBD data can use the hashes. New live outputs still need native verification. Archive blocks, a different valid point or policy-approved native checking remain alternatives. The Mainnet cutover is unchanged. A full year's availability depends on retained data and the existing 512 MiB log limit.
 
-**Upgrading from 0.4.6 or 0.4.7.** The four proof files, program IDs and wire formats remain compatible. No reproving is needed. Extract the kit into a separate directory and stop the old program before starting this one. Keep the node working directory and changes.bin files for local continuation. Internet discovery now checks up to four candidates at once and admits at most two per public IPv4 /24. LAN discovery keeps its existing subnet behaviour.
+**Upgrading from 0.4.6 or 0.4.7.** The four proof files, program IDs and wire formats remain compatible. No reproving is needed. Extract the kit into a separate directory and stop the old program before starting this one. Keep the node working directory, including changes.bin and changes.sha256, for local continuation. Internet discovery now checks up to four candidates at once and admits at most two per public IPv4 /24. LAN discovery keeps its existing subnet behaviour.
 
 **Upgrading from 0.4.5 or earlier.** The node kit already contains the migrated state at 4,149,868. Install the full kit on both machines. The GUI uses Node-4149868 and leaves the old Node directory alone. For the CLI, choose a fresh working directory. 0.4.5 sets above the boundary must be regenerated from the included base. The pre-cutover teaching examples stay separate. A manual history run that crosses the boundary proves the segment up to it and checks the complete 112-byte state against the migrated point before continuing. Use node mode for all four files. [To reproduce the cutover](NODE-INPUTS-0.4.8.md#cutover), use an empty destination that does not yet exist.
 
@@ -118,3 +118,25 @@ Linux
 **RU.** Укажите новую папку для receive. В командах выше используйте lan для локальной сети, internet для публичного режима или local для двух процессов на одном ПК. Команды find и receive ищут без публикации сервера. Команды serve и run с аргументом internet публикуют адрес без графического подтверждения. Для ручной раздачи без объявлений по-прежнему доступен явный адрес. Для старого клиента есть receive-v1 с адресом.
 
 **EN.** Choose a new destination for receive. Use lan, internet or local for same-PC testing. The find and receive commands only look for peers. The serve and run commands with the internet keyword opt into public announcements without a GUI prompt. An explicit bind address disables discovery. Use receive-v1 with an explicit address for an older server.
+
+## Проверка обмена на одном ПК / Local exchange test
+
+**RU.** Скачайте и распакуйте в один каталог [исходники](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-source.zip), [данные испытаний](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip) и полный комплект для вашей ОС. Выполните команду из общего каталога. Нужен Python 3.10 или новее. Тест сам запускает и останавливает узел на 127.0.0.1. Он не публикует адрес и не обращается к кошельку.
+
+**EN.** Extract the [source ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-source.zip), [test evidence](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip) and the full kit for your OS into the same parent folder. Run the matching command there with Python 3.10 or later. This test starts and stops a temporary node on 127.0.0.1 with no public announcement or wallet access.
+
+Windows PowerShell
+
+~~~powershell
+python -B ./GSZKR-Point-Maker-0.4.8-source/point-maker-win/test_boundary.py ./GSZKR-Point-Maker-0.4.8-Windows-x64 ./GSZKR-Point-Maker-0.4.8-evidence/4149904/GrinSight-Mainnet-4149904.gsz
+~~~
+
+Linux
+
+~~~sh
+python3 -B ./GSZKR-Point-Maker-0.4.8-source/point-maker-win/test_boundary.py ./GSZKR-Point-Maker-0.4.8-Linux-x64 ./GSZKR-Point-Maker-0.4.8-evidence/4149904/GrinSight-Mainnet-4149904.gsz
+~~~
+
+**RU.** Ожидайте код выхода 0 и строку `PASS 64-byte suffix, response 103`. В примере получены 64 байта хешей и 39 байт служебных данных. Код проверяет передачу и пересчитывает хеши. Для принятия результата в кошельке нужна дополнительная проверка обоих деревьев и bitmap на архиве PIBD.
+
+**EN.** Expect exit code 0 and a line beginning with `PASS 64-byte suffix, response 103`. The example carries 64 bytes of hashes plus 39 framing bytes. The test checks transport and recalculates hashes. A wallet still needs to check the two trees and the bitmap against its PIBD archive.
