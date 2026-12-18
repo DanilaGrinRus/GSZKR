@@ -1,6 +1,10 @@
 # GSZKR Point Maker 0.4.6 · Grin Mainnet
 
-## Point Maker 0.4.6 RC · Proof verification and peer selection
+## Point Maker 0.4.6 · Proof verification and peer selection
+
+[Release 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)
+
+**Upgrading from 0.4.5?** Extract the full kit into a new folder on each computer. Use the migrated base included in the kit. Regenerate any extensions above 4,149,868 from that base.
 
 The node now requires migrated header and kernel history proofs from Mainnet height 4,149,868. The kit contains the migrated base, both public legacy inputs and the sources for all pinned programs. [Rebuild the pinned guests](../node-guests/README.md).
 

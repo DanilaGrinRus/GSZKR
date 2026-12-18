@@ -1,6 +1,10 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
-## Point Maker 0.4.6 RC · Проверка доказательств и источников
+## Point Maker 0.4.6 · Проверка доказательств и источников
+
+[Выпуск 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)
+
+**При обновлении с 0.4.5** распакуйте полный комплект в новую папку на каждом компьютере. Используйте перенесённую базу из комплекта. Продления выше 4 149 868 создайте заново от этой базы.
 
 С высоты 4 149 868 узел требует новые доказательства заголовков и истории ядер. В комплекте уже есть перенесённая база, два исходных публичных доказательства и исходники всех закреплённых программ. [Порядок воспроизведения](node-guests/README.md).
 
