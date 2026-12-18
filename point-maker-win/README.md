@@ -1,8 +1,14 @@
 # GSZKR Point Maker 0.4.7 · Grin Mainnet
 
-## Point Maker 0.4.7 · local build
+## Point Maker 0.4.7 · Mainnet PIBD and peer discovery
 
-The publication script passes its local verifier through both steps. Header streaming handles the tip. Internet discovery checks up to four addresses at once and limits each public /24 to two entries. Proof formats remain compatible with 0.4.6. [Guide](GUIDE-0.4.7.md#english) · [Tests](TEST-0.4.7-RU.md)
+[Release 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)
+
+Keep your 0.4.6 proof sets and changes.bin files. No migration is needed. The checkpoint script now uses the same verifier for both steps, streaming stops cleanly at the tip, and Internet discovery checks up to four peers concurrently with two entries per public IPv4 /24.
+
+The optional Grin integration completed a Mainnet PIBD sync from the proofs at 4,149,903, accepted new blocks and reopened the database without the point settings. The test used variant 3 on Linux and verified range proofs directly in Grin.
+
+[Guide](GUIDE-0.4.7.md#english) · [Test log (Russian)](TEST-0.4.7-RU.md) · [Mainnet PIBD report](PIBD-0.4.7.md) · [Protocol](NODE-INPUTS-0.4.7.md)
 
 ## Point Maker 0.4.6 · Proof verification and peer selection
 
