@@ -284,6 +284,12 @@ fn fetch_best(book: &Shared, tools: &Path, out: &Path) -> Result<()> {
         if wire::download(p.addr, out, tools, false, Some(p.pair)).is_ok() {
             return Ok(());
         }
+        {
+            let mut b = book.lock().unwrap();
+            if b.live.remove(&p.addr).is_some() {
+                b.summary();
+            }
+        }
         event("peer_failed", json!({"peer":p.addr.to_string()}));
         ensure!(!out.try_exists()?, "destination exists");
     }

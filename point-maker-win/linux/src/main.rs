@@ -110,8 +110,8 @@ impl Job {
         } else {
             "runtime/point-worker"
         });
-        let mut child = Command::new(exe)
-            .args(args)
+        let mut cmd = Command::new(exe);
+        cmd.args(args)
             .current_dir(self.dir.path())
             .process_group(0)
             .env_clear()
@@ -125,8 +125,11 @@ impl Job {
             )
             .env("LC_ALL", "C.UTF-8")
             .stdin(if args.first() == Some(&"--node") { Stdio::inherit() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .spawn()?;
+            .stdout(Stdio::piped());
+        if Path::new("/usr/lib/wsl/lib/nvidia-smi").exists() {
+            cmd.env("LD_LIBRARY_PATH", "/usr/lib/wsl/lib");
+        }
+        let mut child = cmd.spawn()?;
         let sharing = args.first() == Some(&"--node");
         let (tx, rx) = mpsc::sync_channel(128);
         let output = child.stdout.take().unwrap();

@@ -42,6 +42,18 @@ pub(super) fn verify(journal: &[u8], proof: &[u8]) -> Result<VerifiedEndpoint, V
         return Err(VerifyError::Size);
     }
     let endpoint = check_journal(journal)?;
+    // Reject non-succinct (e.g., nested CompositeReceipt) and impossible seal
+    // lengths before invoking bincode, which otherwise recurses without bound.
+    if proof.len() < 12 {
+        return Err(VerifyError::Encoding);
+    }
+    if proof[..4] != 1u32.to_le_bytes() {
+        return Err(VerifyError::ReceiptKind);
+    }
+    let seal_words = u64::from_le_bytes(proof[4..12].try_into().expect("8 bytes"));
+    if seal_words == 0 || seal_words > ((proof.len() - 12) / 4) as u64 {
+        return Err(VerifyError::Encoding);
+    }
     let mut reader = Cursor::new(proof);
     let receipt: Receipt = bincode::DefaultOptions::new()
         .with_fixint_encoding()
@@ -102,5 +114,24 @@ mod tests {
         journal[GENESIS_OFFSET + 111] ^= 1;
         journal[JOURNAL_MAGIC.len()] ^= 1;
         assert_eq!(verify(&journal, &[]), Err(VerifyError::Image));
+    }
+
+    #[test]
+    fn nested_composite_receipt_is_rejected_without_stack_overflow() {
+        let mut journal = [0; JOURNAL_LEN];
+        journal[..JOURNAL_MAGIC.len()].copy_from_slice(JOURNAL_MAGIC);
+        journal[JOURNAL_MAGIC.len()..GENESIS_OFFSET].copy_from_slice(&RECURSIVE_IMAGE);
+        journal[GENESIS_OFFSET..ENDPOINT_OFFSET].copy_from_slice(&MAINNET_GENESIS);
+        journal[ENDPOINT_OFFSET..].copy_from_slice(&HF1_ENDPOINT);
+
+        let mut crafted = Vec::with_capacity(4 + 40_000 * 24);
+        crafted.extend_from_slice(&0u32.to_le_bytes()); // InnerReceipt::Composite
+        for _ in 0..40_000 {
+            crafted.extend_from_slice(&0u64.to_le_bytes()); // segments: len 0
+            crafted.extend_from_slice(&1u64.to_le_bytes()); // assumptions: len 1
+            crafted.extend_from_slice(&0u32.to_le_bytes()); // InnerAssumptionReceipt::Proven
+            crafted.extend_from_slice(&0u32.to_le_bytes()); // InnerReceipt::Composite
+        }
+        assert_eq!(verify(&journal, &crafted), Err(VerifyError::ReceiptKind));
     }
 }

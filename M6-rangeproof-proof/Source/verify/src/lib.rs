@@ -123,7 +123,31 @@ pub fn verify(container: &[u8]) -> Result<VerifiedOutputs, VerifyError> {
     if journal[40..40 + STATE] != empty_state() {
         return Err(VerifyError::NotFromTheFirstLeaf);
     }
-    let receipt: Receipt = bincode::deserialize(receipt).map_err(|error| VerifyError::Proof(error.to_string()))?;
+    // Reject non-succinct (e.g., nested CompositeReceipt) and impossible seal
+    // lengths before invoking bincode, and read via Cursor so bincode 1.3
+    // enforces the byte budget and rejects trailing bytes.
+    if receipt.len() < 12 {
+        return Err(VerifyError::Format);
+    }
+    if receipt[..4] != 1u32.to_le_bytes() {
+        return Err(VerifyError::Proof("not a succinct receipt".into()));
+    }
+    let seal_words = u64::from_le_bytes(receipt[4..12].try_into().expect("8 bytes"));
+    if seal_words == 0 || seal_words > ((receipt.len() - 12) / 4) as u64 {
+        return Err(VerifyError::Format);
+    }
+    let mut cursor = std::io::Cursor::new(receipt);
+    let receipt: Receipt = bincode::Options::deserialize_from(
+        bincode::Options::with_limit(
+            bincode::Options::with_fixint_encoding(bincode::DefaultOptions::new()),
+            MAX_RECEIPT as u64,
+        ),
+        &mut cursor,
+    )
+    .map_err(|error| VerifyError::Proof(error.to_string()))?;
+    if cursor.position() != cursor.get_ref().len() as u64 {
+        return Err(VerifyError::Format);
+    }
     if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
         return Err(VerifyError::Proof("not a succinct receipt".into()));
     }
@@ -296,5 +320,23 @@ mod tests {
             }
             assert!(super::check_parts(&state, body, &bitmap[..bitmap.len() - 1]).is_err());
         }
+    }
+
+    #[test]
+    fn nested_composite_receipt_is_rejected_without_stack_overflow() {
+        let mut container = Vec::with_capacity(8 + super::JOURNAL + 4 + 40_000 * 24);
+        container.extend_from_slice(b"GRINRC1\0");
+        container.extend_from_slice(b"GRINRR1\0");
+        container.extend_from_slice(&super::JOIN_IMAGE);
+        container.extend_from_slice(&super::empty_state());
+        container.extend_from_slice(&super::empty_state());
+        container.extend_from_slice(&0u32.to_le_bytes()); // InnerReceipt::Composite
+        for _ in 0..40_000 {
+            container.extend_from_slice(&0u64.to_le_bytes());
+            container.extend_from_slice(&1u64.to_le_bytes());
+            container.extend_from_slice(&0u32.to_le_bytes());
+            container.extend_from_slice(&0u32.to_le_bytes());
+        }
+        assert!(matches!(super::verify(&container), Err(super::VerifyError::Proof(_))));
     }
 }

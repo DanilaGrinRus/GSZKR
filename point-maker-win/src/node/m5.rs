@@ -124,6 +124,18 @@ pub fn verify(container: &[u8]) -> Result<VerifiedKernels, VerifyError> {
     if journal[40..40 + STATE] != empty_state() {
         return Err(VerifyError::NotFromTheFirstKernel);
     }
+    // Reject non-succinct (e.g., nested CompositeReceipt) and impossible seal
+    // lengths before invoking bincode, which otherwise recurses without bound.
+    if receipt.len() < 12 {
+        return Err(VerifyError::Format);
+    }
+    if receipt[..4] != 1u32.to_le_bytes() {
+        return Err(VerifyError::Proof("not a succinct receipt".into()));
+    }
+    let seal_words = u64::from_le_bytes(receipt[4..12].try_into().expect("8 bytes"));
+    if seal_words == 0 || seal_words > ((receipt.len() - 12) / 4) as u64 {
+        return Err(VerifyError::Format);
+    }
     // bincode 1.3 disables its limit when decoding a slice. As in the M3
     // verifier, enforce the byte budget through a cursor and require EOF.
     let mut input = std::io::Cursor::new(receipt);
@@ -191,4 +203,27 @@ pub fn open_point(bytes: &[u8]) -> Result<KernelPoint, VerifyError> {
         .map(|peak| peak.try_into().expect("32 bytes"))
         .collect();
     Ok(KernelPoint { kernels, peaks })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_composite_receipt_is_rejected_without_stack_overflow() {
+        let mut container = Vec::with_capacity(8 + JOURNAL + 4 + 40_000 * 24);
+        container.extend_from_slice(b"GRINKP1\0");
+        container.extend_from_slice(b"GRINKR1\0");
+        container.extend_from_slice(&JOIN_IMAGE);
+        container.extend_from_slice(&empty_state());
+        container.extend_from_slice(&empty_state());
+        container.extend_from_slice(&0u32.to_le_bytes());
+        for _ in 0..40_000 {
+            container.extend_from_slice(&0u64.to_le_bytes());
+            container.extend_from_slice(&1u64.to_le_bytes());
+            container.extend_from_slice(&0u32.to_le_bytes());
+            container.extend_from_slice(&0u32.to_le_bytes());
+        }
+        assert!(matches!(verify(&container), Err(VerifyError::Proof(_))));
+    }
 }

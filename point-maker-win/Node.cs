@@ -66,7 +66,8 @@ internal sealed partial class Maker {
         files.Click+=(s,e)=>{Directory.CreateDirectory(dir);Process.Start(new ProcessStartInfo(dir){UseShellExecute=true});};
         dialog.Closed+=(s,e)=>{
             ended=true;
-            if(job!=null)try{if(!job.HasExited)job.Kill();}catch(InvalidOperationException){}
+            var current=job;
+            if(current!=null)try{if(!current.HasExited)current.Kill();}catch(InvalidOperationException){}catch(ObjectDisposedException){}catch(System.ComponentModel.Win32Exception){}
         };
         string address="";
         Action<string> show=raw=>{
@@ -131,7 +132,9 @@ internal sealed partial class Maker {
             }catch(Exception ex){show("error\t"+ex.Message);}
             finally{
                 if(!ended){fetch.IsEnabled=false;line.Text=L("Узел остановлен","Node stopped");stop.Content=L("Закрыть","Close");}
-                if(job!=null)job.Dispose();
+                var current=job;
+                job=null;
+                if(current!=null)current.Dispose();
                 flow.ReleaseNode();
             }
         };

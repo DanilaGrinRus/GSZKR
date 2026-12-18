@@ -90,11 +90,22 @@ fn check(receipt: &Receipt, expected: &[u8], elf: &[u8]) -> Result<()> {
     Ok(())
 }
 fn load_proof(raw: &[u8], j: &[u8], elf: &[u8]) -> Result<Receipt> {
-    let r = bincode::DefaultOptions::new()
+    // Reject non-succinct (e.g., nested CompositeReceipt) and impossible seal
+    // lengths before invoking bincode, and read via Cursor so bincode 1.3
+    // enforces the byte budget and rejects trailing bytes.
+    ensure!(raw.len() >= 12 && raw.len() <= 2 * 1024 * 1024, "proof size");
+    ensure!(raw[..4] == 1u32.to_le_bytes(), "not a succinct receipt");
+    let seal_words = u64::from_le_bytes(raw[4..12].try_into().unwrap());
+    ensure!(
+        seal_words > 0 && seal_words <= ((raw.len() - 12) / 4) as u64,
+        "invalid seal length"
+    );
+    let mut cursor = std::io::Cursor::new(raw);
+    let r: Receipt = bincode::DefaultOptions::new()
         .with_fixint_encoding()
-        .with_limit(2 * 1024 * 1024)
-        .reject_trailing_bytes()
-        .deserialize(raw)?;
+        .with_limit(raw.len() as u64)
+        .deserialize_from(&mut cursor)?;
+    ensure!(cursor.position() == raw.len() as u64, "trailing bytes");
     check(&r, j, elf)?;
     Ok(r)
 }
@@ -480,5 +491,24 @@ fn main() {
             json!({"stage":stage,"detail":format!("{e:#}").chars().take(500).collect::<String>()}),
         );
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_proof_rejects_nested_composite_receipt() {
+        let mut crafted = Vec::with_capacity(4 + 40_000 * 24);
+        crafted.extend_from_slice(&0u32.to_le_bytes());
+        for _ in 0..40_000 {
+            crafted.extend_from_slice(&0u64.to_le_bytes());
+            crafted.extend_from_slice(&1u64.to_le_bytes());
+            crafted.extend_from_slice(&0u32.to_le_bytes());
+            crafted.extend_from_slice(&0u32.to_le_bytes());
+        }
+        let err = load_proof(&crafted, &[], &[]).unwrap_err();
+        assert!(err.to_string().contains("succinct"), "unexpected error: {err}");
     }
 }

@@ -397,10 +397,16 @@ pub(super) fn start(
             let snapshot = shared.read().unwrap().clone();
             let count = active.clone();
             active.fetch_add(1, Ordering::Relaxed);
+            struct ActiveGuard(Arc<AtomicUsize>);
+            impl Drop for ActiveGuard {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::Relaxed);
+                }
+            }
             if thread::Builder::new()
                 .spawn(move || {
+                    let _guard = ActiveGuard(count);
                     let _ = snapshot.reply(stream);
-                    count.fetch_sub(1, Ordering::Relaxed);
                 })
                 .is_err()
             {
