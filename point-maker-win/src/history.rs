@@ -88,6 +88,11 @@ pub struct History {
     peaks: Vec<Hash>,
 }
 impl History {
+    /// Check the base whenever the authenticated 62-header window covers it.
+    pub fn agrees_with(&self, height: u64, hash: &str, work: u64) -> bool {
+        self.window.iter().find(|(h, _)| num(h,2) == height)
+            .is_none_or(|(h, _)| hex::encode(id(h)) == hash && num(h,226) == work)
+    }
     pub fn genesis() -> Result<Self> {
         let mut state = Self::default();
         state.push(GENESIS)?;
@@ -111,6 +116,7 @@ impl History {
     }
     pub fn push(&mut self, h: &[u8]) -> Result<()> {
         ensure!(h.len() == width(h)?, "header length");
+        ensure!(num(h, 10) <= 8_210_266_790_400, "timestamp outside Grin bounds");
         let height = num(h, 2);
         ensure!(
             height < u64::MAX / 2 && height.count_ones() as usize == self.peaks.len(),

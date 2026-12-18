@@ -1,17 +1,14 @@
-"""Checks 2 and 3 of the publishing rules (grin-rfcs#96 §6.4) over the Grin peer protocol.
+"""RFC 96 section 6.4 publication check. Requires a local M4 verifier.
 
-usage: check-point-peers.py <point file> [peer IP ...]
-
-Asks ordinary Mainnet peers for the headers that follow the point's endpoint E,
-with the message nodes use to sync. A peer whose chain contains E answers with
-headers that link to E; one whose chain does not, answers with none that do.
-A point passes if NEED peers each return at least DEPTH linked headers: then E
-is on the chain they follow, and at least DEPTH blocks below its tip.
-
-Peers are found through the network's seed names; addresses given on the
-command line are tried first. Environment: NEED (default 3), DEPTH (5100),
-TRIES (12 peers at most).
+Usage: python3 check-point-peers.py POINT [preferred DNS-discovered IP ...]
+Set GSZKR_VERIFY to the built grin-history-verify executable. Additional IPs
+only prioritize DNS results. Different seed names and /24s improve diversity
+without guaranteeing independent network operators or the global best fork.
 """
+import ipaddress
+import subprocess
+import tempfile
+import sys
 import importlib.util
 import os
 from pathlib import Path
@@ -28,53 +25,65 @@ def load(name):
     return module
 
 
-if len(sys.argv) < 2:
-    raise SystemExit(__doc__)
-need, depth, tries = (int(os.environ.get(k, d)) for k, d in (("NEED", 3), ("DEPTH", 5100), ("TRIES", 12)))
-peer, ep = load("peer"), load("extend-point")
-journal, _, peaks, frames = ep.read_point(Path(sys.argv[1]).read_bytes())
-for header in frames:
-    ep.model.append(header, peaks)
-tip = frames[-1]
-if ep.model.summary(frames[-62:], peaks) != journal[-112:]:
-    raise SystemExit("FAIL: the context does not reproduce the endpoint")
-point = {
-    "genesis": journal[48:80],
-    "height": ep.model.number(tip, 2),
-    "total_work": ep.model.number(tip, 226),
-    "header_hash": ep.model.header_id(tip),
-    "peaks": list(peaks),
-}
-print(f"endpoint  height {point['height']}  header_hash {point['header_hash'].hex()}")
-
-confirmed, other, shallow = [], [], []
-for number, ip in enumerate(peer.peers(sys.argv[2:])):
-    if number >= tries or len(confirmed) >= need:
-        break
-    count = 0
-    try:
-        for _ in peer.stream(ip, point):
-            count += 1
-            if count >= depth:
+def publish(source, preferred):
+    need, depth, tries = (int(os.environ.get(k, d)) for k, d in
+                          (("NEED", 3), ("DEPTH", 5100), ("TRIES", 12)))
+    if not (3 <= need <= 8 and 5100 <= depth <= 100_000 and need <= tries <= 32):
+        raise ValueError("minimum 3 sources, 5100 headers; maximum 32 attempts")
+    exe = os.environ.get("GSZKR_VERIFY", "grin-history-verify")
+    peer, ep = load("peer"), load("extend-point")
+    # Every subprocess sees the same bounded, private copy.
+    with source.open("rb") as f:
+        raw = f.read(3 * 1024 * 1024 + 1)
+    if len(raw) > 3 * 1024 * 1024 or not raw.startswith(b"GRINPT1\0"):
+        raise ValueError("expected a bounded Mainnet point")
+    with tempfile.TemporaryDirectory() as d:
+        pointfile = Path(d) / "point.gsz"
+        pointfile.write_bytes(raw)
+        subprocess.run([exe, pointfile], check=True, timeout=60)
+        journal, _, peaks, frames = ep.read_point(raw)
+        for header in frames:
+            ep.model.append(header, peaks)
+        tip = frames[-1]
+        if ep.model.summary(frames[-62:], peaks) != journal[-112:]:
+            raise ValueError("context mismatch")
+        point = {"genesis": journal[48:80], "height": ep.model.number(tip, 2),
+                 "total_work": ep.model.number(tip, 226), "header_hash": ep.model.header_id(tip),
+                 "peaks": list(peaks)}
+        seeds, prefixes, seen = set(), set(), set()
+        for seed, ip in peer.publication_sources(preferred):
+            prefix = ipaddress.ip_network(ip + "/24", strict=False)
+            if ip in seen or seed in seeds or prefix in prefixes:
+                continue
+            if len(seen) >= tries:
                 break
-    except (OSError, ValueError, struct.error) as error:
-        if count < depth:
-            print(f"  {ip:<16} stopped after {count} headers ({type(error).__name__}: {error})")
-            continue
-    if count >= depth:
-        confirmed.append(ip)
-        print(f"  {ip:<16} continues E, at least {depth} headers after it")
-    elif count == 0:
-        other.append(ip)
-        print(f"  {ip:<16} has no headers after E: another chain, or not synced")
-    else:
-        shallow.append(ip)
-        print(f"  {ip:<16} only {count} headers after E")
+            seen.add(ip)
+            try:
+                headers = peer.download(ip, point, None, depth)
+                payload = b"".join(struct.pack(">H", len(h)) + h for h in headers)
+                result = subprocess.run([exe, pointfile, "--follow", str(depth)],
+                                        input=payload, stdout=subprocess.PIPE,
+                                        timeout=240, check=True)
+                expected = "VALID continuation {} {}".format(
+                    point["height"] + depth, ep.model.number(headers[-1], 226))
+                if result.stdout.decode().strip() != expected:
+                    raise ValueError("verifier did not confirm the continuation")
+            except (OSError, ValueError, struct.error, subprocess.SubprocessError) as e:
+                print(seed, ip, "rejected", e)
+                continue
+            print(seed, ip, expected)
+            seeds.add(seed)
+            prefixes.add(prefix)
+            if len(seeds) == need:
+                print("PASS", need, "seed names and network prefixes")
+                return
+        raise ValueError("insufficient independent validated continuations")
 
-print(f"confirmed by {len(confirmed)} of {need} needed; other chain {len(other)}; too shallow {len(shallow)}")
-if other:
-    print("WARNING: some peers do not continue E; look at them before publishing")
-if len(confirmed) < need:
-    if shallow and not other:
-        raise SystemExit(f"FAIL: E is less than {depth} blocks below the tip of the peers")
-    raise SystemExit("FAIL: not enough peers confirm E")
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    try:
+        publish(Path(sys.argv[1]), sys.argv[2:])
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        raise SystemExit("FAIL: " + str(e))

@@ -25,10 +25,14 @@ def run(kit, source):
         def reader():
             for row in node.stdout: messages.put(row.strip())
         threading.Thread(target=reader,daemon=True).start()
+        failures=[]
         def wait(name, text=''):
             end=time.monotonic()+(60 if text=='online 0' else 25)
             while time.monotonic()<end:
                 line=messages.get(timeout=max(.1,end-time.monotonic()))
+                if line.startswith('peer_failed\t'):
+                    failures.append(line)
+                    print('Observed',line,flush=True)
                 if line.startswith(name+'\t') and text in line:
                     print('PASS',name,text,flush=True)
                     return
@@ -55,9 +59,11 @@ def run(kit, source):
         others[0].wait(timeout=5)
         node.stdin.write('receive\n')
         node.stdin.flush()
-        wait('peer_failed','127.0.0.2:19451')
+        # Discovery shuffles sources. The healthy peer may be tried first.
         wait('received','127.0.0.3:19451')
         wait('receive_end','Saved separately')
+        assert len(failures)<=1 and all('127.0.0.2:19451' in msg for msg in failures)
+        print('PASS failover' if failures else 'PASS healthy peer selected first')
         folder,=Path(directory).glob('Received-*')
         for ext in ['gsz','gskpoint','gsk51','gsrpoint']:
             file,=folder.glob('*.'+ext)

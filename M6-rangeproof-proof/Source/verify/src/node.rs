@@ -11,9 +11,7 @@
 //! trusted, such as the header receipt.
 #![forbid(unsafe_code)]
 
-use bincode::Options;
 use blake2::{digest::consts::U32, Blake2b, Digest};
-use risc0_zkvm::{InnerReceipt, Receipt};
 use std::fmt;
 
 /// Image ID of the join program this build accepts.
@@ -136,7 +134,7 @@ fn image_words(image: &[u8; 32]) -> [u32; 8] {
 }
 
 /// Verify a receipt container against the pinned join program.
-fn verify(container: &[u8], transition: bool) -> Result<VerifiedOutputs, VerifyError> {
+pub fn verify(container: &[u8], transition: bool) -> Result<VerifiedOutputs, VerifyError> {
     if container.len() <= 8 + JOURNAL
         || container.len() > MAX_CONTAINER_BYTES
         || &container[..8]
@@ -156,7 +154,7 @@ fn verify(container: &[u8], transition: bool) -> Result<VerifiedOutputs, VerifyE
     };
     if &journal[..8]
         != if transition {
-            super::bridge::DOMAIN
+            b"GRINRT1\0"
         } else {
             b"GRINRR1\0"
         }
@@ -178,36 +176,8 @@ fn verify(container: &[u8], transition: bool) -> Result<VerifiedOutputs, VerifyE
         return Err(VerifyError::Parts("unsupported leaf or unspent count"));
     }
 
-    // In the pinned bincode layout Receipt starts with InnerReceipt (u32)
-    // then the succinct seal (Vec<u32>). Reject composite / nested receipts
-    // and impossible lengths before invoking any generic deserializer.
-    let mut fields = Reader(receipt);
-    if fields.take(4)? != 1u32.to_le_bytes() {
-        return Err(VerifyError::Proof("not a succinct receipt".into()));
-    }
-    let words = u64::from_le_bytes(
-        fields
-            .take(8)?
-            .try_into()
-            .map_err(|_| VerifyError::Format)?,
-    );
-    if words == 0 || words > (fields.0.len() / 4) as u64 {
-        return Err(VerifyError::Format);
-    }
     std::panic::catch_unwind(|| -> Result<(), VerifyError> {
-        // bincode v1 disables the configured limit on slices. Read from a
-        // cursor and explicitly check that no byte was left behind.
-        let mut stream = std::io::Cursor::new(receipt);
-        let decoded: Receipt = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(receipt.len() as u64)
-            .deserialize_from(&mut stream)
-            .map_err(|_| VerifyError::Format)?;
-        if stream.position() != receipt.len() as u64
-            || !matches!(decoded.inner, InnerReceipt::Succinct(_))
-        {
-            return Err(VerifyError::Format);
-        }
+        let decoded = crate::succinct::decode(receipt).map_err(|_| VerifyError::Format)?;
         if decoded.journal.bytes != journal {
             return Err(VerifyError::Proof(
                 "the receipt carries another journal".into(),

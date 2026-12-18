@@ -4,7 +4,7 @@ use super::*;
 use std::{
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        Mutex,
         Arc, RwLock,
     },
     thread,
@@ -16,10 +16,44 @@ const WCN: u8 = 0x51;
 const REQUEST: Duration = Duration::from_secs(2);
 const SEND: Duration = Duration::from_secs(20);
 
+type Clients = Arc<Mutex<Vec<std::net::IpAddr>>>;
+struct Slot(Clients, std::net::IpAddr);
+impl Slot {
+    fn acquire(clients: &Clients, ip: std::net::IpAddr) -> Option<Self> {
+        let ip = ip.to_canonical();
+        let mut active = clients.lock().ok()?;
+        if active.len() >= 8 || active.iter().filter(|v| **v == ip).count() >= 2 {
+            return None;
+        }
+        active.push(ip);
+        Some(Self(clients.clone(), ip))
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut active = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = active.iter().position(|ip| *ip == self.1) {
+            active.swap_remove(index);
+        }
+    }
+}
+#[test]
+fn slots_release_on_drop() {
+    let clients = Clients::default();
+    let ip = "127.0.0.1".parse().unwrap();
+    let first = Slot::acquire(&clients,ip).unwrap();
+    let _second = Slot::acquire(&clients,ip).unwrap();
+    assert!(Slot::acquire(&clients,ip).is_none());
+    drop(first);
+    assert!(Slot::acquire(&clients,ip).is_some());
+}
+
 pub struct Offer {
     id: [u8; 32],
     catalog: Vec<u8>,
     point: Arc<Points>,
+    range_meta: Vec<u8>,
+    wcn_meta: Vec<u8>,
 }
 
 fn part(bytes: &[u8]) -> Vec<u8> {
@@ -48,6 +82,8 @@ impl Offer {
         Self {
             id,
             catalog,
+            range_meta: part(&p.ranges),
+            wcn_meta: part(&p.wcn),
             point: p,
         }
     }
@@ -116,7 +152,7 @@ impl Offers {
                 };
                 frame.push(kind | 0x80);
                 if kind == 6 || kind == WCN {
-                    frame.extend(part(bytes));
+                    frame.extend_from_slice(if kind == 6 { &offer.range_meta } else { &offer.wcn_meta });
                 }
                 frame.extend(id);
                 frame.extend((bytes.len() as u32).to_be_bytes());
@@ -181,7 +217,7 @@ fn request(
 }
 
 pub(super) fn receive(addr: SocketAddr, out: &Path, tools: &Path, legacy: bool) -> Result<()> {
-    download(addr, out, tools, legacy, None)
+    download(addr, out, tools, legacy, None, Instant::now() + Duration::from_secs(90))
 }
 
 fn catalog(cat: &[u8], magic: &[u8]) -> Result<u64> {
@@ -203,8 +239,7 @@ fn catalog(cat: &[u8], magic: &[u8]) -> Result<u64> {
         "wrong catalog"
     );
     let height = num(&cat, 104);
-    ensure!(height >= BASE, "unsupported boundary");
-    ensure!(num(cat, 144) > 0, "empty work");
+    ensure!(boundary(height, &cat[112..144], num(cat, 144)), "unsupported boundary");
     for at in [152, 188] {
         let size = u32::from_be_bytes(cat[at..at + 4].try_into()?) as usize;
         ensure!((1..=LIMIT).contains(&size), "catalog sizes");
@@ -247,10 +282,10 @@ pub(super) fn download(
     tools: &Path,
     legacy: bool,
     expected: Option<[u8; 32]>,
+    deadline: Instant,
 ) -> Result<()> {
     let magic = if legacy { MAGIC } else { V2 };
     ensure!(!out.try_exists()?, "choose a new directory");
-    let deadline = Instant::now() + Duration::from_secs(90);
     let cat = request(magic, addr, 1, &[], 224, deadline)?;
     let height = catalog(&cat, magic)?;
     let pair = &cat[8..40];
@@ -382,7 +417,7 @@ pub(super) fn start(
     let current = Arc::new(RwLock::new(Arc::new(Offers::new(point, fallback))));
     let shared = current.clone();
     thread::Builder::new().spawn(move || {
-        let active = Arc::new(AtomicUsize::new(0));
+        let active = Clients::default();
         for accept in listener.incoming() {
             let Ok(stream) = accept else {
                 thread::sleep(Duration::from_millis(250));
@@ -391,21 +426,13 @@ pub(super) fn start(
             if lan && !stream.peer_addr().is_ok_and(|peer| same_lan(bound, peer)) {
                 continue;
             }
-            if active.load(Ordering::Relaxed) >= 8 {
-                continue;
-            }
+            let Ok(addr) = stream.peer_addr() else { continue };
+            let Some(slot) = Slot::acquire(&active, addr.ip()) else { continue };
             let snapshot = shared.read().unwrap().clone();
-            let count = active.clone();
-            active.fetch_add(1, Ordering::Relaxed);
-            if thread::Builder::new()
-                .spawn(move || {
-                    let _ = snapshot.reply(stream);
-                    count.fetch_sub(1, Ordering::Relaxed);
-                })
-                .is_err()
-            {
-                active.fetch_sub(1, Ordering::Relaxed);
-            }
+            let _ = thread::Builder::new().spawn(move || {
+                let _slot = slot;
+                let _ = snapshot.reply(stream);
+            });
         }
     })?;
     let stable = current.read().unwrap().clone();

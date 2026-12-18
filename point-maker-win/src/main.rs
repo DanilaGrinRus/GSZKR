@@ -4,7 +4,7 @@ mod kernels;
 mod peers;
 mod node;
 use anyhow::{ensure, Context, Result};
-use bincode::Options;
+use grin_kernel_verify::succinct;
 use history::*;
 use risc0_zkvm::{ExecutorEnv, InnerReceipt, Prover, ProverOpts, Receipt};
 use serde_json::{json, Value};
@@ -90,11 +90,7 @@ fn check(receipt: &Receipt, expected: &[u8], elf: &[u8]) -> Result<()> {
     Ok(())
 }
 fn load_proof(raw: &[u8], j: &[u8], elf: &[u8]) -> Result<Receipt> {
-    let r = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(2 * 1024 * 1024)
-        .reject_trailing_bytes()
-        .deserialize(raw)?;
+    let r = succinct::decode(raw).map_err(anyhow::Error::msg)?;
     check(&r, j, elf)?;
     Ok(r)
 }

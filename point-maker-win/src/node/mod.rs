@@ -6,7 +6,8 @@ use std::{fs, sync::Arc};
 mod bridge;
 mod discovery;
 mod history51;
-mod m5;
+use grin_kernel_verify::node as m5;
+#[path = "../../../M6-rangeproof-proof/Source/verify/src/node.rs"]
 mod m6;
 mod proof;
 mod ranges;
@@ -19,7 +20,27 @@ use service::save;
 
 const LIMIT: usize = 3 * 1024 * 1024;
 const BASE: u64 = 4_149_868;
+const BASE_WORK: u64 = 2_380_867_795_415_769;
 const BASE_HASH: &str = "0002ffdfdaa5798397117efe944ec90325cbe38b6ef62806868ccf02bea6ec1f";
+
+// A work floor is a sanity bound, not proof of ancestry. The network
+// client only saves a verified candidate. Activation needs the local chain.
+fn boundary(height: u64, hash: &[u8], work: u64) -> bool {
+    if height == BASE {
+        return work == BASE_WORK && hex::encode(hash) == BASE_HASH;
+    }
+    height > BASE && work > BASE_WORK
+}
+
+#[test]
+fn mainnet_floor_is_strict() {
+    let hash = hex::decode(BASE_HASH).unwrap();
+    assert!(boundary(BASE,&hash,BASE_WORK));
+    assert!(!boundary(BASE,&[0;32],BASE_WORK));
+    assert!(!boundary(BASE-1,&hash,BASE_WORK+1));
+    assert!(!boundary(BASE+1,&hash,BASE_WORK));
+    assert!(boundary(BASE+1,&hash,BASE_WORK+1));
+}
 
 struct Points {
     headers: Vec<u8>,
@@ -59,7 +80,7 @@ impl Points {
         load_proof(proof, &state.journal(), &join)?;
         let h = state.tip();
         ensure!(
-            state.height() >= BASE && (state.height() != BASE || hex::encode(id(h)) == BASE_HASH),
+            boundary(state.height(), &id(h), state.work()) && state.agrees_with(BASE, BASE_HASH, BASE_WORK),
             "Mainnet boundary"
         );
         ensure!(

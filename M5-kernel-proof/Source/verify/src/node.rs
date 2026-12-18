@@ -19,9 +19,7 @@
 //! with `kernel_mmr_size` and `kernel_root` of a header you trust.
 #![forbid(unsafe_code)]
 
-use bincode::Options;
 use blake2::{digest::consts::U32, Blake2b, Digest};
-use risc0_zkvm::{InnerReceipt, Receipt};
 use std::fmt;
 
 /// The pinned image ID of the join program.
@@ -124,20 +122,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedKernels, VerifyError> {
     if journal[40..40 + STATE] != empty_state() {
         return Err(VerifyError::NotFromTheFirstKernel);
     }
-    // bincode 1.3 disables its limit when decoding a slice. As in the M3
-    // verifier, enforce the byte budget through a cursor and require EOF.
-    let mut input = std::io::Cursor::new(receipt);
-    let receipt: Receipt = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(MAX_RECEIPT as u64)
-        .deserialize_from(&mut input)
-        .map_err(|error| VerifyError::Proof(error.to_string()))?;
-    if input.position() != input.get_ref().len() as u64 {
-        return Err(VerifyError::Format);
-    }
-    if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
-        return Err(VerifyError::Proof("not a succinct receipt".into()));
-    }
+    let receipt = crate::succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
     if receipt.journal.bytes != journal {
         return Err(VerifyError::Proof(
             "the receipt carries another journal".into(),

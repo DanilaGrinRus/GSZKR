@@ -1,7 +1,3 @@
-use bincode::Options;
-use risc0_zkvm::{InnerReceipt, Receipt};
-use std::io::Cursor;
-
 use super::{VerifiedEndpoint, VerifyError};
 
 const JOURNAL_MAGIC: &[u8; 8] = b"GRINR01\0";
@@ -42,18 +38,7 @@ pub(super) fn verify(journal: &[u8], proof: &[u8]) -> Result<VerifiedEndpoint, V
         return Err(VerifyError::Size);
     }
     let endpoint = check_journal(journal)?;
-    let mut reader = Cursor::new(proof);
-    let receipt: Receipt = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(MAX_RECEIPT_BYTES as u64)
-        .deserialize_from(&mut reader)
-        .map_err(|_| VerifyError::Encoding)?;
-    if reader.position() != proof.len() as u64 {
-        return Err(VerifyError::Encoding);
-    }
-    if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
-        return Err(VerifyError::ReceiptKind);
-    }
+    let receipt = crate::succinct::decode(proof).map_err(|_| VerifyError::Encoding)?;
     if receipt.journal.bytes != journal {
         return Err(VerifyError::ReceiptJournal);
     }

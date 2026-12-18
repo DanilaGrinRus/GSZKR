@@ -13,6 +13,7 @@
 #[cfg(feature = "context")]
 pub mod context;
 mod receipt;
+mod succinct;
 
 use std::fmt;
 

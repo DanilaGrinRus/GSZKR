@@ -10,11 +10,27 @@ fn hex(bytes: &[u8]) -> String {
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    #[cfg(feature = "context")]
+    if let [path, mode, depth] = args.as_slice() {
+        if mode == "--follow" {
+            let count = depth.to_str().and_then(|x| x.parse::<usize>().ok());
+            return match count.filter(|n| (1..=100_000).contains(n)) {
+                Some(n) => match follow(path, n) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(e) => { eprintln!("REJECTED: {e}"); ExitCode::FAILURE }
+                },
+                None => ExitCode::from(2),
+            };
+        }
+    }
     let [path] = args.as_slice() else {
         eprintln!("usage: grin-history-verify <receipt.gsz | point.gspoint>");
         return ExitCode::from(2);
     };
-    let limit = grin_history_verify::MAX_CONTAINER_BYTES as u64 + 1 << 20;
+    #[cfg(feature = "context")]
+    let limit = grin_history_verify::context::MAX_POINT_BYTES as u64;
+    #[cfg(not(feature = "context"))]
+    let limit = grin_history_verify::MAX_CONTAINER_BYTES as u64;
     let mut bytes = Vec::new();
     if let Err(e) = File::open(path).and_then(|f| f.take(limit + 1).read_to_end(&mut bytes)) {
         eprintln!("cannot read {}: {e}", path.to_string_lossy());
@@ -53,4 +69,27 @@ fn main() -> ExitCode {
     println!("header_mmr_root     {}", hex(&endpoint.header_root()));
     println!("context_commitment  {}", hex(&endpoint.context_commitment()));
     ExitCode::SUCCESS
+}
+
+/// Read exactly N u16-BE length-prefixed Grin headers. Never trust a peer's
+/// advertised difficulty, timestamp or work. Each invocation opens the point.
+#[cfg(feature = "context")]
+fn follow(path: &std::ffi::OsStr, count: usize) -> Result<(), Box<dyn std::error::Error>> {
+    use grin_history_verify::context::{MAX_POINT_BYTES, VerifiedPoint};
+    let mut bytes = Vec::new();
+    File::open(path)?.take(MAX_POINT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    let mut point = VerifiedPoint::open(&bytes)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    let mut input = std::io::stdin().lock();
+    let mut header = [0; fly_chain_headers::MAX_HEADER_LEN];
+    for _ in 0..count {
+        let mut len = [0; 2];
+        input.read_exact(&mut len)?;
+        let raw = header.get_mut(..u16::from_be_bytes(len) as usize).ok_or("header size")?;
+        input.read_exact(raw)?;
+        point.append(raw, now)?;
+    }
+    if input.read(&mut [0])? != 0 { return Err("trailing data".into()); }
+    println!("VALID continuation {} {}", point.tip().height, point.tip().pow.total_difficulty.to_num());
+    Ok(())
 }

@@ -190,28 +190,37 @@ impl Book {
         self.live.insert(p.addr, (p, until));
         changed
     }
-    fn ordered(&self) -> Vec<Peer> {
+    fn candidates(&self) -> Vec<Peer> {
         let mut list: Vec<_> = self
             .live
             .values()
             .filter(|(_, until)| *until > Instant::now())
             .map(|(p, _)| p.clone())
             .collect();
-        list.sort_by_key(|p| {
-            (
-                std::cmp::Reverse(p.work),
-                std::cmp::Reverse(p.height),
-                p.addr,
-            )
-        });
+        // Claimed work is unauthenticated. Spread attempts across networks,
+        // then retry other members of each prefix in random order.
+        use rand::seq::SliceRandom;
+        list.shuffle(&mut OsRng);
+        let mut networks = HashMap::new();
+        let mut rounds = HashMap::new();
+        for peer in &list {
+            let prefix = match peer.addr.ip().to_canonical() {
+                std::net::IpAddr::V4(ip) => (4, u128::from(u32::from(ip) >> 8)),
+                std::net::IpAddr::V6(ip) => (6, u128::from(ip) >> 80),
+            };
+            let round = networks.entry(prefix).or_insert(0usize);
+            rounds.insert(peer.addr, *round);
+            *round += 1;
+        }
+        list.sort_by_key(|p| rounds[&p.addr]);
         list
     }
     fn summary(&self) {
-        let list = self.ordered();
-        let best = list.first();
+        let list = self.candidates();
+        let sample = list.first();
         event(
             "peers",
-            json!({"count":list.len(),"height":best.map(|x|x.height),"peer":best.map(|x|x.addr.to_string())}),
+            json!({"count":list.len(),"height":sample.map(|x|x.height),"peer":sample.map(|x|x.addr.to_string())}),
         );
     }
 }
@@ -278,12 +287,21 @@ fn start(wan: bool, ip: Option<Ipv4Addr>, announce: bool) -> Result<Shared> {
 }
 fn fetch_best(book: &Shared, tools: &Path, out: &Path) -> Result<()> {
     ensure!(!out.try_exists()?, "choose a new destination");
-    let peers = book.lock().unwrap().ordered();
+    let peers = book.lock().unwrap().candidates();
     ensure!(!peers.is_empty(), "no responding peers");
-    for p in peers.iter().take(5) {
-        if wire::download(p.addr, out, tools, false, Some(p.pair)).is_ok() {
+    let end = Instant::now() + Duration::from_secs(90);
+    for p in peers {
+        if Instant::now() >= end { break; }
+        let deadline = end.min(Instant::now() + Duration::from_secs(15));
+        if wire::download(p.addr, out, tools, false, Some(p.pair), deadline).is_ok() {
             return Ok(());
         }
+        // Keep a newer offer received while this transfer was in flight.
+        let mut b = book.lock().unwrap();
+        if b.live.get(&p.addr).is_some_and(|(old,_)| old.pair == p.pair) {
+            b.live.remove(&p.addr);
+        }
+        drop(b);
         event("peer_failed", json!({"peer":p.addr.to_string()}));
         ensure!(!out.try_exists()?, "destination exists");
     }
@@ -311,10 +329,6 @@ pub(super) fn find(scope: &str, out: Option<&Path>, tools: &Path) -> Result<()> 
     let end = Instant::now() + Duration::from_secs(if wan { 60 } else { 14 });
     while Instant::now() < end {
         thread::sleep(Duration::from_millis(200));
-        if wan && !book.lock().unwrap().live.is_empty() {
-            thread::sleep(Duration::from_secs(3));
-            break;
-        }
     }
     book.lock().unwrap().summary();
     if let Some(dest) = out {
@@ -440,7 +454,13 @@ mod tests {
         p.addr = "127.0.0.2:19451".parse().unwrap();
         p.work += 1;
         assert!(b.insert(p.clone(), t));
-        assert_eq!(b.ordered()[0], p);
+        assert!(b.candidates().contains(&p));
+        let mut other = p.clone();
+        other.addr = "192.168.12.1:19451".parse().unwrap();
+        other.work = 1;
+        assert!(b.insert(other.clone(),t));
+        let v=b.candidates();
+        assert!(v[..2].contains(&other));
         assert!(b.expire(t));
         assert_eq!(b.live.len(), 1);
         assert!(b.expire(t + Duration::from_secs(2)));

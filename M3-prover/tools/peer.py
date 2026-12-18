@@ -2,9 +2,9 @@
 
 It asks ordinary Mainnet nodes for headers with the same message nodes use to
 sync (GetHeaders, up to 512 per answer). Every header received must link to the
-previous one and extend the header MMR, so a peer can refuse or stall but
-cannot slip in a header of another chain. Proof of work is not checked here;
-the proof programs check it.
+previous one and extend the header MMR. This is a transport check only.
+Proving checks consensus in the guest. Publication also requires the native
+M4 verifier for each continuation, including difficulty and PoW.
 """
 import importlib.util
 import ipaddress
@@ -150,3 +150,23 @@ def peers(extra=()):
             if ip not in seen and ipaddress.ip_address(ip).is_global:
                 seen.add(ip)
                 yield ip
+
+
+def publication_sources(preferred=()):
+    """Round-robin DNS names. An address override cannot create another seed."""
+    preferred = set(preferred)
+    sources = []
+    for seed in SEEDS:
+        try:
+            rows = socket.getaddrinfo(seed, PORT, socket.AF_INET, socket.SOCK_STREAM)
+        except OSError:
+            continue
+        ips = list(dict.fromkeys(row[4][0] for row in rows
+                                if ipaddress.ip_address(row[4][0]).is_global))
+        secrets.SystemRandom().shuffle(ips)
+        ips.sort(key=lambda ip: ip not in preferred)
+        sources.append((seed, ips[:3]))
+    for i in range(3):
+        for seed, ips in sources:
+            if len(ips) > i:
+                yield seed, ips[i]

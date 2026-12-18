@@ -10,7 +10,8 @@
 #![forbid(unsafe_code)]
 
 use blake2::{digest::consts::U32, Blake2b, Digest};
-use risc0_zkvm::{InnerReceipt, Receipt};
+pub mod node;
+pub mod succinct;
 use std::fmt;
 
 /// Image ID of the join program this build accepts.
@@ -123,10 +124,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedOutputs, VerifyError> {
     if journal[40..40 + STATE] != empty_state() {
         return Err(VerifyError::NotFromTheFirstLeaf);
     }
-    let receipt: Receipt = bincode::deserialize(receipt).map_err(|error| VerifyError::Proof(error.to_string()))?;
-    if !matches!(receipt.inner, InnerReceipt::Succinct(_)) {
-        return Err(VerifyError::Proof("not a succinct receipt".into()));
-    }
+    let receipt = succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
     receipt.verify(image_words()).map_err(|error| VerifyError::Proof(error.to_string()))?;
     if receipt.journal.bytes != journal {
         return Err(VerifyError::Proof("the receipt carries another journal".into()));
