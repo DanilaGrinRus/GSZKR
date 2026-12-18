@@ -1,4 +1,4 @@
-"""Offline 0.4.6 acceptance. Pass the kit folder and the 4149902 .gsz from evidence."""
+"""Offline 0.4.6 acceptance. Pass the kit folder and a migrated .gsz from evidence."""
 import argparse
 import importlib.util
 import hashlib

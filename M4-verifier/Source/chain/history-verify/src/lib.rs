@@ -23,8 +23,9 @@ const PREFIX_LEN: usize = MAGIC.len() + receipt::JOURNAL_LEN;
 /// A receipt container: tag, 264-byte journal, at most 2 MiB of receipt.
 pub const MAX_CONTAINER_BYTES: usize = PREFIX_LEN + receipt::MAX_RECEIPT_BYTES;
 
-/// Image ID of the header verification program this verifier accepts.
-pub const IMAGE_ID: [u8; 32] = receipt::RECURSIVE_IMAGE;
+/// Mainnet node ID. Pre-cutover examples use image_for_height instead.
+pub const IMAGE_ID: [u8; 32] = receipt::CUTOVER_IMAGE;
+pub use receipt::image_for_height;
 
 /// A Mainnet endpoint authenticated by the pinned program.
 #[derive(Clone, Debug, Eq, PartialEq)]

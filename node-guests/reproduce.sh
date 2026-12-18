@@ -53,6 +53,13 @@ guest "$guest_src" history_batch bounded_batch ''
 export BENCH_HISTORY_LEAF_ID_RS="$out/bounded_batch.rs"
 guest "$guest_src" history_join bounded_join '' --features history
 export CARGO_TARGET_DIR="$out/target"
+# Rebuild the migration joins with the original public journals and
+# the two bounded leaves. Both root proofs must still be verified by zkVM.
+export CUTOVER="$out"
+python3 node-guests/cutover.py "$out"
+guest node-guests/m51/guest bounded51 bounded51 ''
+guest node-guests/m51/guest cut_header cut_header ''
+guest node-guests/m51/guest cut_kernel cut_kernel ''
 # Cargo 1.97 hashes absolute paths for dependencies outside each guest workspace.
 # Recreate the original paths in a disposable Linux filesystem. Never overwrite
 # a previous build. A pre-mounted copy is accepted only after a recursive diff.
@@ -83,7 +90,7 @@ guest "$r"/Source/guest rangeproof_leaf rangeproof_leaf "$m6" "${opts[@]}"
 export RANGEPROOF_LEAF_ID_RS="$out/rangeproof_leaf.rs"
 guest "$r"/Source/join rangeproof_join rangeproof_join "$m6"
 guest point-maker-win/transition gszkr-m6-transition transition "--remap-path-prefix=$root/point-maker-win=/gszkr --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
-for name in kernel_batch kernel_join history51 join51 rangeproof_leaf rangeproof_join transition; do
+for name in bounded_batch cut_header bounded51 cut_kernel kernel_batch kernel_join history51 join51 rangeproof_leaf rangeproof_join transition; do
  cmp "$out/$name.elf" "$root/point-maker-win/assets/node/$name.elf"
  echo "PASS $name"
 done

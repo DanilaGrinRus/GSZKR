@@ -17,15 +17,27 @@ Alternatively, M2-programs/reproduce.sh installs the pinned toolchain after chec
 
 The script builds the kprove packer and the leaf and recursive guest pairs. It passes rebuilt leaf IDs into the corresponding joins. Cargo hashes the absolute paths of sibling dependencies outside their workspaces. The old M5 and M6 images consequently require the paths /tmp/zerorisk-m5.PIeWb5sk/Source and /tmp/grinsight-m6-opt-4149868/Source. The script creates copies there in an empty environment and compares existing sources before reuse. Do not run it on a shared host. The original test used a private mount namespace with copies from this tree.
 
-Successful completion requires byte equality with all nine shipped program files and a match for every line of [IMAGES.txt](IMAGES.txt). The results go to node-guests/build by default. The optimized Mainnet guest sources are separate from the older demonstration programs in M5-kernel-proof and M6-rangeproof-proof. The M6 transition source is in point-maker-win/transition.
+Successful completion requires byte equality with the nine historical ELF files and four active replacement files and a match for every line of [IMAGES.txt](IMAGES.txt). The results go to node-guests/build by default. The optimized Mainnet guest sources are separate from the older demonstration programs in M5-kernel-proof and M6-rangeproof-proof. The M6 transition source is in point-maker-win/transition.
 
-## Timestamp revision
+## Reproducing the 4,149,868 cutover
 
-The archived M2 source history_batch.rs.v1 reproduces the existing recursive chain. The corrected history_batch.rs checks the maximum Mainnet timestamp representable by Grin 5.5.2 and uses checked addition. The last two programs called bounded_batch and bounded_join are migration candidates. Their expected IDs are listed separately. The package continues to use the original nine program IDs.
+Run the same script as above. It checks all fourteen image IDs in IMAGES.txt, including the nine original programs, the two independent bounded M2 builds, bounded51 and the two new joins. The node actually uses bounded_batch, cut_header, bounded51 and cut_kernel. The direct bounded_join is a reproducible reference, not a node pin. The historical header and M5.1 leaves and joins remain available to rebuild the old images.
 
-For point acceptance the original guest requires strictly increasing times from a positive Mainnet genesis, and M4 parses the authenticated endpoint through Grin. A timestamp above the native bound cannot be followed by a smaller valid timestamp. The worker also checks the bound locally. Bare receipt verification alone does not parse the endpoint header. Require a complete context before any chain operation.
+The build runs cutover.py on the digest-pinned public inputs under point-maker-win/assets/legacy. The two original journals contain the old image IDs, the complete Mainnet genesis states and the exact endpoints. The script also reconstructs the preimage of the checkpoint commitment from the original 62-header window and PMMR peaks. The guest embeds the resulting bytes. Reproduction needs the two public proofs and no secret.
 
-Activating the new M2 program requires a separately versioned proof chain, rebuilt evidence and an explicit verifier migration. Do not relabel existing proofs. A future M5.1 revision must also coordinate its header checks with that migration.
+After installing a kit, run one of the following commands from its root. The output path must be new. On Windows the CUDA variant uses runtime/cuda.exe and the device argument cuda.
+
+~~~sh
+./runtime/point-worker --node migrate cpu ./reproduced
+./runtime/point-worker --node check ./reproduced/base.gsz
+~~~
+
+~~~powershell
+.\runtime\cpu.exe --node migrate cpu .\reproduced
+.\runtime\cpu.exe --node check .\reproduced\base.gsz
+~~~
+
+Compare the verified journals and contexts. Different valid succinct seals can represent the same statement. Compare the embedded M5 and the M6 bytes exactly. A relabelled old proof does not verify. The offline migration never opens a network listener. See [the statement, security argument and scope](../point-maker-win/NODE-INPUTS-0.4.6.md#cutover).
 
 ## Independent verification
 

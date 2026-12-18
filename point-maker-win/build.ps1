@@ -9,12 +9,12 @@ $fx=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $generated=Join-Path $PSScriptRoot 'build'
 New-Item -ItemType Directory -Path $generated -Force | Out-Null
 $hashes=@('internal static class Pins { public static readonly System.Collections.Generic.Dictionary<string,string> Sha = new System.Collections.Generic.Dictionary<string,string> {')
-$node = @("data/node/base.gsz","data/node/base.gskpoint","data/node/base.gsk51","data/node/base.gsrpoint","data/node/history51.elf","data/node/join51.elf","data/node/kernel_batch.elf","data/node/kernel_join.elf","data/node/rangeproof_leaf.elf","data/node/rangeproof_join.elf","data/node/transition.elf","data/node/prefixes.bin","data/node/rangeproofs.dump")
+$node = @("data/node/bounded_batch.elf","data/node/cut_header.elf","data/node/bounded51.elf","data/node/cut_kernel.elf","data/node/base.gsz","data/node/base.gskpoint","data/node/base.gsk51","data/node/base.gsrpoint","data/node/history51.elf","data/node/join51.elf","data/node/kernel_batch.elf","data/node/kernel_join.elf","data/node/rangeproof_leaf.elf","data/node/rangeproof_join.elf","data/node/transition.elf","data/node/prefixes.bin","data/node/rangeproofs.dump")
 foreach($file in $node + @("runtime/msvcp140.dll","runtime/vcruntime140.dll","runtime/vcruntime140_1.dll","runtime/cpu.exe","runtime/cuda.exe","runtime/check.exe","runtime/verify.exe","data/batch.elf","data/join.elf","data/early.headers","data/early.kernels","data/base62.gspoint","data/base62.gskpoint","data/kernel_batch.elf","data/kernel_join.elf","data/GrinSight-Mainnet-4134220.gsz")) {
     $path=Join-Path $bin $file
     if($QA -and $file -eq 'runtime/cuda.exe' -and !(Test-Path -LiteralPath $path)) {continue}
     $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-    if ($file -eq 'runtime/check.exe' -and $hash -ne 'bee41c470a398ca8b869552f4b00a92574be3c9746b67ad844793cdfb82291dc') {throw 'Point Check mismatch'}
+    if ($file -eq 'runtime/check.exe' -and $hash -ne 'f5dc7bc84a302349940304d616f758a9df631d5bc64c37e6cc5a3bc2980b0a8d') {throw 'Point Check mismatch'}
     $hashes+='{"'+$file+'","'+$hash+'"},'
 }
 $hashes+='}; }'

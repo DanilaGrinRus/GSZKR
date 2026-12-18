@@ -58,11 +58,11 @@ pub fn audit(root: &Path, path: &Path, history: Option<&Path>) -> Result<()> {
     let header = if let Some(file) = history {
         let raw = read(file, 3 * 1024 * 1024)?;
         let (s, r) = History::open(&raw)?;
-        let join = data(
+        let join = if s.height() >= CUTOVER { crate::node::header_programs(root)?.1 } else { data(
             root,
             "join.elf",
             "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
-        )?;
+        )? };
         load_proof(r, &s.journal(), &join)?;
         Some(s.tip().to_vec())
     } else if n <= EARLY + 1 {

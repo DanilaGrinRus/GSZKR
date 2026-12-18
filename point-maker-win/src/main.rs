@@ -72,7 +72,7 @@ fn verify_m4(tools: &Path, path: &Path, state: &History) -> Result<()> {
     ensure!(
         out.status.success()
             && field("VALID") == "point (receipt + context)"
-            && field("image_id") == IMAGE
+            && field("image_id") == state.image()
             && field("height") == state.height().to_string()
             && field("total_work") == state.work().to_string()
             && field("header_hash") == hex::encode(id(state.tip()))
@@ -202,6 +202,14 @@ fn run(stage: &mut &'static str) -> Result<()> {
         args[2] = "custom".into();
     }
 }
+fn boundary_receipt(path: &Path, state: &History, join: &[u8]) -> Result<Receipt> {
+    ensure!(state.height() == CUTOVER, "wrong transition height");
+    let raw = read(path, 3 * 1024 * 1024)?;
+    let (fixed, proof) = History::open(&raw)?;
+    ensure!(fixed.journal() == state.journal(), "different cutover state");
+    load_proof(proof, &state.journal(), join)
+}
+
 fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     macro_rules! step {
         ($name:literal,$v:expr) => {{
@@ -276,25 +284,33 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
         json!({"device":device,"count":count,"source":"peers","prover":"RISC Zero 3.1.0"})
     );
     step!("checking", json!({}));
-    let batch = data(
-        root,
-        "batch.elf",
-        "c1b91cdc63dfe5bc7a4996203ea7d6147303801a9066d6838680c65a672b4fed",
-    )?;
-    let join = data(
-        root,
-        "join.elf",
-        "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
-    )?;
-    ensure!(
-        hex::encode(risc0_binfmt::compute_image_id(&join)?.as_bytes()) == IMAGE,
-        "history program ID"
-    );
-    ensure!(
-        hex::encode(risc0_binfmt::compute_image_id(&batch)?.as_bytes())
-            == "0cd51b0b486a33b4cb633b157b92838f1bfa2bb0f3a33d6efb1bea4503755639",
-        "batch program ID"
-    );
+    let modern = mode == "custom" && !only
+        && History::open(&read(Path::new("input.gsz"), 3 * 1024 * 1024)?)?.0.height() >= CUTOVER;
+    let (mut batch, mut join, mut image) = if modern {
+        let p = node::header_programs(root)?;
+        (p.0, p.1, IMAGE)
+    } else {
+        let batch = data(
+            root,
+            "batch.elf",
+            "c1b91cdc63dfe5bc7a4996203ea7d6147303801a9066d6838680c65a672b4fed",
+        )?;
+        let join = data(
+            root,
+            "join.elf",
+            "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
+        )?;
+        ensure!(
+            hex::encode(risc0_binfmt::compute_image_id(&join)?.as_bytes()) == DEMO_IMAGE,
+            "history program ID"
+        );
+        ensure!(
+            hex::encode(risc0_binfmt::compute_image_id(&batch)?.as_bytes())
+                == "0cd51b0b486a33b4cb633b157b92838f1bfa2bb0f3a33d6efb1bea4503755639",
+            "batch program ID"
+        );
+        (batch, join, DEMO_IMAGE)
+    };
     let mut children = vec![];
     let (mut state, digest) = if scratch {
         (History::genesis()?, sha(GENESIS))
@@ -340,6 +356,7 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     };
     let h = state.height();
     let target = h.checked_add(count as u64).context("target overflow")?;
+    let crossing = h < CUTOVER && target >= CUTOVER;
     if with_k && mode == "custom" {
         kernels::audit(
             root,
@@ -417,12 +434,35 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     for idx in 0..parts {
         let frames = &fresh[idx * count / parts..(idx + 1) * count / parts];
         let first = state.height() + 1;
-        let (input, journal) = state.batch(frames)?;
-        let last = state.height();
+        let last = first + frames.len() as u64 - 1;
         step!(
             "batch",
             json!({"part":idx+1,"parts":parts,"first":first,"last":last})
         );
+        // A historical manual run may straddle H. Prove the bounded prefix
+        // from the already verified input. The migrated receipt can replace
+        // that prefix only when its entire authenticated state agrees.
+        let mut remaining = frames;
+        if crossing {
+            ensure!(parts == 1 && children.len() == 1, "pre-cutover parent");
+            (batch, join) = node::header_programs(root)?;
+            image = IMAGE;
+            let (prefix, suffix) = frames.split_at((CUTOVER - h) as usize);
+            let (input, expected) = state.batch(prefix)?;
+            prove(&prover, &batch, &input, &expected, vec![])?;
+            let migrated = boundary_receipt(&root.join("data/node/base.gsz"), &state, &join)?;
+            children.clear();
+            remaining = suffix;
+            if !remaining.is_empty() {
+                children.push(migrated);
+            } else {
+                event("leaf_done", json!({"part":1,"first":first,"last":last,
+                    "receipt_sha256":sha(&bincode::serialize(&migrated)?),"cutover":CUTOVER}));
+                children.push(migrated);
+                continue;
+            }
+        }
+        let (input, journal) = state.batch(remaining)?;
         let leaf = prove(&prover, &batch, &input, &journal, vec![])?;
         event(
             "leaf_done",
@@ -432,10 +472,11 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     }
     step!("join", json!({"leaf_ms":begin.elapsed().as_millis()}));
     ensure!(
-        children.len() == 2 && state.height() == target && hex::encode(id(state.tip())) == tip,
+        children.len() == (if crossing && target == CUTOVER { 1 } else { 2 })
+            && state.height() == target && hex::encode(id(state.tip())) == tip,
         "endpoint"
     );
-    let mut input = hex::decode(IMAGE)?;
+    let mut input = hex::decode(image)?;
     let mut previous = &INITIAL[..];
     for c in &children {
         let j = &c.journal.bytes;
@@ -447,7 +488,11 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
         input.extend(j);
     }
     ensure!(previous == state.summary(), "final state mismatch");
-    let r = prove(&prover, &join, &input, &state.journal(), children)?;
+    let r = if crossing && target == CUTOVER {
+        children.pop().context("cutover receipt")?
+    } else {
+        prove(&prover, &join, &input, &state.journal(), children)?
+    };
     let proof_ms = begin.elapsed().as_millis();
     step!("verify", json!({"proof_ms":proof_ms}));
     let result = state.pack(&bincode::serialize(&r)?);
@@ -463,7 +508,7 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     }
     step!(
         "result",
-        json!({"height":target,"hash":tip,"root":hex::encode(state.mmr()),"sha256":sha(&result),"size":result.len(),"proof_ms":proof_ms,"image":IMAGE})
+        json!({"height":target,"hash":tip,"root":hex::encode(state.mmr()),"sha256":sha(&result),"size":result.len(),"proof_ms":proof_ms,"image":image})
     );
     Ok(())
 }

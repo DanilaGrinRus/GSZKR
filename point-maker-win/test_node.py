@@ -10,7 +10,7 @@ import tempfile
 
 MAGIC = b'GSZK\x01\x01'
 V2 = b'GSZK\x02\x01'
-M3 = bytes.fromhex('8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7')
+M3 = bytes.fromhex('1c99e2d29577e11b24d5b95379068a39bbbeed7d6b5c0c9fb9013e3d54cd1da7')
 M5 = bytes.fromhex('c3f405d060510ae6edef2f804c67393a397aff24cdad36c5365749ab4a26a956')
 EXT = ('gsz','gskpoint','gsrpoint')
 def sha(data):

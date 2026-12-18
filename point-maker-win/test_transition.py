@@ -80,10 +80,9 @@ def run():
                             worker=args.legacy_worker
                             r=subprocess.run([worker,'--node','check',latest],capture_output=True,timeout=30)
                             assert r.returncode and b'failure' in r.stdout
-                            subprocess.run([worker,'--node','receive',addr,folder/'legacy'],check=True,timeout=30)
-                            received,=(folder/'legacy').glob('*.gsrpoint')
-                            assert received.read_bytes()==legacy.with_suffix('.gsrpoint').read_bytes()
-                            print('PASS original 0.4.3 client sees only the compatible generation')
+                            r=subprocess.run([worker,'--node','receive',addr,folder/'legacy'],capture_output=True,timeout=30)
+                            assert r.returncode and not (folder/'legacy').exists()
+                            print('PASS pre-migration client rejects new catalog without writing a set')
                         print('PASS v1',v1,'v2',h,'cross-version IDs rejected')
                         break
                 else:

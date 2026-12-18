@@ -26,13 +26,13 @@ impl Programs {
         };
         Ok(Self {
             h: load(
-                "batch.elf",
-                "c1b91cdc63dfe5bc7a4996203ea7d6147303801a9066d6838680c65a672b4fed",
-                &hex::decode("0cd51b0b486a33b4cb633b157b92838f1bfa2bb0f3a33d6efb1bea4503755639")?,
+                "node/bounded_batch.elf",
+                "a64934c70d6650e8164620e6f1292b0564f4dff9cc6f01c99354adcab4780be6",
+                &hex::decode("e11ba83bbef6031f1aab1bc8600cc4f5c30c91c05a35e5d0f256f78d0a8fb75f")?,
             )?,
             hj: load(
-                "join.elf",
-                "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
+                "node/cut_header.elf",
+                "433196e852c24df1bbce6400c3632139f5fb5cfdbb005860a42ed82e9cc4d1c6",
                 &hex::decode(IMAGE)?,
             )?,
             k: load(
@@ -46,13 +46,13 @@ impl Programs {
                 &m5::JOIN_IMAGE,
             )?,
             w: load(
-                "node/history51.elf",
-                "9e7c16459a05c23600fe07a2c7a16914e6854b450ebfbfab1b2b694a98120bb2",
-                &hex::decode("1234fa5a5e44ece8397bc612ef94f04a45b6eb823bcf1ea42c4905bd86be5731")?,
+                "node/bounded51.elf",
+                "3bed1efbb216ef085e26112088e40a5bed95451a5151b0627f6aeb07aed295e5",
+                &hex::decode("7884f130589fd57968787c76581b20e955f629d378e8a558414899b751e94fee")?,
             )?,
             wj: load(
-                "node/join51.elf",
-                "d9818f585b3cfedfa09ec3804ddb29942b451648a876db0fd5d660cda0f26e57",
+                "node/cut_kernel.elf",
+                "0e47f971262f27640eab4d0ca29b5d09c296239051caae87acfd547a058df4be",
                 &history51::IMAGE,
             )?,
             r: load(
@@ -243,4 +243,62 @@ impl HistorySet {
             wcn,
         })
     }
+}
+
+// This is the only legacy import. It has no peer-controlled file names or
+// image selection. Never mutate the input, an existing output or a live node.
+fn lift(prover: &dyn Prover, elf: &[u8], journal: &[u8], raw: &[u8], old_id: &str) -> Result<Receipt> {
+    let pin: [u8;32] = hex::decode(old_id)?.try_into().map_err(|_| anyhow::anyhow!("legacy image"))?;
+    ensure!(journal.get(8..40) == Some(pin.as_slice()), "legacy journal ID");
+    let receipt = succinct::decode(raw).map_err(anyhow::Error::msg)?;
+    ensure!(receipt.journal.bytes == journal, "legacy receipt journal");
+    receipt.verify(pin)?;
+    let mut input = risc0_binfmt::compute_image_id(elf)?.as_bytes().to_vec();
+    let mut expected = journal.to_vec();
+    expected[8..40].copy_from_slice(&input);
+    input.push(2);
+    prove(prover, elf, &input, &expected, vec![receipt])
+}
+
+pub(super) fn migrate(tools: &Path, p: &Programs, prover: &dyn Prover, dest: &Path) -> Result<()> {
+    let root = tools.parent().context("kit root")?;
+    ensure!(!dest.try_exists()?, "migration requires a new output folder");
+    let h = data(root,"legacy/base.gsz","e64fd45c86da3bf25ab91ac3fc85d8ce04f5f67cced5c778cd6b29d703188430")?;
+    let w = data(root,"legacy/base.gsk51","8461fb5d26080fbe26731a8b9a65364abe4e4820eac533169a44d511e12416dc")?;
+    let k = data(root,"node/base.gskpoint","88ac34bff148bd1ea527c0203596239d90eefa96133a686ce3d2d055cf3ffdf1")?;
+    let r = data(root,"node/base.gsrpoint","553b07e723926db27a45e2fded508daa9e09c25b2cd9e5b19ed7bf82d9b318db")?;
+    // Offsets below are for the two immutable, digest-checked files only.
+    let end = 12 + u32::from_be_bytes(h[8..12].try_into()?) as usize;
+    let off = 16 + k.len();
+    ensure!(w[12..off-4] == k && w[off+264..off+376] == h[172..284], "legacy binding");
+    event("migration",json!({"part":"M2","height":BASE}));
+    let m = lift(prover,&p.hj,&h[20..284],&h[284..end],DEMO_IMAGE)?;
+    let mut inner = h[12..20].to_vec();
+    inner.extend(&m.journal.bytes);
+    inner.extend(bincode::serialize(&m)?);
+    let mut headers = h[..8].to_vec();
+    field(&inner,&mut headers);
+    headers.extend(&h[end..]);
+    let (state, _) = History::open(&headers)?;
+    ensure!(state.height()==BASE && boundary(BASE,&id(state.tip()),state.work()),"migration endpoint");
+    event("migration",json!({"part":"M5.1","height":BASE}));
+    let ww = lift(prover,&p.wj,&w[off..off+488],&w[off+492..],
+        "071415771d14f388c1030eb761a6bbf6757fca4460e425e894572a721176e7f5")?;
+    let mut wcn = w[..8].to_vec();
+    field(&k,&mut wcn);
+    field(&ww.journal.bytes,&mut wcn);
+    field(&bincode::serialize(&ww)?,&mut wcn);
+    local_wcn(&state,&wcn,&k)?;
+
+    let stage = dest.with_file_name(format!(".cutover-{}", std::process::id()));
+    fs::create_dir(&stage)?;
+    let prefix = stage.join("base");
+    for (ext, bytes) in [("gsz",headers),("gsk51",wcn),("gskpoint",k),("gsrpoint",r)] {
+        save(&prefix.with_extension(ext), &bytes)?;
+    }
+    Points::open(&prefix,tools)?;
+    ensure!(!dest.try_exists()?, "migration destination exists");
+    fs::rename(stage,dest)?;
+    event("migrated",json!({"height":BASE,"network":false}));
+    Ok(())
 }

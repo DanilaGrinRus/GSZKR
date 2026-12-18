@@ -10,7 +10,7 @@ using System.Windows.Controls;
 internal sealed partial class Maker {
     void RunNode() {
         if(busy || querying)return;
-        var dir=Path.Combine(output,"Node");
+        var dir=Path.Combine(output,"Node-4149868");
         var panel=new StackPanel{Margin=new Thickness(24)};
         var dialog=new Window{
             Title="GSZKR   /   Mainnet   /   0.4.6",Owner=win,Content=panel,

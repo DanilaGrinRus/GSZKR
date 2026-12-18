@@ -51,8 +51,8 @@ def run(kit, source):
                 sock.bind((ip,0))
                 sock.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_IF,socket.inet_aton('127.0.0.1'))
                 sock.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_TTL,0)
-                room=hashlib.sha256(b'GSZKR/Grin-Mainnet/proof-node/v2/tcp/19451').digest()[:20]
-                sock.sendto(b'GSZKR\x01\x01\x02'+bytes([last])*16+room,('239.255.194.51',19452))
+                room=hashlib.sha256(b'GSZKR/Grin-Mainnet/proof-node/cut-4149868/v2/tcp/19451').digest()[:20]
+                sock.sendto(b'GSZKR\x01\x01\x03'+bytes([last])*16+room,('239.255.194.51',19452))
             wait('peer',ip+':19451')
         wait('peers','online 2')
         others[0].terminate()

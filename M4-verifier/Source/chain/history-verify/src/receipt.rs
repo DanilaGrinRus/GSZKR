@@ -9,6 +9,8 @@ pub(super) const MAX_RECEIPT_BYTES: usize = 2 * 1024 * 1024;
 
 // From the HF1 launch kit. These values are pinned in the CPU verifier and
 // never supplied by the file, the endpoint server or a local configuration.
+pub(super) const CUTOVER_IMAGE: [u8; 32] = [28, 153, 226, 210, 149, 119, 225, 27, 36, 213, 185, 83, 121, 6, 138, 57, 187, 190, 237, 125, 107, 92, 12, 159, 185, 1, 62, 61, 84, 205, 29, 167];
+pub(super) const CUTOVER: u64 = 4_149_868;
 pub(super) const RECURSIVE_IMAGE: [u8; 32] = [
     0x8a, 0x6b, 0x79, 0x79, 0xc2, 0xd2, 0x6e, 0x89, 0x1a, 0x41, 0xc7, 0xfe, 0xd2, 0x54, 0xe5, 0x78,
     0x5f, 0x64, 0x21, 0xe2, 0x1c, 0x40, 0x64, 0x96, 0x26, 0x6e, 0x7b, 0x4e, 0x7c, 0x27, 0x7c, 0xf7,
@@ -43,16 +45,21 @@ pub(super) fn verify(journal: &[u8], proof: &[u8]) -> Result<VerifiedEndpoint, V
         return Err(VerifyError::ReceiptJournal);
     }
     receipt
-        .verify(RECURSIVE_IMAGE)
+        .verify(image_for_height(endpoint.height()))
         .map_err(|_| VerifyError::Proof)?;
     Ok(endpoint)
+}
+
+pub fn image_for_height(height: u64) -> [u8; 32] {
+    if height >= CUTOVER { CUTOVER_IMAGE } else { RECURSIVE_IMAGE }
 }
 
 fn check_journal(journal: &[u8]) -> Result<VerifiedEndpoint, VerifyError> {
     if journal.len() != JOURNAL_LEN || !journal.starts_with(JOURNAL_MAGIC) {
         return Err(VerifyError::Journal);
     }
-    if journal[JOURNAL_MAGIC.len()..GENESIS_OFFSET] != RECURSIVE_IMAGE {
+    let height = u64::from_be_bytes(journal[ENDPOINT_OFFSET..ENDPOINT_OFFSET+8].try_into().unwrap());
+    if journal[JOURNAL_MAGIC.len()..GENESIS_OFFSET] != image_for_height(height) {
         return Err(VerifyError::Image);
     }
     if journal[GENESIS_OFFSET..ENDPOINT_OFFSET] != MAINNET_GENESIS {
@@ -72,6 +79,21 @@ fn check_journal(journal: &[u8]) -> Result<VerifiedEndpoint, VerifyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_downgrade_at_or_after_cutover() {
+        let mut j = [0; JOURNAL_LEN];
+        j[..8].copy_from_slice(JOURNAL_MAGIC);
+        j[40..152].copy_from_slice(&MAINNET_GENESIS);
+        j[152..].copy_from_slice(&HF1_ENDPOINT);
+        for height in [CUTOVER-1,CUTOVER,CUTOVER+1] {
+            j[152..160].copy_from_slice(&height.to_be_bytes());
+            for id in [RECURSIVE_IMAGE,CUTOVER_IMAGE] {
+                j[8..40].copy_from_slice(&id);
+                assert_eq!(check_journal(&j).is_ok(), (height >= CUTOVER) == (id == CUTOVER_IMAGE));
+            }
+        }
+    }
 
     #[test]
     fn the_image_and_entire_genesis_are_pinned() {

@@ -8,7 +8,9 @@ use std::collections::VecDeque;
 pub type Hash = [u8; 32];
 pub const GENESIS: &[u8; 400] = include_bytes!("../assets/mainnet-genesis.bin");
 pub const INITIAL: &[u8; 112] = include_bytes!("../assets/history-genesis-state.bin");
-pub const IMAGE: &str = "8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7";
+pub const CUTOVER: u64 = 4_149_868;
+pub const IMAGE: &str = "1c99e2d29577e11b24d5b95379068a39bbbeed7d6b5c0c9fb9013e3d54cd1da7";
+pub const DEMO_IMAGE: &str = "8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7";
 pub const GEN_HASH: &str = "40adad0aec27797b48840aa9e00472015c21baea118ce7a2ff1a82c0f8f5bf82";
 pub const ANCHORS: &[(usize, &str)] = &[
     (
@@ -127,6 +129,7 @@ impl History {
                 height == self.height() + 1 && h[18..50] == id(self.tip()),
                 "unlinked header"
             );
+            ensure!(num(h, 10) > num(self.tip(), 10), "non-increasing time");
             ensure!(num(h, 226) > self.work(), "non-increasing work");
         }
         ensure!(
@@ -205,9 +208,12 @@ impl History {
         journal.extend(self.summary());
         Ok((input, journal))
     }
+    pub fn image(&self) -> &'static str {
+        if self.height() >= CUTOVER { IMAGE } else { DEMO_IMAGE }
+    }
     pub fn journal(&self) -> Vec<u8> {
         let mut j = b"GRINR01\0".to_vec();
-        j.extend(hex::decode(IMAGE).unwrap());
+        j.extend(hex::decode(self.image()).unwrap());
         j.extend(INITIAL);
         j.extend(self.summary());
         j

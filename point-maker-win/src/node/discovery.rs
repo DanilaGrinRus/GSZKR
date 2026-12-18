@@ -22,8 +22,8 @@ pub(super) const PORT: u16 = 19451;
 pub(super) const HELLO: u8 = 0x45;
 const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 194, 51);
 const UDP: u16 = 19452;
-const MAGIC: &[u8] = b"GSZKR\x01\x01\x02";
-const ROOM: &[u8] = b"GSZKR/Grin-Mainnet/proof-node/v2/tcp/19451";
+const MAGIC: &[u8] = b"GSZKR\x01\x01\x03";
+const ROOM: &[u8] = b"GSZKR/Grin-Mainnet/proof-node/cut-4149868/v2/tcp/19451";
 const MAX: usize = 48;
 
 pub(super) fn instance() -> [u8; 16] {

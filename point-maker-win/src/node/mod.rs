@@ -5,6 +5,8 @@ use grin_kernel_core::Kernels;
 use std::{fs, sync::Arc};
 mod bridge;
 mod discovery;
+#[cfg(all(windows, test))]
+mod cutover_tests;
 mod history51;
 use grin_kernel_verify::node as m5;
 #[path = "../../../M6-rangeproof-proof/Source/verify/src/node.rs"]
@@ -19,7 +21,11 @@ mod wire;
 use service::save;
 
 const LIMIT: usize = 3 * 1024 * 1024;
-const BASE: u64 = 4_149_868;
+const BASE: u64 = CUTOVER;
+pub(super) fn header_programs(root: &Path) -> Result<(Vec<u8>,Vec<u8>)> {
+    let p = proof::Programs::open(root)?;
+    Ok((p.h, p.hj))
+}
 const BASE_WORK: u64 = 2_380_867_795_415_769;
 const BASE_HASH: &str = "0002ffdfdaa5798397117efe944ec90325cbe38b6ef62806868ccf02bea6ec1f";
 
@@ -69,8 +75,8 @@ impl Points {
         let (state, proof) = History::open(&headers)?;
         let join = data(
             tools.parent().unwrap(),
-            "join.elf",
-            "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
+            "node/cut_header.elf",
+            "433196e852c24df1bbce6400c3632139f5fb5cfdbb005860a42ed82e9cc4d1c6",
         )?;
         ensure!(
             hex::encode(risc0_binfmt::compute_image_id(&join)?.as_bytes()) == IMAGE,
@@ -178,6 +184,17 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let p=Points::open(args.get(2).map(Path::new).unwrap_or(&base),tools)?;
             let _server=wire::start(listen,p,None,None)?;
             loop{std::thread::park()}
+        }
+        [op,dev,dir] if op=="migrate" => {
+            ensure!(matches!(dev.as_str(),"cpu"|"cuda"),"device");
+            #[cfg(windows)]
+            let prover={
+                ensure!(cfg!(feature="cuda")== (dev=="cuda"),"device mismatch");
+                risc0_zkvm::LocalProver::new("windows")
+            };
+            #[cfg(target_os="linux")]
+            let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
+            proof::migrate(tools, &programs, &prover, Path::new(dir))?;
         }
         [op,dev,dir,addr,goal] if op=="run"||op=="once"=>{
             ensure!(matches!(dev.as_str(),"cpu"|"cuda"),"device");
