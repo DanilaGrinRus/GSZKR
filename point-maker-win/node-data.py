@@ -1,4 +1,4 @@
-"""Build the public 0.4.5 sidecars. No wallet files, keys, or node configuration."""
+"""Build the public 0.4.6 sidecars. No wallet files, keys, or node configuration."""
 import hashlib
 from pathlib import Path
 import argparse
@@ -10,6 +10,7 @@ def build(root, source):
     for path in (Path(__file__).parent / 'assets' / 'node').iterdir():
         if path.is_file():
             shutil.copyfile(path, dest / path.name)
+    shutil.copytree(Path(__file__).parent / 'assets' / 'legacy', root / 'data' / 'legacy', dirs_exist_ok=True)
     dump = source / 'rangeproofs.dump'
     assert_digest = '4e836c641c2b098b5edb1a23c99b7bf1e4f66c83fe1baed9234e9a08d3ef526d'
     if hashlib.sha256(dump.read_bytes()).hexdigest() != assert_digest:

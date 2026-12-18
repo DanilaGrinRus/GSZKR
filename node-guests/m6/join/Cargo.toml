@@ -1,0 +1,18 @@
+[package]
+name = "grin-rangeproof-join"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "rangeproof_join"
+path = "src/main.rs"
+
+[dependencies]
+risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std"] }
+
+[workspace]
+
+[profile.release]
+lto = true
+opt-level = 3

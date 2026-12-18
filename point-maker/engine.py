@@ -35,6 +35,13 @@ ANCHORS = {
     256:"00001487b438da8f1d6db287b4bdeff1b2d972f851133dd9edc152cc93d0d134",
 }
 PINS = {
+    "tools/make-vectors.py": "b27ba6dd38c10724892594d3a4352f9ef7afa340343503b5d0a8d05d8e7b1da5",
+    "tools/extend-point.py": "2a6494945240aeade5448968d4b8fff28d271553d7712b12af7a753b543112ec",
+    "tools/peer.py": "6f878c65fa0cadc6f33f143509619b037c4e66c42cc8940be888bd5c7ad49a0e",
+    "from-scratch/2-prepare-batches.py": "1b2ac09361147d977ef4a036423cc597878ec5c8129693d9375934a1afb4907a",
+    "from-scratch/common.py": "8cdd6adec9d546802c67cef922ff32ed0a297e23fb0304f83875c78702e27380",
+    "from-scratch/4-pack-point.py": "5f107525fa65526971a8f03fa77bfbaf88c6d07ea1a7560191217cf8b4cdef82",
+
     GENESIS:"af180438aa09aa4071e84ea8428eec07d439ea0354e712874ba22b403e9616aa",
     STATE:"2196ec5231e3a3c3a46b874404050d651426f8086cf608cbaa5a7e3bfbc5eed5",
     "extend":"94eef028494ee902129bc17477c1cd51fdb1bddd16b59a7e1f39859c649b9b7e",
@@ -204,11 +211,22 @@ def make(root,count,device,base):
             if name in TOOLS:
                 path=Path("M3-prover")/path
             path.parent.mkdir(exist_ok=True,parents=True)
-            if z.getinfo(name).file_size>155000000:
-                raise ValueError("oversize payload")
+            limit = 2 * 1024 * 1024 if name in TOOLS else 155000000
+            if name not in PINS or z.getinfo(name).file_size > limit:
+                raise ValueError("unknown or oversize payload")
+            digest = hashlib.sha256()
             with z.open(name) as src,path.open("xb") as dst:
-                shutil.copyfileobj(src,dst,1024*1024)
-            if name in PINS and sha(path.read_bytes())!=PINS[name]:
+                left = limit
+                while True:
+                    chunk = src.read(min(left+1, 1024*1024))
+                    if not chunk:
+                        break
+                    if len(chunk) > left:
+                        raise ValueError("oversize payload")
+                    left -= len(chunk)
+                    digest.update(chunk)
+                    dst.write(chunk)
+            if digest.hexdigest() != PINS[name]:
                 raise ValueError("checksum mismatch "+name)
             if name in (device,"extend","verify"):
                 path.chmod(0o700)

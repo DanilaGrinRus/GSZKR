@@ -3,15 +3,8 @@
 //! WCN Mainnet M5.1. This module authenticates the PMMR history only.
 //! The caller binds the full M3 header and checks the M5 peaks and excess.
 use super::m5::{open_point, KernelPoint};
-use bincode::Options;
 use blake2::{digest::consts::U32, Blake2b, Digest};
-use risc0_zkvm::{InnerReceipt, Receipt};
-use std::io::Cursor;
-
-pub const IMAGE: [u8; 32] = [
-    7, 20, 21, 119, 29, 20, 243, 136, 193, 3, 14, 183, 97, 166, 187, 246, 117, 127, 202, 68, 96,
-    228, 37, 232, 148, 87, 42, 114, 17, 118, 231, 245,
-];
+pub const IMAGE: [u8; 32] = [77, 24, 12, 178, 192, 183, 22, 93, 136, 52, 154, 123, 86, 202, 135, 156, 133, 38, 129, 156, 251, 0, 49, 8, 64, 182, 43, 12, 147, 147, 64, 104];
 const GENESIS: &[u8; 224] = include_bytes!("s0.bin");
 const MAX: usize = 2 << 20;
 pub const LIMIT: usize = 20 + 488 + 2 * MAX;
@@ -30,23 +23,8 @@ pub fn digest(data: &[u8]) -> [u8; 32] {
     Blake2b::<U32>::digest(data).into()
 }
 fn proof(raw: &[u8], j: &[u8]) -> Checked<()> {
-    if raw.len() < 12 || raw[..4] != 1u32.to_le_bytes() {
-        return Err("kind");
-    }
-    let n = u64::from_le_bytes(raw[4..12].try_into().unwrap());
-    if n == 0 || n > ((raw.len() - 12) / 4) as u64 {
-        return Err("seal");
-    }
-    let mut c = Cursor::new(raw);
-    let r: Receipt = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(raw.len() as u64)
-        .deserialize_from(&mut c)
-        .map_err(|_| "encoding")?;
-    if c.position() != raw.len() as u64
-        || !matches!(r.inner, InnerReceipt::Succinct(_))
-        || r.journal.bytes != j
-    {
+    let r = crate::succinct::decode(raw)?;
+    if r.journal.bytes != j {
         return Err("receipt");
     }
     r.verify(IMAGE).map_err(|_| "proof")

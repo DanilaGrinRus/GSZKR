@@ -29,7 +29,7 @@ def run(kit, source):
                     height = row['height']
                     break
             else:
-                raise RuntimeError('loopback server unavailable')
+                raise RuntimeError('loopback server unavailable: '+str(locals().get('row')))
             print('serving', height, flush=True)
             target = Path(temp)/'proofs'
             begin = time.monotonic()

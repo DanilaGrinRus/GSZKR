@@ -53,7 +53,10 @@ fn each_journal_field_is_bound() {
     assert_eq!(proof_error(&flipped(JOURNAL)), Some(VerifyError::Journal));
     assert_eq!(proof_error(&flipped(IMAGE + 5)), Some(VerifyError::Image));
     assert_eq!(proof_error(&flipped(GENESIS + 40)), Some(VerifyError::Genesis));
-    for field in [0, 8, 40, 48, 80, 111] {
+    // Changing the high byte crosses the cutover and fails the image gate.
+    assert_eq!(proof_error(&flipped(ENDPOINT)), Some(VerifyError::Image));
+    // Changing the low byte keeps the correct image and fails journal binding.
+    for field in [7, 8, 40, 48, 80, 111] {
         assert_eq!(
             proof_error(&flipped(ENDPOINT + field)),
             Some(VerifyError::ReceiptJournal),

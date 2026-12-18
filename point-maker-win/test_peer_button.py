@@ -25,10 +25,14 @@ def run(kit, source):
         def reader():
             for row in node.stdout: messages.put(row.strip())
         threading.Thread(target=reader,daemon=True).start()
+        failures=[]
         def wait(name, text=''):
             end=time.monotonic()+(60 if text=='online 0' else 25)
             while time.monotonic()<end:
                 line=messages.get(timeout=max(.1,end-time.monotonic()))
+                if line.startswith('peer_failed\t'):
+                    failures.append(line)
+                    print('Observed',line,flush=True)
                 if line.startswith(name+'\t') and text in line:
                     print('PASS',name,text,flush=True)
                     return
@@ -47,17 +51,19 @@ def run(kit, source):
                 sock.bind((ip,0))
                 sock.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_IF,socket.inet_aton('127.0.0.1'))
                 sock.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_TTL,0)
-                room=hashlib.sha256(b'GSZKR/Grin-Mainnet/proof-node/v2/tcp/19451').digest()[:20]
-                sock.sendto(b'GSZKR\x01\x01\x02'+bytes([last])*16+room,('239.255.194.51',19452))
+                room=hashlib.sha256(b'GSZKR/Grin-Mainnet/proof-node/cut-4149868/v2/tcp/19451').digest()[:20]
+                sock.sendto(b'GSZKR\x01\x01\x03'+bytes([last])*16+room,('239.255.194.51',19452))
             wait('peer',ip+':19451')
         wait('peers','online 2')
         others[0].terminate()
         others[0].wait(timeout=5)
         node.stdin.write('receive\n')
         node.stdin.flush()
-        wait('peer_failed','127.0.0.2:19451')
+        # Discovery shuffles sources. The healthy peer may be tried first.
         wait('received','127.0.0.3:19451')
         wait('receive_end','Saved separately')
+        assert len(failures)<=1 and all('127.0.0.2:19451' in msg for msg in failures)
+        print('PASS failover' if failures else 'PASS healthy peer selected first')
         folder,=Path(directory).glob('Received-*')
         for ext in ['gsz','gskpoint','gsk51','gsrpoint']:
             file,=folder.glob('*.'+ext)

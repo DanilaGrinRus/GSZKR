@@ -88,7 +88,11 @@ impl Header {
     }
 
     fn timestamp(&self) -> u64 {
-        u64_at(&self.wire, 10)
+        // Grin 5.5.2 reads a signed i64 limited to Chrono dates. Mainnet
+        // genesis is positive and every successor must be strictly later.
+        let time = u64_at(&self.wire, 10);
+        assert!(time <= 8_210_266_790_400, "timestamp outside Grin bounds");
+        time
     }
 
     fn total_work(&self) -> u64 {
@@ -211,7 +215,7 @@ impl State {
             },
         );
         let elapsed = latest.time - oldest_time;
-        let adjusted = ((elapsed + 7_200) / 3).clamp(1_800, 7_200);
+        let adjusted = (elapsed.checked_add(7_200).expect("elapsed") / 3).clamp(1_800, 7_200);
         let target = 90 - height / 11_648;
         let target_count = 60 * target;
         let adjusted_count = ((100 * secondary + 12 * target_count) / 13)

@@ -5,8 +5,11 @@ use grin_kernel_core::Kernels;
 use std::{fs, sync::Arc};
 mod bridge;
 mod discovery;
+#[cfg(all(windows, test))]
+mod cutover_tests;
 mod history51;
-mod m5;
+use grin_kernel_verify::node as m5;
+#[path = "../../../M6-rangeproof-proof/Source/verify/src/node.rs"]
 mod m6;
 mod proof;
 mod ranges;
@@ -18,8 +21,32 @@ mod wire;
 use service::save;
 
 const LIMIT: usize = 3 * 1024 * 1024;
-const BASE: u64 = 4_149_868;
+const BASE: u64 = CUTOVER;
+pub(super) fn header_programs(root: &Path) -> Result<(Vec<u8>,Vec<u8>)> {
+    let p = proof::Programs::open(root)?;
+    Ok((p.h, p.hj))
+}
+const BASE_WORK: u64 = 2_380_867_795_415_769;
 const BASE_HASH: &str = "0002ffdfdaa5798397117efe944ec90325cbe38b6ef62806868ccf02bea6ec1f";
+
+// A work floor is a sanity bound, not proof of ancestry. The network
+// client only saves a verified candidate. Activation needs the local chain.
+fn boundary(height: u64, hash: &[u8], work: u64) -> bool {
+    if height == BASE {
+        return work == BASE_WORK && hex::encode(hash) == BASE_HASH;
+    }
+    height > BASE && work > BASE_WORK
+}
+
+#[test]
+fn mainnet_floor_is_strict() {
+    let hash = hex::decode(BASE_HASH).unwrap();
+    assert!(boundary(BASE,&hash,BASE_WORK));
+    assert!(!boundary(BASE,&[0;32],BASE_WORK));
+    assert!(!boundary(BASE-1,&hash,BASE_WORK+1));
+    assert!(!boundary(BASE+1,&hash,BASE_WORK));
+    assert!(boundary(BASE+1,&hash,BASE_WORK+1));
+}
 
 struct Points {
     headers: Vec<u8>,
@@ -48,8 +75,8 @@ impl Points {
         let (state, proof) = History::open(&headers)?;
         let join = data(
             tools.parent().unwrap(),
-            "join.elf",
-            "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
+            "node/cut_header.elf",
+            "433196e852c24df1bbce6400c3632139f5fb5cfdbb005860a42ed82e9cc4d1c6",
         )?;
         ensure!(
             hex::encode(risc0_binfmt::compute_image_id(&join)?.as_bytes()) == IMAGE,
@@ -59,7 +86,7 @@ impl Points {
         load_proof(proof, &state.journal(), &join)?;
         let h = state.tip();
         ensure!(
-            state.height() >= BASE && (state.height() != BASE || hex::encode(id(h)) == BASE_HASH),
+            boundary(state.height(), &id(h), state.work()) && state.agrees_with(BASE, BASE_HASH, BASE_WORK),
             "Mainnet boundary"
         );
         ensure!(
@@ -157,6 +184,17 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let p=Points::open(args.get(2).map(Path::new).unwrap_or(&base),tools)?;
             let _server=wire::start(listen,p,None,None)?;
             loop{std::thread::park()}
+        }
+        [op,dev,dir] if op=="migrate" => {
+            ensure!(matches!(dev.as_str(),"cpu"|"cuda"),"device");
+            #[cfg(windows)]
+            let prover={
+                ensure!(cfg!(feature="cuda")== (dev=="cuda"),"device mismatch");
+                risc0_zkvm::LocalProver::new("windows")
+            };
+            #[cfg(target_os="linux")]
+            let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
+            proof::migrate(tools, &programs, &prover, Path::new(dir))?;
         }
         [op,dev,dir,addr,goal] if op=="run"||op=="once"=>{
             ensure!(matches!(dev.as_str(),"cpu"|"cuda"),"device");

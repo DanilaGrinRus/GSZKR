@@ -25,7 +25,14 @@ rustup toolchain link grin-history-197 "$toolchain" >/dev/null
 # 2. Dependencies at the locked versions. Their paths end up in the program
 #    (panic locations), so they are remapped to the paths of the original build.
 vendor="$work/vendor"
-guest="$root/Source/header-proof-bench/guest"
+# Reproduce the original pinned images. The bounded-time revision has
+# different IDs. See node-guests/reproduce.sh for both revisions.
+guest="$work/pinned/header-proof-bench/guest"
+mkdir -p "$work/pinned"
+cp -r "$root/Source"/{vendor,research-genesis-receipt} "$work/pinned/"
+mkdir -p "$guest"
+cp -r "$root/Source/header-proof-bench/guest/." "$guest/"
+cp "$guest/src/bin/history_batch.rs.v1" "$guest/src/bin/history_batch.rs"
 if [ ! -d "$vendor" ]; then
     (cd "$guest" && cargo vendor --locked --versioned-dirs "$vendor" >/dev/null 2>&1)
 fi
