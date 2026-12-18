@@ -1,5 +1,7 @@
 """Check an existing incremental generation, its old bits, and both GSZKR protocols."""
 import argparse
+import hashlib
+import struct
 from pathlib import Path
 import json
 import os
@@ -69,6 +71,17 @@ def run():
                         legacy=base if v1==4149868 else stem(v1)
                         tag1=receive(port,legacy,v1,None)
                         tag2=receive(port,latest,h,None,V2)
+                        assert row["boundary"]
+                        # Restored producer can also serve right siblings for the base M6.
+                        count = 9444505
+                        coords = struct.pack(">5Q", count, count-1, count+1, count-1, count+1)
+                        suffix = tag2 + bytes([1])*32 + coords
+                        reply = query(port, 0x62, suffix, V2)
+                        assert len(reply) == 103 and reply[:7] == V2 + bytes([0xe2])
+                        assert reply[7:39] == hashlib.sha256(V2+bytes([0x62])+suffix).digest()
+                        assert hashlib.sha256(reply[39:]).hexdigest() == (
+                            "e69a6bbf7e0ebabcb6df09952771c80106fcca4d4e84e042cf1db06c2b2a2eff")
+                        print("PASS restored run mode serves the base boundary")
                         assert tag1!=tag2 and not query(port,6,tag2) and not query(port,6,tag1,V2)
                         for worker,op,src in [(exe,'receive',latest),(exe,'receive-v1',legacy)]:
                             dst=folder/op

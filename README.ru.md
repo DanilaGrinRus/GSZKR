@@ -1,5 +1,13 @@
 # GSZKR — ZK-доказательство истории заголовков Grin
 
+## Point Maker 0.4.8 · восстановление границы PMMR
+
+[Выпуск 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-SHA256SUMS.txt)
+
+Если пир Grin свернул потраченные выходы по обе стороны старой точки M6, узел GSZKR с журналом изменений может отдать недостающие хеши. Клиент должен проверить их по данным PIBD. Сохраните рабочую папку узла с файлами `changes.bin` и `changes.sha256`. Комплекты 0.4.6 и 0.4.7 совместимы.
+
+[Инструкция](point-maker-win/GUIDE-0.4.8.md) · [GSZKR v2](point-maker-win/NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Испытания](point-maker-win/TEST-0.4.8-RU.md) · [Материалы испытаний](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip)
+
 ## Point Maker 0.4.7 · PIBD в Mainnet и поиск пиров
 
 [Выпуск 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)

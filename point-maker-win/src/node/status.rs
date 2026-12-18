@@ -144,6 +144,17 @@ pub(crate) fn line(name: &str, v: &Value, ru: bool) -> Option<String> {
             l("осталось выходов", "remaining outputs"),
             v["remaining_outputs"]
         ),
+        "boundary_index" => format!(
+            "PMMR   ·   {} [{}..{})",
+            l("хеши для границ", "boundary hashes"),
+            v["first"],
+            v["end"]
+        ),
+        "boundary_unavailable" => l(
+            "Хеши границ PMMR недоступны. Проверьте журнал изменений узла.",
+            "PMMR boundary hashes unavailable. Check the node change log.",
+        )
+        .into(),
         "sent" => format!(
             "{} {}   ·   {height}   ·   {} {}",
             l("Отдано", "Sent"),
@@ -152,6 +163,7 @@ pub(crate) fn line(name: &str, v: &Value, ru: bool) -> Option<String> {
                 3 => "M3",
                 5 => "M5",
                 0x51 => "M5.1",
+                0x62 => l("хеши границы PMMR", "PMMR boundary hashes"),
                 _ => "M6",
             },
             v["bytes"],

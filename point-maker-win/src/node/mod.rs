@@ -3,6 +3,7 @@
 use super::*;
 use grin_kernel_core::Kernels;
 use std::{fs, sync::Arc};
+mod boundary;
 mod bridge;
 mod discovery;
 #[cfg(all(windows, test))]
@@ -180,9 +181,15 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         [op,scope] if op=="find"=>discovery::find(scope,None,tools)?,
         [op,scope,out] if op=="receive" && matches!(scope.as_str(),"lan"|"internet"|"local")=>discovery::find(scope,Some(Path::new(out)),tools)?,
         [op,addr,out] if op=="receive" || op=="receive-v1"=>wire::receive(addr.parse()?,Path::new(out),tools,op=="receive-v1")?,
+        [op,addr,n,lo,so,lr,sr,ctx] if op=="boundary"=>{
+            let cut=boundary::Cut {n:n.parse()?,spans:[(lo.parse()?,so.parse()?),(lr.parse()?,sr.parse()?)]};
+            wire::get_boundary(addr.parse()?,cut,&hex::decode(ctx)?)?;
+        }
         [op,listen,..] if op=="serve" && args.len()<=3=>{
-            let p=Points::open(args.get(2).map(Path::new).unwrap_or(&base),tools)?;
-            let _server=wire::start(listen,p,None,None)?;
+            let prefix=args.get(2).map(Path::new).unwrap_or(&base);
+            let p=Points::open(prefix,tools)?;
+            let index=service::adjacent(prefix,&base,tools,&p);
+            let _server=wire::start(listen,p,None,None,index)?;
             loop{std::thread::park()}
         }
         [op,dev,dir] if op=="migrate" => {
@@ -207,7 +214,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
             return service::run(tools,&programs,&prover,Path::new(dir),addr,goal,op=="once");
         }
-        _=>anyhow::bail!("--node check STEM | inventory | sample | preview N | find lan|internet|local | receive ADDRESS|lan|internet|local NEW_DIRECTORY | receive-v1 ADDRESS NEW_DIRECTORY | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
+        _=>anyhow::bail!("--node check STEM | inventory | sample | preview N | find lan|internet|local | receive ADDRESS|lan|internet|local NEW_DIRECTORY | receive-v1 ADDRESS NEW_DIRECTORY | boundary ADDRESS N LO SO LR SR CONTEXT_HEX | serve ADDRESS [STEM] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT")
     }
     Ok(())
 }
