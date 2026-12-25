@@ -6,8 +6,8 @@ One place for the three programs that make the files ("points") a node of the
 | Receipt | What it stands for | Tools | State |
 |---|---|---|---|
 | headers | every header from genesis: proof of work, difficulty, links ([grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96)) | `M2-programs`, `M3-prover` | a Mainnet receipt exists (height 4 134 220); extending it was done once |
-| kernels | every kernel from the first: signature, MMR, sum of excesses | `M5-kernel-proof` | experimental; no Mainnet receipt yet |
-| range proofs | every unspent output's range proof, and the output and range proof MMRs | `M6-rangeproof-proof` | experimental; no Mainnet receipt yet |
+| kernels | every kernel from the first: signature, MMR, sum of excesses | `M5-kernel-proof` | experimental; [Point Maker](../point-maker-win/README.md) makes Mainnet receipts |
+| range proofs | every unspent output's range proof, and the output and range proof MMRs | `M6-rangeproof-proof` | experimental; [Point Maker](../point-maker-win/README.md) makes Mainnet receipts |
 
 This folder adds what was missing to use them together: one build script, a switch between provers
 (NVIDIA, processor, an experiment for AMD), a short test, the pinned programs, and this page with every

@@ -67,7 +67,7 @@ Windows использует ярлык GSZKR Point Maker.lnk в папке ав
 
 **Start node at sign-in** is off by default. Choose network and device before checking it. Internet mode requires separate consent. At the next desktop sign-in the normal visible update and share window opens. Windows uses a current-user Startup shortcut. Linux uses XDG desktop autostart. Uncheck to remove the entry. Uncheck before moving the program, or uncheck and recheck to change the saved options. Stop only ends the current session.
 
-**Updates and compatibility.** The bundled proofs start at 4,149,868. The update target is the Grin peer median minus 2,880 rounded down to a multiple of 720. The manual 5,100-block suggestion is separate. GSZKR v2 supports incremental M6. Older v1 clients get the last compatible set in run mode. Retain changes.bin and changes.sha256 for continuation. A received set alone can be served but cannot resume proving. See [earlier timing scenarios](ESTIMATES-0.4.4.md#english). This is an unsigned experimental kit.
+**Updates and compatibility.** The bundled proofs start at 4,149,868. The update target is the Grin peer median minus 2,880 rounded down to a multiple of 720. The manual 5,100-block suggestion is separate. GSZKR v2 supports incremental M6. Older v1 clients get the last compatible set in run mode. Retain changes.bin and changes.sha256 for continuation. A received set alone can be served but cannot resume proving. See [earlier timing scenarios](../ESTIMATES-0.4.4.md#english). This is an unsigned experimental kit.
 
 ## CLI
 

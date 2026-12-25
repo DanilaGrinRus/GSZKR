@@ -1,6 +1,6 @@
 # GSZKR Point Maker 0.4.4 · Grin Mainnet
 
-[English](#english) · [Журнал испытаний](TEST-0.4.4-RU.md)
+[English](#english) · [Журнал испытаний](../TEST-0.4.4-RU.md)
 
 ## Что изменилось в 0.4.4
 
@@ -10,7 +10,7 @@
 
 ## Запуск узла
 
-После распаковки запустите программу и нажмите **«Обновлять и раздавать»**. При каждом запуске узел нужно включить вручную. Он проверяет последний полный комплект и отвечает на запросы по адресу, указанному в окне. Пока идёт расчёт, остаётся доступен предыдущий набор. После проверки нового комплекта узел переключает раздачу и через 10 минут снова проверяет цель. Закрытие окна узла останавливает работу. [Оценки времени для RTX 4070](ESTIMATES-0.4.4.md)
+После распаковки запустите программу и нажмите **«Обновлять и раздавать»**. При каждом запуске узел нужно включить вручную. Он проверяет последний полный комплект и отвечает на запросы по адресу, указанному в окне. Пока идёт расчёт, остаётся доступен предыдущий набор. После проверки нового комплекта узел переключает раздачу и через 10 минут снова проверяет цель. Закрытие окна узла останавливает работу. [Оценки времени для RTX 4070](../ESTIMATES-0.4.4.md)
 
 1. Распакуйте архив полностью. Оставьте рядом с программой папки **data**, **runtime** и **licenses**. В Windows x64 откройте **GSZKR-Point-Maker.exe**. В Linux x64 запустите **./GSZKR-Point-Maker**. Для окна нужны .NET Framework 4.8 или GTK 3 соответственно.
 2. Нажмите **«Обновлять и раздавать»** вверху. Никакие файлы выбирать не нужно. Поля ручного режима ниже не задают высоту узла. Действует только выбор вычислителя. Авто выбирает CUDA на устройстве 0 с compute capability 8.9, иначе CPU. На CPU расчёт может идти очень долго. Оставьте запас места для сохранённых поколений и кеша.
@@ -56,7 +56,7 @@
 
 ## English
 
-Extract the archive, launch the app and click **Update and share** each time you start it. The node verifies the last complete set and serves it on request while proving. It switches to the new set after verification and checks the target again after ten minutes. Closing the node window stops the service. [RTX 4070 estimates](ESTIMATES-0.4.4.md#english)
+Extract the archive, launch the app and click **Update and share** each time you start it. The node verifies the last complete set and serves it on request while proving. It switches to the new set after verification and checks the target again after ten minutes. Closing the node window stops the service. [RTX 4070 estimates](../ESTIMATES-0.4.4.md#english)
 
 **New in 0.4.4.** M6 now proves that old live bits can only be cleared, then verifies new records with the original guest. The transition receipt uses its own pinned image. The app shows two heights. GSZKR v2 clients get the latest complete set. Current GrinSight and GSZKR 0.4.3 clients see the most recent compatible v1 set, which may be older. A GrinSight update is needed to consume v2. Do not manually replace v1 points. Branch selection, chain validation, sums and wallet scanning still apply.
 
