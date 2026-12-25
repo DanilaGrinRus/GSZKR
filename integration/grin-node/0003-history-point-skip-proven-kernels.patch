@@ -1,5 +1,5 @@
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index c03b0ce..43685f5 100644
+index c03b0ce..b7c8a8d 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -161,6 +161,9 @@ pub struct Chain {
@@ -151,7 +151,23 @@ index c03b0ce..43685f5 100644
  		Ok(())
  	}
  
-@@ -1037,6 +1106,15 @@ impl Chain {
+@@ -935,6 +1004,7 @@ impl Chain {
+ 	/// the required indexes for a consumer to rewind to a consistent state
+ 	/// at the provided block hash.
+ 	pub fn txhashset_read(&self, h: Hash) -> Result<(u64, u64, File), Error> {
++		self.require_whole_kernel_history("serve a txhashset archive")?;
+ 		// now we want to rewind the txhashset extension and
+ 		// sync a "rewound" copy of the leaf_set files to disk
+ 		// so we can send these across as part of the zip file.
+@@ -966,6 +1036,7 @@ impl Chain {
+ 	/// Caller should verify a peer segment request is valid before calling this for example.
+ 	///
+ 	pub fn segmenter(&self) -> Result<Segmenter, Error> {
++		self.require_whole_kernel_history("serve state segments")?;
+ 		// The archive header corresponds to the data we will segment.
+ 		let archive_header = &self.txhashset_archive_header()?;
+ 
+@@ -1037,6 +1108,15 @@ impl Chain {
  	/// PIBD segments of the three PMMR trees + Bitmap PMMR
  	/// header should be the same header as selected for the txhashset.zip archive
  	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
@@ -167,7 +183,7 @@ index c03b0ce..43685f5 100644
  		debug!(
  			"init_desegmenter: initializing new desegmenter for {} at {}",
  			header.hash(),
-@@ -1050,9 +1128,20 @@ impl Chain {
+@@ -1050,9 +1130,32 @@ impl Chain {
  			self.genesis.header.clone(),
  			self.store.clone(),
  			self.header_floor,
@@ -180,6 +196,18 @@ index c03b0ce..43685f5 100644
 +		self.kernel_seed.is_some()
 +	}
 +
++	/// Refuse what a node started from a kernel receipt cannot do.
++	fn require_whole_kernel_history(&self, action: &str) -> Result<(), Error> {
++		if self.has_kernel_seed() {
++			return Err(Error::Other(format!(
++				"cannot {}: the kernels up to height {} are held as a receipt",
++				action,
++				self.kernel_floor()
++			)));
++		}
++		Ok(())
++	}
++
 +	/// The lowest height the seeded kernel MMR can rewind to, or zero.
 +	fn kernel_floor(&self) -> u64 {
 +		self.kernel_seed.as_ref().map(|(_, h)| *h).unwrap_or(0)
@@ -188,7 +216,7 @@ index c03b0ce..43685f5 100644
  	/// To support the ability to download the txhashset from multiple peers in parallel,
  	/// the peers must all agree on the exact binary representation of the txhashset.
  	/// This means compacting and rewinding to the exact same header.
-@@ -1102,7 +1191,7 @@ impl Chain {
+@@ -1102,7 +1205,7 @@ impl Chain {
  		// A node that started from a history point holds no headers below its
  		// floor, so the kernel root can be checked for every header above it only.
  		// Below the floor the kernel MMR is bound by the root in the floor header.
@@ -197,7 +225,19 @@ index c03b0ce..43685f5 100644
  		txhashset::rewindable_kernel_view(txhashset, |view, batch| {
  			while current.height > floor {
  				view.rewind(&current)?;
-@@ -1951,3 +2040,19 @@ fn setup_head(
+@@ -1194,6 +1297,11 @@ impl Chain {
+ 		txhashset_data: File,
+ 		status: &dyn TxHashsetWriteStatus,
+ 	) -> Result<bool, Error> {
++		// The archive would replace the seeded kernel MMR with a whole one while
++		// the marker and the receipt's sum stay on disk. The next start would
++		// then count the kernels below the receipt twice.
++		self.require_whole_kernel_history("replace the state with a txhashset archive")?;
++
+ 		status.on_setup(None, None, None, None);
+ 
+ 		// Initial check whether this txhashset is needed or not
+@@ -1951,3 +2059,19 @@ fn setup_head(
  	batch.commit()?;
  	Ok(())
  }
@@ -586,7 +626,7 @@ index 460fa51..31f2bbc 100644
  	fn apply_kernel(&mut self, kernel: &TxKernel) -> Result<u64, Error> {
  		let pos = self.kernel_pmmr.push(kernel).map_err(Error::TxHashSetErr)?;
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
-index 84ca1e9..b78aee1 100644
+index 84ca1e9..c6d6df3 100644
 --- a/chain/tests/history_point.rs
 +++ b/chain/tests/history_point.rs
 @@ -45,9 +45,84 @@ fn start_with_kernels(
@@ -674,7 +714,7 @@ index 84ca1e9..b78aee1 100644
  #[test]
  fn a_node_starts_from_a_history_point() {
  	let Ok(path) = env::var("GRIN_HISTORY_POINT") else {
-@@ -149,4 +224,36 @@ fn matching_kernel_point_and_restart() {
+@@ -149,4 +224,58 @@ fn matching_kernel_point_and_restart() {
  		let tmp = tempfile::tempdir().unwrap();
  		assert!(start_with_kernels(tmp.path().to_str().unwrap(), Some(&point), Some(&bad)).is_err());
  	}
@@ -710,6 +750,28 @@ index 84ca1e9..b78aee1 100644
 +	let chain = start(dir, None).unwrap();
 +	assert_eq!(chain.has_kernel_seed(), expected_seed);
 +	assert!(chain.header_floor() > 0);
++
++	// Without the old kernels the node serves no state and takes no archive.
++	if expected_seed {
++		let held = "are held as a receipt";
++		let tip = chain.header_head().unwrap().hash();
++		let archive = tempfile::tempfile().unwrap();
++		let errors = [
++			chain.txhashset_read(tip).err(),
++			chain.segmenter().err(),
++			chain
++				.txhashset_write(tip, archive, &grin_chain::types::NoStatus)
++				.err(),
++		];
++		for error in errors {
++			let error = error.expect("a seeded node must refuse").to_string();
++			assert!(error.contains(held), "{}", error);
++		}
++		drop(chain);
++		// The refusal left the seed as it was.
++		let chain = start(dir, None).unwrap();
++		assert!(chain.has_kernel_seed());
++	}
  }
 diff --git a/doc/history_point.md b/doc/history_point.md
 index b3ca70b..91cb56a 100644
@@ -771,10 +833,10 @@ index 42dfc88..2ffe45c 100644
  			pool_config: pool::PoolConfig::default(),
  			skip_sync_wait: Some(false),
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index 4046e86..ba54528 100644
+index 4046e86..b3b7721 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
-@@ -81,19 +81,25 @@ pub struct Server {
+@@ -81,19 +81,33 @@ pub struct Server {
  
  // The database may have been bootstrapped by an earlier process, or may
  // have ignored the configured point. Advertise the history we actually hold.
@@ -784,7 +846,12 @@ index 4046e86..ba54528 100644
  		caps.remove(Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST);
  	}
 +	if seeded {
-+		caps.remove(Capabilities::PIBD_HIST_1 | Capabilities::TXHASHSET_HIST | Capabilities::BLOCK_HIST);
++		caps.remove(
++			Capabilities::PIBD_HIST
++				| Capabilities::PIBD_HIST_1
++				| Capabilities::TXHASHSET_HIST
++				| Capabilities::BLOCK_HIST,
++		);
 +	}
  	caps
  }
@@ -797,13 +864,16 @@ index 4046e86..ba54528 100644
 +	assert_eq!(history_capabilities(archive, 0, false), archive);
 +	let sparse = history_capabilities(archive, 1, false);
  	assert_eq!(sparse, archive - (Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST));
-+	let missing = Capabilities::PIBD_HIST_1 | Capabilities::TXHASHSET_HIST | Capabilities::BLOCK_HIST;
++	let missing = Capabilities::PIBD_HIST
++		| Capabilities::PIBD_HIST_1
++		| Capabilities::TXHASHSET_HIST
++		| Capabilities::BLOCK_HIST;
 +	assert_eq!(history_capabilities(archive, 0, true), archive - missing);
 +	assert_eq!(history_capabilities(archive, 1, true), sparse - missing);
  }
  
  impl Server {
-@@ -237,6 +243,7 @@ impl Server {
+@@ -237,6 +251,7 @@ impl Server {
  			Some(db_migration_prog_tx),
  			history_point.as_deref(),
  			kernel_point.as_deref(),
@@ -811,7 +881,7 @@ index 4046e86..ba54528 100644
  		)?);
  
  		pool_adapter.set_chain(shared_chain.clone());
-@@ -256,7 +263,11 @@ impl Server {
+@@ -256,7 +271,11 @@ impl Server {
  		} else {
  			Capabilities::default()
  		};
@@ -824,3 +894,25 @@ index 4046e86..ba54528 100644
  		debug!("Capabilities: {:?}", capabilities);
  
  		if let Some(ref server_tx) = server_tx {
+diff --git a/servers/src/grin/sync/state_sync.rs b/servers/src/grin/sync/state_sync.rs
+index b3346a5..1f24c13 100644
+--- a/servers/src/grin/sync/state_sync.rs
++++ b/servers/src/grin/sync/state_sync.rs
+@@ -474,6 +474,17 @@ impl StateSync {
+ 					+ Duration::seconds(pibd_params::TXHASHSET_ZIP_FALLBACK_TIME_SECS)
+ 					< Utc::now()
+ 				{
++					// The archive cannot replace a kernel MMR that starts from a
++					// receipt. Wait for PIBD peers, and try the blocked ones again.
++					if self.chain.has_kernel_seed() {
++						warn!(
++							"state_sync: no PIBD-enabled max-difficulty peers for {} seconds; this node started from a kernel receipt and keeps waiting for them",
++							pibd_params::TXHASHSET_ZIP_FALLBACK_TIME_SECS
++						);
++						let _ = self.peers.unblock_peers();
++						self.set_earliest_zero_pibd_peer_time(None);
++						return false;
++					}
+ 					info!(
+ 						"state_sync: PIBD aborted for archive header {} at height {}; no PIBD-enabled max-difficulty peers for {} seconds, falling back to TxHashset.zip download",
+ 						archive_header.hash(),

@@ -2,6 +2,8 @@
 
 > **10 December 2026.** The node work goes on in the branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): one patch with what these three do, plus the state modes, the node's own anchor, a range proof receipt and a kernel receipt without a history point, and the wallet next to it. The historical measurements below predate the 0.4.7 capability fixes.
 
+**Variant 3 after 0.4.8** ([issue #2](https://github.com/DanilaGrinRus/GSZKR/issues/2)). A node that started from a kernel receipt no longer falls back to `txhashset.zip`: it waits for PIBD peers and refuses to replace its state with the archive. Before, the next start counted the kernels below the receipt twice and chain validation failed. The node also drops the legacy PIBD_HIST flag and refuses to serve a state archive or segments. If an earlier build has already switched to the archive, start again from an empty database.
+
 **0.4.7.** The node reads the header floor from the opened database, including on restart. With a nonzero floor it drops HEADER_HIST and BLOCK_HIST. Variant 3 also drops PIBD_HIST_1, TXHASHSET_HIST and BLOCK_HIST when it uses a seeded kernel MMR. A receipt alone does not imply missing data. Build each variant in its own Cargo target to avoid stale artifacts from other variants.
 
 Three patches for the Grin node, to be applied in order. Each one is a
