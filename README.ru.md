@@ -2,7 +2,7 @@
 
 Один файл размером около 250 КБ показывает, что все заголовки Grin Mainnet от первого блока до выбранного соответствуют правилам, включая доказательство работы. Кошелёк или нода проверяет его примерно за 20 мс и не скачивает 1,7 ГБ заголовков. Ещё два доказательства относятся к ядрам транзакций и range proofs. Формат доказательства заголовков предложен в [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96).
 
-[English](README.md) · [Скачать Point Maker 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Проверить доказательство](#проверить-доказательство) · [Что не сделано](#что-не-сделано)
+[English](README.md) · [Скачать Point Maker 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Проверить доказательство](#проверить-доказательство) · [Что не сделано](#что-не-сделано)
 
 **Проект экспериментальный.** Полной независимой проверки программ доказательства не было. Кошелёк и ключи здесь нигде не нужны.
 
@@ -26,7 +26,7 @@
 | Что нужно | Куда идти |
 |---|---|
 | Проверить доказательство | [ниже](#проверить-доказательство) |
-| Создавать точки и делиться ими | [Point Maker 0.4.8](point-maker-win/README.md), программа для Windows и Linux · [инструкция](point-maker-win/GUIDE-0.4.8.md) |
+| Создавать точки и делиться ими | [Point Maker 0.4.9](point-maker-win/README.md), программа для Windows и Linux · [инструкция](point-maker-win/GUIDE-0.4.9.md) |
 | Запустить ноду Grin от точки | [`integration/grin-node`](integration/grin-node/README.ru.md) · [отчёт о синхронизации в Mainnet](point-maker-win/PIBD-0.4.7.md#результат-на-mainnet) |
 | Встроить проверку в свою программу | [`M4-verifier`](M4-verifier/README.md) |
 | Перенести точку на более свежую высоту | [КАК-ПРОДЛИТЬ-ТОЧКУ.md](КАК-ПРОДЛИТЬ-ТОЧКУ.md) |
@@ -74,7 +74,7 @@ python3 from-scratch/selftest.py          # ALL PASS
 
 ## Что проверили другие
 
-[whiteblackman](https://github.com/DanilaGrinRus/GSZKR/issues/2) разобрал выпуски с 0.4.5 по 0.4.8. Для 0.4.6 были пересобраны байт в байт все 13 программ, совпали все 14 идентификаторов, проверены ещё 5 100 заголовков из трёх независимых источников. Найденные ошибки и ответы на них — в том же обсуждении.
+[whiteblackman](https://github.com/DanilaGrinRus/GSZKR/issues/2) разобрал выпуски с 0.4.5 по 0.4.8. Для 0.4.6 были пересобраны байт в байт все 13 программ, совпали все 14 идентификаторов, проверены ещё 5 100 заголовков из трёх независимых источников. Найденные ошибки и ответы на них — в том же обсуждении. Ещё пять, найденных в 0.4.8, разобраны в [обращении 4](https://github.com/DanilaGrinRus/GSZKR/issues/4) и исправлены в 0.4.9.
 
 ## Что не сделано
 
@@ -87,7 +87,7 @@ python3 from-scratch/selftest.py          # ALL PASS
 
 ## Прежние версии
 
-Все версии лежат на [странице выпусков](https://github.com/DanilaGrinRus/GSZKR/releases). Инструкции и журналы испытаний 0.4.2–0.4.7 — в [`point-maker-win/archive`](point-maker-win/archive/README.md).
+Все версии лежат на [странице выпусков](https://github.com/DanilaGrinRus/GSZKR/releases). Инструкции и журналы испытаний 0.4.2–0.4.8 — в [`point-maker-win/archive`](point-maker-win/archive/README.md).
 
 ## Лицензия
 

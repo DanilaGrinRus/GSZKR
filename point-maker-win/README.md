@@ -1,14 +1,16 @@
-# GSZKR Point Maker 0.4.8 · Grin Mainnet
+# GSZKR Point Maker 0.4.9 · Grin Mainnet
 
-## Point Maker 0.4.8 · pruned PMMR boundaries
+## Point Maker 0.4.9 · fixes from issue #4
 
-[Release 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-SHA256SUMS.txt)
+[Release 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-SHA256SUMS.txt)
 
-When a Grin peer prunes a spent subtree across an older M6 checkpoint, a GSZKR producer can supply the missing hashes. The receiving client must verify them against authenticated PIBD data. Keep the node directory, including `changes.bin` and `changes.sha256`. Existing 0.4.6 and 0.4.7 sets remain compatible.
+This release refuses blocks dated in the future, survives damaged proof files and no longer retries a step that can never succeed. The proof programs and formats are those of 0.4.6 to 0.4.8. The computer clock has to be right. Found by whiteblackman, see [issue #4](https://github.com/DanilaGrinRus/GSZKR/issues/4).
 
-[Guide](GUIDE-0.4.8.md#english) · [GSZKR v2](NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.8-RU.md) · [Test data](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip)
+A producer can still supply PMMR hashes for older M6 checkpoints, as added in 0.4.8. Keep the node directory, including `changes.bin` and `changes.sha256`.
 
-Upgrading from 0.4.5 or earlier: extract the full kit into a new folder and use the migrated base included in it. Sets of 0.4.6 and 0.4.7 need no migration. [Earlier versions](archive/README.md)
+[Guide](GUIDE-0.4.9.md#english) · [GSZKR v2](NODE-INPUTS-0.4.9.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.9-RU.md) · [Test data](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-evidence.zip)
+
+Upgrading from 0.4.5 or earlier: extract the full kit into a new folder and use the migrated base included in it. Sets of 0.4.6 to 0.4.8 need no migration. [Earlier versions](archive/README.md)
 
 ## Manual modes retained from 0.4.2
 

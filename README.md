@@ -2,7 +2,7 @@
 
 One file of about 250 KB shows that every Grin Mainnet header from genesis to a chosen block follows the rules, proof of work included. A wallet or a node checks it in about 20 ms instead of downloading 1.7 GB of headers. Two more proofs cover the kernels and the range proofs. The format of the header proof is proposed in [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96).
 
-[Русский](README.ru.md) · [Download Point Maker 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Check a proof](#check-a-proof) · [What is not done](#what-is-not-done)
+[Русский](README.ru.md) · [Download Point Maker 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Check a proof](#check-a-proof) · [What is not done](#what-is-not-done)
 
 **Experimental.** There has been no full independent review of the proof programs. You need no wallet and no keys for anything here.
 
@@ -26,7 +26,7 @@ A proof cannot show that its chain is the one with the most work today. Compare 
 | I want to | Start here |
 |---|---|
 | Check a proof | [below](#check-a-proof) |
-| Make points and share them | [Point Maker 0.4.8](point-maker-win/README.md), an application for Windows and Linux · [guide](point-maker-win/GUIDE-0.4.8.md#english) |
+| Make points and share them | [Point Maker 0.4.9](point-maker-win/README.md), an application for Windows and Linux · [guide](point-maker-win/GUIDE-0.4.9.md#english) |
 | Run a Grin node from a point | [`integration/grin-node`](integration/grin-node/README.md) · [Mainnet sync report](point-maker-win/PIBD-0.4.7.md) |
 | Build the verifier into my program | [`M4-verifier`](M4-verifier/README.md) |
 | Move a point to a newer height | [HOW-TO-EXTEND-A-POINT.md](HOW-TO-EXTEND-A-POINT.md) |
@@ -74,7 +74,7 @@ python3 from-scratch/selftest.py          # ALL PASS
 
 ## What others have checked
 
-[whiteblackman](https://github.com/DanilaGrinRus/GSZKR/issues/2) reviewed releases 0.4.5 to 0.4.8. For 0.4.6 they rebuilt all 13 programs byte for byte, matched all 14 identifiers and checked 5,100 further headers from three independent sources. The faults they reported are listed there together with the answers.
+[whiteblackman](https://github.com/DanilaGrinRus/GSZKR/issues/2) reviewed releases 0.4.5 to 0.4.8. For 0.4.6 they rebuilt all 13 programs byte for byte, matched all 14 identifiers and checked 5,100 further headers from three independent sources. The faults they reported are listed there together with the answers. Five more, found in 0.4.8, are in [issue #4](https://github.com/DanilaGrinRus/GSZKR/issues/4) and fixed in 0.4.9.
 
 ## What is not done
 
@@ -87,7 +87,7 @@ python3 from-scratch/selftest.py          # ALL PASS
 
 ## Earlier versions
 
-Every version is on the [releases page](https://github.com/DanilaGrinRus/GSZKR/releases). Guides and test logs of 0.4.2 to 0.4.7 are in [`point-maker-win/archive`](point-maker-win/archive/README.md).
+Every version is on the [releases page](https://github.com/DanilaGrinRus/GSZKR/releases). Guides and test logs of 0.4.2 to 0.4.8 are in [`point-maker-win/archive`](point-maker-win/archive/README.md).
 
 ## Licence
 
