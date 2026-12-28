@@ -197,7 +197,7 @@ $b[30000] = $b[30000] -bxor 1
 </section>
 <section><h2><span class="ru">Что передать другому тестировщику</span><span class="en" lang="en">What to share with another tester</span></h2>
 <p><span class="ru">Для независимого повтора хватит файла .gspoint, его SHA-256 и ожидаемой высоты. Пусть получатель проверит файл своим верификатором, сверит две высоты с Mainnet и повторит шаг 05. В отчёте укажите версию, ОС, устройство CPU или GPU, высоту старта, хеш, корень MMR и статус следующего заголовка. В JSON есть IP-адреса пиров. Публикуйте журнал только после просмотра.</span><span class="en" lang="en">For a repeat test, share the .gspoint, its SHA-256 and expected height. Ask the recipient to use their own verifier, check both Mainnet heights and repeat step 05. Record version, operating system, CPU or GPU, start height, hash, MMR root and successor status. Review the JSON before sharing it because it contains peer addresses.</span></p></section>
-<footer class="muted">GSZKR 0.4.8　·　<a href="https://docs.grin.mw/wiki/blocks/block-header/" target="_blank" rel="noopener noreferrer">Grin header</a>　·　<a href="https://grinscan.org/api.html" target="_blank" rel="noopener noreferrer">GrinScan API</a>　·　<a href="https://github.com/mimblewimble/grin-rfcs/pull/96" target="_blank" rel="noopener noreferrer">RFC #96</a></footer>
+<footer class="muted">GSZKR 0.4.9　·　<a href="https://docs.grin.mw/wiki/blocks/block-header/" target="_blank" rel="noopener noreferrer">Grin header</a>　·　<a href="https://grinscan.org/api.html" target="_blank" rel="noopener noreferrer">GrinScan API</a>　·　<a href="https://github.com/mimblewimble/grin-rfcs/pull/96" target="_blank" rel="noopener noreferrer">RFC #96</a></footer>
 </main>
 <script>
 'use strict';
@@ -259,7 +259,7 @@ async function compare(list){
    const cp=events.filter(e=>e.event==='checkpoint');
    checked(begin.scope==='headers+kernels'&&begin.target===n&&plan.target===n&&plan.mode===begin.source&&cp.length<=1&&(cp[0]||plan).height===base.height&&count<=64,'target / plan');
  }
- checked(['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8'].includes(begin.version)&&Number.isSafeInteger(count)&&count>0&&base.height+count===n&&base.target===n&&headers.first===base.height+1&&headers.last===n&&headers.count===count&&headers.hash===hash,'base / headers');
+ checked(['0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.4.6','0.4.7','0.4.8','0.4.9'].includes(begin.version)&&Number.isSafeInteger(count)&&count>0&&base.height+count===n&&base.target===n&&headers.first===base.height+1&&headers.last===n&&headers.count===count&&headers.hash===hash,'base / headers');
  checked(result.sha256===sum&&input.sha256===sum&&result.size===data.length&&input.bytes===data.length,'SHA-256 / size');
  checked(input.genesis===genesis&&input.image===image&&result.image===image&&proof.root===root&&result.root===root,'genesis / image / root');
  checked([result,proof,start].every(e=>e.height===n&&e.hash===hash)&&proof.work===start.work&&start.peers===0&&start.body_height===0,'node_started / node_proof');
