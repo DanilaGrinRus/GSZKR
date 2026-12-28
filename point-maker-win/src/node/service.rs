@@ -3,6 +3,59 @@ use super::*;
 use proof::{HistorySet, Programs};
 use std::time::Duration;
 const DELTA_LIMIT: usize = 512 * 1024 * 1024;
+
+/// Blocks that can never become a point, however often they are tried: their
+/// headers commit to outputs or range proofs that are not valid. A failed
+/// prover is another matter, it may work the next time.
+#[derive(Debug)]
+struct Rejected(String);
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "these blocks cannot be proved: {}", self.0)
+    }
+}
+impl std::error::Error for Rejected {}
+
+/// The program itself refused its input, or the host could not prepare it.
+/// The input is public and always the same for these blocks.
+pub(super) fn permanent(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<ranges::BadLeaf>().is_some()
+        || e.chain().any(|c| c.to_string().contains("Guest panicked"))
+}
+
+/// Hashes of the headers at which a chain was rejected, one per line.
+struct Refused(PathBuf);
+impl Refused {
+    fn check(&self, header: &[u8]) -> Result<()> {
+        let hash = hex::encode(id(header));
+        let known = fs::read_to_string(&self.0).unwrap_or_default();
+        ensure!(
+            !known.lines().any(|line| line == hash),
+            "a peer offers the chain with the rejected block {hash}"
+        );
+        Ok(())
+    }
+    /// Remember the chain and set its finished steps aside, so that the next
+    /// attempt starts from fresh blocks and not from the same dead end.
+    fn add(&self, dir: &Path, header: &[u8]) -> Result<()> {
+        let mut known = fs::read_to_string(&self.0).unwrap_or_default();
+        known.push_str(&hex::encode(id(header)));
+        known.push('\n');
+        save(&self.0, known.as_bytes())?;
+        let work = dir.join("work");
+        if work.try_exists()? {
+            let mut n = 1;
+            while dir.join(format!("rejected-work-{n}")).try_exists()? {
+                n += 1;
+            }
+            fs::rename(&work, dir.join(format!("rejected-work-{n}")))?;
+        }
+        match fs::remove_file(dir.join("pending")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}
 pub(super) fn save(path: &Path, bytes: &[u8]) -> Result<()> {
     let partial = path.with_extension(format!("part-{}", std::process::id()));
     let mut file = File::create(&partial)?;
@@ -160,7 +213,19 @@ struct Job<'a> {
     dir: &'a Path,
 }
 impl Job<'_> {
-    fn update(&self, old: &Points, prior: &[u8], goal: u64) -> Result<(Arc<Points>, Vec<u8>)> {
+    /// The local file of changes is full. Finish the point at the last step
+    /// that fits; without one, only a kit with a newer base point helps.
+    fn full(&self, old: &Points, h: &HistorySet) -> Result<u64> {
+        let height = h.state.height();
+        ensure!(
+            height > old.state.height(),
+            "the local changes since the base point have reached their limit; install a kit with a newer base point"
+        );
+        event("changes-limit", json!({"height":height}));
+        Ok(height)
+    }
+    fn update(&self, old: &Points, prior: &[u8], mut goal: u64) -> Result<(Arc<Points>, Vec<u8>)> {
+        let refused = Refused(self.dir.join("refused.txt"));
         let mut h = HistorySet {
             headers: old.headers.clone(),
             state: old.state.clone(),
@@ -179,15 +244,28 @@ impl Job<'_> {
                 .dir
                 .join("work")
                 .join(format!("{}-{end}", hex::encode(id(h.state.tip()))));
+            let room = DELTA_LIMIT - (prior.len() + changes.len()).min(DELTA_LIMIT);
             let (next, delta) = if let Ok(saved) = resume(&folder, self.tools, &h, end) {
+                if saved.1.len() > room {
+                    goal = self.full(old, &h)?;
+                    break;
+                }
                 changed = changed.min(ledger.apply(&saved.1, count as u64)?);
                 ledger.check(saved.0.state.tip())?;
                 event("resumed", json!({"height":end}));
                 saved
             } else {
                 let (headers, blocks) = fetch(&h.state, &h.kernels, count)?;
+                for header in &headers {
+                    refused.check(header)?;
+                }
                 let mut delta = vec![];
                 ranges::record(&mut delta, &blocks);
+                // Before any proof is paid for, and before a checkpoint exists.
+                if delta.len() > room {
+                    goal = self.full(old, &h)?;
+                    break;
+                }
                 // Do not turn an invalid archive body into a persistent checkpoint.
                 changed = changed.min(ledger.apply(&delta, count as u64)?);
                 ledger.check(headers.last().context("missing step header")?)?;
@@ -208,10 +286,6 @@ impl Job<'_> {
                 (next, delta)
             };
             h = next;
-            ensure!(
-                prior.len() + changes.len() + delta.len() <= DELTA_LIMIT,
-                "local changes limit"
-            );
             changes.extend(delta);
         }
         let raw = ranges::Plan {
@@ -221,7 +295,14 @@ impl Job<'_> {
             changed,
             header: h.state.tip(),
         }
-        .make(self.programs, self.prover)?;
+        .make(self.programs, self.prover);
+        let raw = match raw {
+            Err(e) if permanent(&e) => {
+                refused.add(self.dir, h.state.tip())?;
+                return Err(Rejected(format!("{e:#}")).into());
+            }
+            other => other?,
+        };
         let stage = self.dir.join(format!(".stage-{goal}"));
         fs::create_dir_all(&stage)?;
         let path = stem(&stage, goal);
@@ -319,6 +400,7 @@ pub(super) fn run(
                 }
                 current = new;
                 prior = changes;
+                let active = current.state.height();
                 event(
                     "published",
                     json!({"height":active,"serving":server.is_some(),"folder":dir.join(active.to_string())}),
@@ -340,4 +422,31 @@ pub(super) fn run(
         }
         std::thread::sleep(Duration::from_secs(600));
     }
+}
+
+#[test]
+fn a_rejected_chain_does_not_block_the_next_attempt() {
+    let dir = std::env::temp_dir().join(format!("gszkr-refused-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("work/step")).unwrap();
+    save(&dir.join("pending"), b"4150000").unwrap();
+    let refused = Refused(dir.join("refused.txt"));
+    let genesis = History::genesis().unwrap();
+    refused.check(genesis.tip()).unwrap();
+    refused.add(&dir, genesis.tip()).unwrap();
+    // The checkpoint is set aside, not deleted, and the target is free again.
+    assert!(!dir.join("work").exists() && !dir.join("pending").exists());
+    assert!(dir.join("rejected-work-1/step").exists());
+    assert!(refused.check(genesis.tip()).is_err());
+    // Twice in a row, with nothing left to set aside.
+    refused.add(&dir, genesis.tip()).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn only_a_refusal_by_the_program_is_permanent() {
+    let gpu = anyhow::anyhow!("out of memory").context("proof failed");
+    assert!(!permanent(&gpu));
+    let guest = anyhow::anyhow!("Guest panicked: range proof").context("proof failed");
+    assert!(permanent(&guest));
 }

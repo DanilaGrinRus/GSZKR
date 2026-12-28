@@ -119,6 +119,12 @@ impl History {
     pub fn push(&mut self, h: &[u8]) -> Result<()> {
         ensure!(h.len() == width(h)?, "header length");
         ensure!(num(h, 10) <= 8_210_266_790_400, "timestamp outside Grin bounds");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+        ensure!(
+            on_time(num(h, 10), now.as_secs()),
+            "block {} is dated in the future; check the clock of this computer",
+            num(h, 2)
+        );
         let height = num(h, 2);
         ensure!(
             height < u64::MAX / 2 && height.count_ones() as usize == self.peaks.len(),
@@ -256,4 +262,21 @@ impl History {
         );
         Ok((state, proof))
     }
+}
+
+/// Grin's future time limit, 5 minutes. The proof cannot know the time. One
+/// block with a far date would bring the difficulty of a fork to the minimum.
+fn on_time(time: u64, now: u64) -> bool {
+    time <= now.saturating_add(300)
+}
+
+#[test]
+fn blocks_from_the_future_are_refused() {
+    assert!(on_time(1_000, 700) && !on_time(1_001, 700));
+    let mut state = History::genesis().unwrap();
+    let mut next = state.tip().to_vec();
+    next[2..10].copy_from_slice(&1u64.to_be_bytes());
+    next[10..18].copy_from_slice(&8_000_000_000_000u64.to_be_bytes());
+    let error = state.push(&next).unwrap_err().to_string();
+    assert!(error.contains("dated in the future"), "{error}");
 }

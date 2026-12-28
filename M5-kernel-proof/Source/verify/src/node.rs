@@ -128,11 +128,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedKernels, VerifyError> {
             "the receipt carries another journal".into(),
         ));
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        receipt.verify(image_words(image))
-    }))
-    .map_err(|_| VerifyError::Proof("invalid receipt encoding".into()))?
-    .map_err(|error| VerifyError::Proof(error.to_string()))?;
+    crate::succinct::verify(&receipt, image_words(image)).map_err(VerifyError::Proof)?;
     Ok(VerifiedKernels(
         journal[40 + STATE..].try_into().expect("a state"),
     ))

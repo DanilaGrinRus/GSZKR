@@ -1,5 +1,5 @@
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index c03b0ce..b7c8a8d 100644
+index d8859b6..90ed01d 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -161,6 +161,9 @@ pub struct Chain {
@@ -12,18 +12,22 @@ index c03b0ce..b7c8a8d 100644
  }
  
  impl Chain {
-@@ -184,6 +187,7 @@ impl Chain {
+@@ -184,6 +187,8 @@ impl Chain {
  			db_migration_prog_tx,
  			None,
  			None,
++			None,
 +			false,
  		)
  	}
  
-@@ -194,6 +198,10 @@ impl Chain {
+@@ -194,6 +199,13 @@ impl Chain {
  	///
  	/// `kernel_point` is a kernel receipt for the same endpoint. It is used
  	/// only together with a history point, and it too has to verify.
++	///
++	/// `kernel_history` is the signed history (M5.1) up to that endpoint. It is
++	/// required for `skip_proven_kernels`: without it the kernels are downloaded.
 +	///
 +	/// With `skip_proven_kernels` and an even count, start the kernel MMR
 +	/// from the receipt's peaks and the kernel sum from its sum. An odd
@@ -31,10 +35,11 @@ index c03b0ce..b7c8a8d 100644
  	pub fn init_with_history_point(
  		db_root: String,
  		adapter: Arc<dyn ChainAdapter + Send + Sync>,
-@@ -203,12 +211,10 @@ impl Chain {
+@@ -203,12 +215,11 @@ impl Chain {
  		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
  		history_point: Option<&[u8]>,
  		kernel_point: Option<&[u8]>,
++		kernel_history: Option<&[u8]>,
 +		skip_proven_kernels: bool,
  	) -> Result<Chain, Error> {
  		let store = Arc::new(store::ChainStore::new(&db_root, db_migration_prog_tx)?);
@@ -45,10 +50,23 @@ index c03b0ce..b7c8a8d 100644
  		// The lowest header this node holds. Above zero only for a node that
  		// started from a history point; the marker file records it.
  		let marker_path = Path::new(&db_root).join("header").join("history_point");
-@@ -223,6 +229,26 @@ impl Chain {
+@@ -224,6 +235,39 @@ impl Chain {
  			}
  			_ => None,
  		};
++		// Kernels that nobody will look at again have to be proved in full:
++		// their signatures (M5) and the kernel rules of Grin (M5.1).
++		let mut skip_proven_kernels = skip_proven_kernels;
++		if let Some(point) = &seed {
++			match kernel_history {
++				Some(bytes) => history_point::open_kernel_history(bytes, point)?,
++				None if skip_proven_kernels => {
++					warn!("init: no kernel history (.gsk51) was given. Downloading kernels with the verified receipt");
++					skip_proven_kernels = false;
++				}
++				None => (),
++			}
++		}
 +		// A final singleton peak needs the actual kernel data record. Decide
 +		// before opening a prunable backend or persisting a seed marker.
 +		let seed_kernels = match seed.as_ref().and_then(|p| p.kernels.as_ref()) {
@@ -72,13 +90,14 @@ index c03b0ce..b7c8a8d 100644
  
  		// A header MMR that starts from peaks holds them as pruned subtrees.
  		let mut header_pmmr = PMMRHandle::new(
-@@ -232,12 +258,19 @@ impl Chain {
+@@ -233,13 +277,20 @@ impl Chain {
  			None,
  		)?;
  
 +		let seed_path = Path::new(&db_root).join("header").join("kernel_seed");
 +		let mut fresh_kernel_seed = false;
  		if let Some(point) = seed {
+ 			history_point::begin(&marker_path)?;
  			history_point::seed(&store, &mut header_pmmr, &point)?;
  			let record = history_point::Marker {
  				first: point.first,
@@ -90,9 +109,9 @@ index c03b0ce..b7c8a8d 100644
 +				fresh_kernel_seed = true;
 +			}
  			history_point::write_marker(&marker_path, &record)?;
+ 			history_point::finish(&marker_path)?;
  			marker = Some(record);
- 			info!(
-@@ -257,8 +290,38 @@ impl Chain {
+@@ -260,8 +311,38 @@ impl Chain {
  		// not verify those signatures again.
  		txhashset.set_proven_kernels(marker.and_then(|m| m.kernels));
  
@@ -131,7 +150,7 @@ index c03b0ce..b7c8a8d 100644
  		// Initialize the output_pos index based on UTXO set
  		// and NRD kernel_pos index based recent kernel history.
  		{
-@@ -282,6 +345,7 @@ impl Chain {
+@@ -285,6 +366,7 @@ impl Chain {
  			archive_mode,
  			genesis,
  			header_floor,
@@ -139,7 +158,7 @@ index c03b0ce..b7c8a8d 100644
  		};
  
  		chain.log_heads()?;
-@@ -367,6 +431,11 @@ impl Chain {
+@@ -370,6 +452,11 @@ impl Chain {
  			true,
  		)?;
  
@@ -151,7 +170,7 @@ index c03b0ce..b7c8a8d 100644
  		Ok(())
  	}
  
-@@ -935,6 +1004,7 @@ impl Chain {
+@@ -938,6 +1025,7 @@ impl Chain {
  	/// the required indexes for a consumer to rewind to a consistent state
  	/// at the provided block hash.
  	pub fn txhashset_read(&self, h: Hash) -> Result<(u64, u64, File), Error> {
@@ -159,7 +178,7 @@ index c03b0ce..b7c8a8d 100644
  		// now we want to rewind the txhashset extension and
  		// sync a "rewound" copy of the leaf_set files to disk
  		// so we can send these across as part of the zip file.
-@@ -966,6 +1036,7 @@ impl Chain {
+@@ -969,6 +1057,7 @@ impl Chain {
  	/// Caller should verify a peer segment request is valid before calling this for example.
  	///
  	pub fn segmenter(&self) -> Result<Segmenter, Error> {
@@ -167,7 +186,7 @@ index c03b0ce..b7c8a8d 100644
  		// The archive header corresponds to the data we will segment.
  		let archive_header = &self.txhashset_archive_header()?;
  
-@@ -1037,6 +1108,15 @@ impl Chain {
+@@ -1040,6 +1129,15 @@ impl Chain {
  	/// PIBD segments of the three PMMR trees + Bitmap PMMR
  	/// header should be the same header as selected for the txhashset.zip archive
  	fn init_desegmenter(&self, header: &BlockHeader) -> Result<Desegmenter, Error> {
@@ -183,7 +202,7 @@ index c03b0ce..b7c8a8d 100644
  		debug!(
  			"init_desegmenter: initializing new desegmenter for {} at {}",
  			header.hash(),
-@@ -1050,9 +1130,32 @@ impl Chain {
+@@ -1053,9 +1151,32 @@ impl Chain {
  			self.genesis.header.clone(),
  			self.store.clone(),
  			self.header_floor,
@@ -216,7 +235,7 @@ index c03b0ce..b7c8a8d 100644
  	/// To support the ability to download the txhashset from multiple peers in parallel,
  	/// the peers must all agree on the exact binary representation of the txhashset.
  	/// This means compacting and rewinding to the exact same header.
-@@ -1102,7 +1205,7 @@ impl Chain {
+@@ -1105,7 +1226,7 @@ impl Chain {
  		// A node that started from a history point holds no headers below its
  		// floor, so the kernel root can be checked for every header above it only.
  		// Below the floor the kernel MMR is bound by the root in the floor header.
@@ -225,7 +244,7 @@ index c03b0ce..b7c8a8d 100644
  		txhashset::rewindable_kernel_view(txhashset, |view, batch| {
  			while current.height > floor {
  				view.rewind(&current)?;
-@@ -1194,6 +1297,11 @@ impl Chain {
+@@ -1197,6 +1318,11 @@ impl Chain {
  		txhashset_data: File,
  		status: &dyn TxHashsetWriteStatus,
  	) -> Result<bool, Error> {
@@ -237,7 +256,7 @@ index c03b0ce..b7c8a8d 100644
  		status.on_setup(None, None, None, None);
  
  		// Initial check whether this txhashset is needed or not
-@@ -1951,3 +2059,19 @@ fn setup_head(
+@@ -1954,3 +2080,19 @@ fn setup_head(
  	batch.commit()?;
  	Ok(())
  }
@@ -258,10 +277,10 @@ index c03b0ce..b7c8a8d 100644
 +	Ok(())
 +}
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
-index 3f66901..1aeab64 100644
+index 741470a..f249bc1 100644
 --- a/chain/src/history_point.rs
 +++ b/chain/src/history_point.rs
-@@ -95,8 +95,9 @@ impl HistoryPoint {
+@@ -97,8 +97,9 @@ impl HistoryPoint {
  /// * it does not verify the signatures of those kernels again
  ///   (`Extension::verify_kernel_signatures`), after checking that its own
  ///   kernel MMR starts with exactly those kernels;
@@ -273,7 +292,7 @@ index 3f66901..1aeab64 100644
  pub struct KernelPoint {
  	/// Number of kernels covered.
  	pub kernels: u64,
-@@ -115,10 +116,14 @@ pub struct Marker {
+@@ -117,10 +118,14 @@ pub struct Marker {
  	pub first: u64,
  	/// Kernels covered by a kernel receipt, with the MMR root over them.
  	pub kernels: Option<(u64, Hash)>,
@@ -289,7 +308,7 @@ index 3f66901..1aeab64 100644
  pub fn read_marker(marker: &Path) -> Result<Option<Marker>, Error> {
  	let unreadable = || Error::Other("unreadable history_point marker".to_string());
  	let text = match fs::read_to_string(marker) {
-@@ -145,10 +150,25 @@ pub fn read_marker(marker: &Path) -> Result<Option<Marker>, Error> {
+@@ -147,10 +152,25 @@ pub fn read_marker(marker: &Path) -> Result<Option<Marker>, Error> {
  			Some((count, root))
  		}
  	};
@@ -317,7 +336,7 @@ index 3f66901..1aeab64 100644
  }
  
  /// Record what the node started from.
-@@ -156,10 +176,114 @@ pub fn write_marker(marker: &Path, record: &Marker) -> Result<(), Error> {
+@@ -158,10 +178,169 @@ pub fn write_marker(marker: &Path, record: &Marker) -> Result<(), Error> {
  	let mut text = format!("{}\n", record.first);
  	if let Some((count, root)) = record.kernels {
  		text.push_str(&format!("kernels {} {}\n", count, root.to_hex()));
@@ -325,7 +344,7 @@ index 3f66901..1aeab64 100644
 +			text.push_str(&format!("seeded {}\n", height));
 +		}
  	}
- 	fs::write(marker, text).map_err(|e| Error::Other(format!("history_point marker: {}", e)))
+ 	write_synced(marker, &text)
  }
  
 +/// Root of an MMR with this many leaves and these peaks.
@@ -398,7 +417,7 @@ index 3f66901..1aeab64 100644
 +	for peak in &point.peaks {
 +		text.push_str(&format!("{}\n", peak.to_hex()));
 +	}
-+	fs::write(path, text).map_err(|e| Error::Other(format!("kernel_seed: {}", e)))
++	write_synced(path, &text)
 +}
 +
 +/// Read the file `write_kernel_seed` wrote. The peaks must bag to the root the
@@ -427,6 +446,61 @@ index 3f66901..1aeab64 100644
 +		sum,
 +		peaks,
 +	})
++}
++
++/// Verify a signed history file (M5.1, `.gsk51`) against the point and its
++/// kernel receipt. The plain kernel receipt checks signatures only. It accepts
++/// kernels Grin refuses, such as NRD kernels, which are not active on Mainnet.
++/// The signed history applies the kernel rules at the height of each block, so
++/// a node may leave out kernels only if it has this proof about them too.
++#[cfg(feature = "history-point")]
++pub fn open_kernel_history(bytes: &[u8], point: &HistoryPoint) -> Result<(), Error> {
++	use crate::core::core::hash::Hashed;
++	use crate::core::ser::{ser_vec, ProtocolVersion};
++	use grin_kernel_verify::history51;
++
++	let bad = |what: &str| Error::Other(format!("kernel history: {}", what));
++	let kernels = point
++		.kernels
++		.as_ref()
++		.ok_or_else(|| bad("a kernel point is needed as well"))?;
++	let tip = point.tip();
++	let wire = ser_vec(tip, ProtocolVersion::local()).map_err(|_| bad("endpoint header"))?;
++	let array = |hash: &Hash| {
++		let mut out = [0u8; 32];
++		out.copy_from_slice(hash.as_bytes());
++		out
++	};
++	let (inner, _) = history51::verify(
++		bytes,
++		history51::Header {
++			height: tip.height,
++			hash: array(&tip.hash()),
++			work: tip.total_difficulty().to_num(),
++			root: array(&point.root),
++			context: point.context,
++			wire: &wire,
++			size: tip.kernel_mmr_size,
++			kernels: tip.kernel_root.as_bytes(),
++		},
++	)
++	.map_err(bad)?;
++	if inner.kernels.kernels() != kernels.kernels
++		|| inner.kernels.root()[..] != kernels.root.as_bytes()[..]
++		|| inner.kernels.sum()[..] != kernels.sum[..]
++	{
++		return Err(bad("it is about other kernels than the kernel point"));
++	}
++	Ok(())
++}
++
++/// Built without the verifier there is nothing to check it with.
++#[cfg(not(feature = "history-point"))]
++pub fn open_kernel_history(_bytes: &[u8], _point: &HistoryPoint) -> Result<(), Error> {
++	Err(Error::Other(
++		"a kernel history was given, but this node was built without the history-point feature"
++			.to_string(),
++	))
 +}
 +
  /// Verify a kernel point file against the endpoint header of a history point.
@@ -626,13 +700,14 @@ index 460fa51..31f2bbc 100644
  	fn apply_kernel(&mut self, kernel: &TxKernel) -> Result<u64, Error> {
  		let pos = self.kernel_pmmr.push(kernel).map_err(Error::TxHashSetErr)?;
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
-index 84ca1e9..c6d6df3 100644
+index f5e5245..ddcccf2 100644
 --- a/chain/tests/history_point.rs
 +++ b/chain/tests/history_point.rs
-@@ -45,9 +45,84 @@ fn start_with_kernels(
+@@ -45,9 +45,85 @@ fn start_with_kernels(
  		None,
  		point,
  		kernels,
++		None,
 +		false,
  	)
  }
@@ -714,17 +789,18 @@ index 84ca1e9..c6d6df3 100644
  #[test]
  fn a_node_starts_from_a_history_point() {
  	let Ok(path) = env::var("GRIN_HISTORY_POINT") else {
-@@ -149,4 +224,58 @@ fn matching_kernel_point_and_restart() {
+@@ -164,4 +240,84 @@ fn matching_kernel_point_and_restart() {
  		let tmp = tempfile::tempdir().unwrap();
  		assert!(start_with_kernels(tmp.path().to_str().unwrap(), Some(&point), Some(&bad)).is_err());
  	}
 +
-+	// Exercise both even and odd Mainnet counts. Reopen without either flag.
-+	let expected_seed;
-+	let seeded = tempfile::tempdir().unwrap();
-+	let dir = seeded.path().to_str().unwrap();
-+	{
-+		let chain = Chain::init_with_history_point(
++	let Ok(hpath) = env::var("GRIN_KERNEL_HISTORY") else {
++		eprintln!("skipped: set GRIN_KERNEL_HISTORY to the matching .gsk51 file");
++		return;
++	};
++	let signed = fs::read(hpath).unwrap();
++	let skip = |dir: &str, signed: Option<&[u8]>| {
++		Chain::init_with_history_point(
 +			dir.to_string(),
 +			Arc::new(NoopAdapter {}),
 +			genesis::genesis_main(),
@@ -733,8 +809,33 @@ index 84ca1e9..c6d6df3 100644
 +			None,
 +			Some(&point),
 +			Some(&kernels),
++			signed,
 +			true,
-+		).unwrap();
++		)
++	};
++	// Without the signed history the kernels are downloaded: nothing is seeded.
++	{
++		let tmp = tempfile::tempdir().unwrap();
++		let chain = skip(tmp.path().to_str().unwrap(), None).unwrap();
++		assert!(!chain.has_kernel_seed());
++		assert!(chain.header_floor() > 0);
++	}
++	// A damaged one stops the node and leaves no header chain behind.
++	for at in [60, 300, signed.len() / 2, signed.len() - 40] {
++		let mut bad = signed.clone();
++		bad[at] ^= 1;
++		let tmp = tempfile::tempdir().unwrap();
++		let error = skip(tmp.path().to_str().unwrap(), Some(&bad)).err().expect("accepted").to_string();
++		assert!(error.contains("kernel history"), "{}", error);
++		assert!(!tmp.path().join("header").join("history_point.pending").exists());
++	}
++
++	// Exercise both even and odd Mainnet counts. Reopen without either flag.
++	let expected_seed;
++	let seeded = tempfile::tempdir().unwrap();
++	let dir = seeded.path().to_str().unwrap();
++	{
++		let chain = skip(dir, Some(&signed)).unwrap();
 +		let height = chain.header_head().unwrap().height;
 +		let head = chain.get_header_by_height(height).unwrap();
 +		let count = crate::core::core::pmmr::n_leaves(head.kernel_mmr_size);
@@ -774,10 +875,10 @@ index 84ca1e9..c6d6df3 100644
 +	}
  }
 diff --git a/doc/history_point.md b/doc/history_point.md
-index b3ca70b..91cb56a 100644
+index b3ca70b..aae2b38 100644
 --- a/doc/history_point.md
 +++ b/doc/history_point.md
-@@ -82,3 +82,29 @@ only up to the refusal of a receipt that is about other kernels (the 49-kernel e
+@@ -82,3 +82,34 @@ only up to the refusal of a receipt that is about other kernels (the 49-kernel e
  - No test in the node's test suite.
  - The verifier crate is a git dependency of the author's repository; for a real integration it would be vendored
    or published.
@@ -788,8 +889,13 @@ index b3ca70b..91cb56a 100644
 +[server]
 +history_point = "/path/to/point.gsz"
 +kernel_point = "/path/to/kernels.gskpoint"
++kernel_history = "/path/to/kernels.gsk51"
 +skip_proven_kernels = true
 +```
++
++`kernel_history` is required. The kernel receipt proves signatures only and accepts kernels Grin refuses, such as
++NRD kernels. The signed history (M5.1) also applies Grin's kernel rules at the height of each block. Without the
++file the node logs it and downloads the kernels as in variant 2. A file that does not verify stops the node.
 +
 +The node verifies the receipt and binds it to the endpoint header first.
 +An even number of kernels lets it start the kernel MMR from the proven peaks
@@ -808,13 +914,18 @@ index b3ca70b..91cb56a 100644
 +Local tests cover startup and reopening on both paths. Full PIBD synchronization
 +with a seeded kernel MMR remains experimental.
 diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
-index 42dfc88..2ffe45c 100644
+index 42dfc88..8b4a339 100644
 --- a/servers/src/common/types.rs
 +++ b/servers/src/common/types.rs
-@@ -178,6 +178,12 @@ pub struct ServerConfig {
+@@ -178,6 +178,17 @@ pub struct ServerConfig {
  	#[serde(default)]
  	pub kernel_point: Option<String>,
  
++	/// Path of the signed kernel history (`.gsk51`) for the same endpoint.
++	/// Without it `skip_proven_kernels` downloads the kernels after all.
++	#[serde(default)]
++	pub kernel_history: Option<String>,
++
 +	/// EXPERIMENTAL. With a verified kernel point and an even kernel count,
 +	/// skip downloading covered kernels. Odd counts retain receipt verification
 +	/// and use the normal download path.
@@ -824,16 +935,17 @@ index 42dfc88..2ffe45c 100644
  	/// Whether to skip the sync timeout on startup
  	/// (To assist testing on solo chains)
  	pub skip_sync_wait: Option<bool>,
-@@ -233,6 +239,7 @@ impl Default for ServerConfig {
+@@ -233,6 +244,8 @@ impl Default for ServerConfig {
  			archive_mode: Some(false),
  			history_point: None,
  			kernel_point: None,
++			kernel_history: None,
 +			skip_proven_kernels: None,
  			chain_validation_mode: ChainValidationMode::default(),
  			pool_config: pool::PoolConfig::default(),
  			skip_sync_wait: Some(false),
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index 4046e86..b3b7721 100644
+index 4046e86..402df63 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
 @@ -81,19 +81,33 @@ pub struct Server {
@@ -873,15 +985,24 @@ index 4046e86..b3b7721 100644
  }
  
  impl Server {
-@@ -237,6 +251,7 @@ impl Server {
+@@ -228,6 +242,7 @@ impl Server {
+ 		};
+ 		let history_point = read_point(&config.history_point)?;
+ 		let kernel_point = read_point(&config.kernel_point)?;
++		let kernel_history = read_point(&config.kernel_history)?;
+ 		let shared_chain = Arc::new(chain::Chain::init_with_history_point(
+ 			config.db_root.clone(),
+ 			chain_adapter.clone(),
+@@ -237,6 +252,8 @@ impl Server {
  			Some(db_migration_prog_tx),
  			history_point.as_deref(),
  			kernel_point.as_deref(),
++			kernel_history.as_deref(),
 +			config.skip_proven_kernels.unwrap_or(false),
  		)?);
  
  		pool_adapter.set_chain(shared_chain.clone());
-@@ -256,7 +271,11 @@ impl Server {
+@@ -256,7 +273,11 @@ impl Server {
  		} else {
  			Capabilities::default()
  		};

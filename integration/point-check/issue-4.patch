@@ -1,0 +1,158 @@
+diff --git a/point-check/src/main.rs b/point-check/src/main.rs
+index 12a36e6..ce76abf 100644
+--- a/point-check/src/main.rs
++++ b/point-check/src/main.rs
+@@ -214,6 +214,11 @@ fn run(path: &Path, seconds: u64) -> Check<u8> {
+         return Err("expected a GRINPT1 history point with context".into());
+     }
+     let p = history_point::open(&data, &g, pow::verify_size).map_err(err)?;
++    // The proof cannot know the time. 5 minutes is Grin's future time limit.
++    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(err)?;
++    if p.tip().timestamp.timestamp() > now.as_secs() as i64 + 300 {
++        return Err("the endpoint is dated in the future".into());
++    }
+     let tip = p.tip();
+     println!(
+         "{}",
+diff --git a/zk-verify/history-verify/src/receipt.rs b/zk-verify/history-verify/src/receipt.rs
+index 6ad04d9..10dec7b 100644
+--- a/zk-verify/history-verify/src/receipt.rs
++++ b/zk-verify/history-verify/src/receipt.rs
+@@ -44,8 +44,7 @@ pub(super) fn verify(journal: &[u8], proof: &[u8]) -> Result<VerifiedEndpoint, V
+     if receipt.journal.bytes != journal {
+         return Err(VerifyError::ReceiptJournal);
+     }
+-    receipt
+-        .verify(image_for_height(endpoint.height()))
++    crate::succinct::verify(&receipt, image_for_height(endpoint.height()))
+         .map_err(|_| VerifyError::Proof)?;
+     Ok(endpoint)
+ }
+diff --git a/zk-verify/history-verify/src/succinct.rs b/zk-verify/history-verify/src/succinct.rs
+index 5011025..f3ea3f6 100644
+--- a/zk-verify/history-verify/src/succinct.rs
++++ b/zk-verify/history-verify/src/succinct.rs
+@@ -1,11 +1,28 @@
+ // SPDX-License-Identifier: MIT OR Apache-2.0
+ // Identical in the three portable verifier source packages. See test_release.py.
+ use bincode::Options;
+-use risc0_zkvm::{InnerReceipt, Receipt};
++use risc0_zkvm::{sha::Digest, InnerReceipt, Receipt};
++use std::panic::{catch_unwind, AssertUnwindSafe};
+ 
+ // RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
+ // Do not enter the recursive receipt decoder for any other variant.
+ pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
++    catch_unwind(|| decode_inner(bytes)).unwrap_or(Err("invalid receipt encoding"))
++}
++
++/// Verify an untrusted receipt. RISC Zero asserts that digest words are reduced
++/// field elements and panics on others, for example `u32::MAX` in the control
++/// inclusion proof. That is a refusal here, not a crash of the caller.
++#[allow(dead_code)]
++pub fn verify(receipt: &Receipt, image: impl Into<Digest>) -> Result<(), String> {
++    let image = image.into();
++    match catch_unwind(AssertUnwindSafe(|| receipt.verify(image))) {
++        Ok(result) => result.map_err(|error| error.to_string()),
++        Err(_) => Err("invalid receipt encoding".into()),
++    }
++}
++
++fn decode_inner(bytes: &[u8]) -> Result<Receipt, &'static str> {
+     if bytes.len() < 12 || bytes.len() > 2 << 20 || bytes[..4] != 1u32.to_le_bytes() {
+         return Err("expected bounded succinct receipt");
+     }
+diff --git a/zk-verify/kernel-verify/src/lib.rs b/zk-verify/kernel-verify/src/lib.rs
+index caa962d..39193f2 100644
+--- a/zk-verify/kernel-verify/src/lib.rs
++++ b/zk-verify/kernel-verify/src/lib.rs
+@@ -109,7 +109,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedKernels, VerifyError> {
+         return Err(VerifyError::NotFromTheFirstKernel);
+     }
+     let receipt = succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
+-    receipt.verify(image_words()).map_err(|error| VerifyError::Proof(error.to_string()))?;
++    succinct::verify(&receipt, image_words()).map_err(VerifyError::Proof)?;
+     if receipt.journal.bytes != journal {
+         return Err(VerifyError::Proof("the receipt carries another journal".into()));
+     }
+diff --git a/zk-verify/kernel-verify/src/succinct.rs b/zk-verify/kernel-verify/src/succinct.rs
+index 5011025..f3ea3f6 100644
+--- a/zk-verify/kernel-verify/src/succinct.rs
++++ b/zk-verify/kernel-verify/src/succinct.rs
+@@ -1,11 +1,28 @@
+ // SPDX-License-Identifier: MIT OR Apache-2.0
+ // Identical in the three portable verifier source packages. See test_release.py.
+ use bincode::Options;
+-use risc0_zkvm::{InnerReceipt, Receipt};
++use risc0_zkvm::{sha::Digest, InnerReceipt, Receipt};
++use std::panic::{catch_unwind, AssertUnwindSafe};
+ 
+ // RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
+ // Do not enter the recursive receipt decoder for any other variant.
+ pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
++    catch_unwind(|| decode_inner(bytes)).unwrap_or(Err("invalid receipt encoding"))
++}
++
++/// Verify an untrusted receipt. RISC Zero asserts that digest words are reduced
++/// field elements and panics on others, for example `u32::MAX` in the control
++/// inclusion proof. That is a refusal here, not a crash of the caller.
++#[allow(dead_code)]
++pub fn verify(receipt: &Receipt, image: impl Into<Digest>) -> Result<(), String> {
++    let image = image.into();
++    match catch_unwind(AssertUnwindSafe(|| receipt.verify(image))) {
++        Ok(result) => result.map_err(|error| error.to_string()),
++        Err(_) => Err("invalid receipt encoding".into()),
++    }
++}
++
++fn decode_inner(bytes: &[u8]) -> Result<Receipt, &'static str> {
+     if bytes.len() < 12 || bytes.len() > 2 << 20 || bytes[..4] != 1u32.to_le_bytes() {
+         return Err("expected bounded succinct receipt");
+     }
+diff --git a/zk-verify/rangeproof-verify/src/lib.rs b/zk-verify/rangeproof-verify/src/lib.rs
+index 94daa56..58b6a5e 100644
+--- a/zk-verify/rangeproof-verify/src/lib.rs
++++ b/zk-verify/rangeproof-verify/src/lib.rs
+@@ -124,7 +124,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedOutputs, VerifyError> {
+         return Err(VerifyError::NotFromTheFirstLeaf);
+     }
+     let receipt = succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
+-    receipt.verify(image_words()).map_err(|error| VerifyError::Proof(error.to_string()))?;
++    succinct::verify(&receipt, image_words()).map_err(VerifyError::Proof)?;
+     if receipt.journal.bytes != journal {
+         return Err(VerifyError::Proof("the receipt carries another journal".into()));
+     }
+diff --git a/zk-verify/rangeproof-verify/src/succinct.rs b/zk-verify/rangeproof-verify/src/succinct.rs
+index 5011025..f3ea3f6 100644
+--- a/zk-verify/rangeproof-verify/src/succinct.rs
++++ b/zk-verify/rangeproof-verify/src/succinct.rs
+@@ -1,11 +1,28 @@
+ // SPDX-License-Identifier: MIT OR Apache-2.0
+ // Identical in the three portable verifier source packages. See test_release.py.
+ use bincode::Options;
+-use risc0_zkvm::{InnerReceipt, Receipt};
++use risc0_zkvm::{sha::Digest, InnerReceipt, Receipt};
++use std::panic::{catch_unwind, AssertUnwindSafe};
+ 
+ // RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
+ // Do not enter the recursive receipt decoder for any other variant.
+ pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
++    catch_unwind(|| decode_inner(bytes)).unwrap_or(Err("invalid receipt encoding"))
++}
++
++/// Verify an untrusted receipt. RISC Zero asserts that digest words are reduced
++/// field elements and panics on others, for example `u32::MAX` in the control
++/// inclusion proof. That is a refusal here, not a crash of the caller.
++#[allow(dead_code)]
++pub fn verify(receipt: &Receipt, image: impl Into<Digest>) -> Result<(), String> {
++    let image = image.into();
++    match catch_unwind(AssertUnwindSafe(|| receipt.verify(image))) {
++        Ok(result) => result.map_err(|error| error.to_string()),
++        Err(_) => Err("invalid receipt encoding".into()),
++    }
++}
++
++fn decode_inner(bytes: &[u8]) -> Result<Receipt, &'static str> {
+     if bytes.len() < 12 || bytes.len() > 2 << 20 || bytes[..4] != 1u32.to_le_bytes() {
+         return Err("expected bounded succinct receipt");
+     }

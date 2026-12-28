@@ -86,8 +86,7 @@ fn check(receipt: &Receipt, expected: &[u8], elf: &[u8]) -> Result<()> {
         matches!(receipt.inner, InnerReceipt::Succinct(_)) && receipt.journal.bytes == expected,
         "unexpected proof"
     );
-    receipt.verify(risc0_binfmt::compute_image_id(elf)?)?;
-    Ok(())
+    succinct::verify(receipt, risc0_binfmt::compute_image_id(elf)?).map_err(anyhow::Error::msg)
 }
 fn load_proof(raw: &[u8], j: &[u8], elf: &[u8]) -> Result<Receipt> {
     let r = succinct::decode(raw).map_err(anyhow::Error::msg)?;

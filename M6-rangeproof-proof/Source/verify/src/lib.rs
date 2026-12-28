@@ -125,7 +125,7 @@ pub fn verify(container: &[u8]) -> Result<VerifiedOutputs, VerifyError> {
         return Err(VerifyError::NotFromTheFirstLeaf);
     }
     let receipt = succinct::decode(receipt).map_err(|s| VerifyError::Proof(s.into()))?;
-    receipt.verify(image_words()).map_err(|error| VerifyError::Proof(error.to_string()))?;
+    succinct::verify(&receipt, image_words()).map_err(VerifyError::Proof)?;
     if receipt.journal.bytes != journal {
         return Err(VerifyError::Proof("the receipt carries another journal".into()));
     }

@@ -8,6 +8,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A clock before 1970 refuses every point.
+#[cfg(feature = "context")]
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     #[cfg(feature = "context")]
@@ -39,7 +45,7 @@ fn main() -> ExitCode {
 
     let (endpoint, kind) = if bytes.starts_with(b"GRINPT1\0") {
         #[cfg(feature = "context")]
-        match grin_history_verify::context::VerifiedPoint::open(&bytes) {
+        match grin_history_verify::context::VerifiedPoint::open_at(&bytes, now()) {
             Ok(point) => (point.endpoint().clone(), "point (receipt + context)"),
             Err(e) => {
                 eprintln!("REJECTED: {e}");
@@ -78,8 +84,8 @@ fn follow(path: &std::ffi::OsStr, count: usize) -> Result<(), Box<dyn std::error
     use grin_history_verify::context::{MAX_POINT_BYTES, VerifiedPoint};
     let mut bytes = Vec::new();
     File::open(path)?.take(MAX_POINT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
-    let mut point = VerifiedPoint::open(&bytes)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    let now = now();
+    let mut point = VerifiedPoint::open_at(&bytes, now)?;
     let mut input = std::io::stdin().lock();
     let mut header = [0; fly_chain_headers::MAX_HEADER_LEN];
     for _ in 0..count {
