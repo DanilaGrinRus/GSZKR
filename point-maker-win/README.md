@@ -1,44 +1,16 @@
-# GSZKR Point Maker 0.4.8 · Grin Mainnet
+# GSZKR Point Maker 0.4.9 · Grin Mainnet
 
-## Point Maker 0.4.8 · pruned PMMR boundaries
+## Point Maker 0.4.9 · fixes from issue #4
 
-[Release 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-SHA256SUMS.txt)
+[Release 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-SHA256SUMS.txt)
 
-When a Grin peer prunes a spent subtree across an older M6 checkpoint, a GSZKR producer can supply the missing hashes. The receiving client must verify them against authenticated PIBD data. Keep the node directory, including `changes.bin` and `changes.sha256`. Existing 0.4.6 and 0.4.7 sets remain compatible.
+This release refuses blocks dated in the future, survives damaged proof files and no longer retries a step that can never succeed. The proof programs and formats are those of 0.4.6 to 0.4.8. The computer clock has to be right. Found by whiteblackman, see [issue #4](https://github.com/DanilaGrinRus/GSZKR/issues/4).
 
-[Guide](GUIDE-0.4.8.md#english) · [GSZKR v2](NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.8-RU.md) · [Test data](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip)
+A producer can still supply PMMR hashes for older M6 checkpoints, as added in 0.4.8. Keep the node directory, including `changes.bin` and `changes.sha256`.
 
-## Point Maker 0.4.7 · Mainnet PIBD and peer discovery
+[Guide](GUIDE-0.4.9.md#english) · [GSZKR v2](NODE-INPUTS-0.4.9.md#optional-pmmr-boundary-request-in-048) · [Test log in Russian](TEST-0.4.9-RU.md) · [Test data](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-evidence.zip)
 
-[Release 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)
-
-Keep your 0.4.6 proof sets and changes.bin files. No migration is needed. The checkpoint script now uses the same verifier for both steps, streaming stops cleanly at the tip, and Internet discovery checks up to four peers concurrently with two entries per public IPv4 /24.
-
-The optional Grin integration completed a Mainnet PIBD sync from the proofs at 4,149,903, accepted new blocks and reopened the database without the point settings. The test used variant 3 on Linux and verified range proofs directly in Grin.
-
-[Guide](GUIDE-0.4.7.md#english) · [Test log (Russian)](TEST-0.4.7-RU.md) · [Mainnet PIBD report](PIBD-0.4.7.md) · [Protocol](NODE-INPUTS-0.4.7.md)
-
-## Point Maker 0.4.6 · Proof verification and peer selection
-
-[Release 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)
-
-**Upgrading from 0.4.5?** Extract the full kit into a new folder on each computer. Use the migrated base included in the kit. Regenerate any extensions above 4,149,868 from that base.
-
-The node now requires migrated header and kernel history proofs from Mainnet height 4,149,868. The kit contains the migrated base, both public legacy inputs and the sources for all pinned programs. [Rebuild the pinned guests](../node-guests/README.md).
-
-Click **Update and share** on two computers. LAN discovery works by default. Internet mode asks before announcing a public endpoint on Mainline DHT. Inbound TCP 19451 is required for public serving. **Get from peer** verifies all four files and saves them separately. The optional sign-in checkbox opens the visible node window. It is disabled by default.
-
-[Guide](GUIDE-0.4.6.md#english) · [Tests](TEST-0.4.6-RU.md) · [Protocol](NODE-INPUTS-0.4.6.md)
-
-## Point Maker 0.4.4 · Incremental M6
-
-[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Source](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-source.zip) · [Proofs and logs](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)
-
-On an RTX 4070 one daily update is projected to take **2 h 37 min to 3 h 28 min**, about **11–15% of the day** including network time. A full daily update has yet to be timed. [Estimates and comparison with 0.4.3](ESTIMATES-0.4.4.md#english)
-
-Click **Update and share** and give recipients your address. The default is LAN. There is no autostart or automatic address announcement.
-
-Experimental build. Verify old bitmap removals and the appended suffix in a recursive receipt. GSZKR v2 serves the updated set. GrinSight v1 continues to receive the last compatible set. [Guide](GUIDE-0.4.4.md#english) · [Tests](TEST-0.4.4-RU.md) · [Proof format](transition/README.md)
+Upgrading from 0.4.5 or earlier: extract the full kit into a new folder and use the migrated base included in it. Sets of 0.4.6 to 0.4.8 need no migration. [Earlier versions](archive/README.md)
 
 ## Manual modes retained from 0.4.2
 
@@ -219,7 +191,7 @@ Run cargo test --release --locked to check partial I/O and competing connections
 
 ## Rebuild
 
-Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.6 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](NODE-INPUTS-0.4.6.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
+Use Python 3.10+ to assemble the offline inputs. In the commands below, node-data is either a copy of data/node from a complete 0.4.6 kit or the original Mainnet-4149868 directory with rangeproofs.dump and m6-work. The repository includes the seed and pinned guest programs. The two large public sidecars stay in the application packages. The build script checks their SHA-256 digests. See [input provenance](archive/NODE-INPUTS-0.4.6.md). After assembly run the worker with --node inventory. The launchers do not require Python at runtime.
 
 The source archive includes the patched Point Check source in dependencies/GSZKR-Point-Check-source.zip. From a checkout, recreate it with `python integration/point-check/prepare.py PATH_TO_045_POINT_CHECK_SOURCE_ZIP dependencies`. The original nested ZIP is in the 0.4.5 source archive. Keep the sibling M4, M5, M6 and Point Maker source trees together. Rebuild all tools and regenerate launcher pins after any change. See [guest reproduction](../node-guests/README.md).
 

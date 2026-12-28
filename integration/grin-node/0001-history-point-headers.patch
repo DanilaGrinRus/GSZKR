@@ -17,7 +17,7 @@ diff --git a/chain/Cargo.toml b/chain/Cargo.toml
 index e4c7221..c60ca22 100644
 --- a/chain/Cargo.toml
 +++ b/chain/Cargo.toml
-@@ -27,6 +27,20 @@
+@@ -27,6 +27,20 @@ grin_keychain = { path = "../keychain", version = "5.5.2" }
  grin_store = { path = "../store", version = "5.5.2" }
  grin_util = { path = "../util", version = "5.5.2" }
  
@@ -39,7 +39,7 @@ index e4c7221..c60ca22 100644
  env_logger = "0.7"
  fs2 = "0.4"
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index e31e129..694783b 100644
+index e31e129..e8bc556 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -24,6 +24,7 @@ use crate::core::global;
@@ -60,7 +60,7 @@ index e31e129..694783b 100644
  }
  
  impl Chain {
-@@ -170,19 +174,67 @@ impl Chain {
+@@ -170,19 +174,70 @@ impl Chain {
  		pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
  		archive_mode: bool,
  		db_migration_prog_tx: Option<mpsc::Sender<i8>>,
@@ -97,6 +97,7 @@ index e31e129..694783b 100644
 +		// The lowest header this node holds. Above zero only for a node that
 +		// started from a history point; the marker file records it.
 +		let marker = Path::new(&db_root).join("header").join("history_point");
++		history_point::refuse_unfinished(&marker)?;
 +		let mut header_floor = history_point::read_floor(&marker)?;
 +		let seed = match history_point {
 +			Some(bytes) if header_floor.is_none() && store.header_head().is_err() => {
@@ -115,8 +116,10 @@ index e31e129..694783b 100644
  		)?;
  
 +		if let Some(point) = seed {
++			history_point::begin(&marker)?;
 +			history_point::seed(&store, &mut header_pmmr, &point)?;
 +			history_point::write_floor(&marker, point.first)?;
++			history_point::finish(&marker)?;
 +			header_floor = Some(point.first);
 +			info!(
 +				"init: header chain starts from the history point at height {}; headers below {} are not held",
@@ -129,7 +132,7 @@ index e31e129..694783b 100644
  		setup_head(&genesis, &store, &mut header_pmmr, &mut txhashset, false)?;
  
  		// Initialize the output_pos index based on UTXO set
-@@ -207,6 +259,7 @@ impl Chain {
+@@ -207,6 +262,7 @@ impl Chain {
  			denylist: Arc::new(RwLock::new(vec![])),
  			archive_mode,
  			genesis,
@@ -137,7 +140,7 @@ index e31e129..694783b 100644
  		};
  
  		chain.log_heads()?;
-@@ -333,6 +386,11 @@ impl Chain {
+@@ -333,6 +389,11 @@ impl Chain {
  		self.txhashset.clone()
  	}
  
@@ -149,7 +152,7 @@ index e31e129..694783b 100644
  	/// return genesis header
  	pub fn genesis(&self) -> BlockHeader {
  		self.genesis.header.clone()
-@@ -969,6 +1027,7 @@ impl Chain {
+@@ -969,6 +1030,7 @@ impl Chain {
  			header.clone(),
  			self.genesis.header.clone(),
  			self.store.clone(),
@@ -157,7 +160,7 @@ index e31e129..694783b 100644
  		))
  	}
  
-@@ -1018,8 +1077,12 @@ impl Chain {
+@@ -1018,8 +1080,12 @@ impl Chain {
  
  		let mut count = 0;
  		let mut current = header.clone();
@@ -171,7 +174,7 @@ index e31e129..694783b 100644
  				view.rewind(&current)?;
  				view.validate_root()?;
  				current = batch.get_previous_header(&current)?;
-@@ -1640,6 +1703,16 @@ impl Chain {
+@@ -1640,6 +1706,16 @@ impl Chain {
  			return Err(Error::Other("not on current chain".to_string()));
  		}
  
@@ -190,10 +193,10 @@ index e31e129..694783b 100644
  		} else {
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
 new file mode 100644
-index 0000000..c34dd54
+index 0000000..426b75a
 --- /dev/null
 +++ b/chain/src/history_point.rs
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,433 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -264,6 +267,8 @@ index 0000000..c34dd54
 +	pub below: Option<BlockHeader>,
 +	/// Root of the header MMR after the endpoint, as the receipt commits it.
 +	pub root: Hash,
++	/// The context commitment of the receipt.
++	pub context: [u8; 32],
 +	/// Reserved for the kernel receipt; always `None` today.
 +	pub kernels: Option<KernelPoint>,
 +}
@@ -320,8 +325,64 @@ index 0000000..c34dd54
 +
 +/// Record that the header MMR starts from peaks below `first`.
 +pub fn write_floor(marker: &Path, first: u64) -> Result<(), Error> {
-+	fs::write(marker, format!("{}\n", first))
-+		.map_err(|e| Error::Other(format!("history_point marker: {}", e)))
++	write_synced(marker, &format!("{}\n", first))
++}
++
++fn file_error(path: &Path, e: std::io::Error) -> Error {
++	Error::Other(format!("{}: {}", path.display(), e))
++}
++
++/// Make a rename or a removal in this folder survive a power loss.
++fn sync_folder(path: &Path) -> Result<(), Error> {
++	#[cfg(unix)]
++	if let Some(folder) = path.parent() {
++		fs::File::open(folder)
++			.and_then(|f| f.sync_all())
++			.map_err(|e| file_error(folder, e))?;
++	}
++	let _ = path;
++	Ok(())
++}
++
++/// Replace a small file as a whole: after a crash it is the old or the new one.
++fn write_synced(path: &Path, text: &str) -> Result<(), Error> {
++	use std::io::Write;
++	let part = path.with_extension("part");
++	fs::File::create(&part)
++		.and_then(|mut f| f.write_all(text.as_bytes()).and_then(|_| f.sync_all()))
++		.and_then(|_| fs::rename(&part, path))
++		.map_err(|e| file_error(path, e))?;
++	sync_folder(path)
++}
++
++fn pending(marker: &Path) -> std::path::PathBuf {
++	marker.with_extension("pending")
++}
++
++/// Announce the first start from a point. The headers are committed to the
++/// database before the marker is written. Without this file a crash in between
++/// would leave a pruned header chain that nothing says is pruned.
++pub fn begin(marker: &Path) -> Result<(), Error> {
++	write_synced(&pending(marker), "started\n")
++}
++
++/// Everything a restart needs is on disk.
++pub fn finish(marker: &Path) -> Result<(), Error> {
++	let file = pending(marker);
++	fs::remove_file(&file).map_err(|e| file_error(&file, e))?;
++	sync_folder(&file)
++}
++
++/// Do not open a database whose first start did not finish.
++pub fn refuse_unfinished(marker: &Path) -> Result<(), Error> {
++	let file = pending(marker);
++	if file.try_exists().map_err(|e| file_error(&file, e))? {
++		return Err(Error::Other(format!(
++			"the first start from the history point was interrupted. Delete the chain data folder and start again ({})",
++			file.display()
++		)));
++	}
++	Ok(())
 +}
 +
 +/// Start an empty header MMR from the point and save its headers.
@@ -459,6 +520,14 @@ index 0000000..c34dd54
 +	{
 +		return Err(bad("the context does not end at the endpoint of the receipt"));
 +	}
++	// The proof cannot know the time. After one block with a far date the
++	// difficulty of a fork is at the minimum, so the date is checked here.
++	let now = std::time::SystemTime::now()
++		.duration_since(std::time::UNIX_EPOCH)
++		.map_err(|_| bad("the clock of this computer is not set"))?;
++	if !on_time(tip.timestamp.timestamp(), now.as_secs()) {
++		return Err(bad("the endpoint is dated in the future"));
++	}
 +	// The pinned program proves Mainnet history only.
 +	if genesis.hash() != crate::core::genesis::genesis_main().hash() {
 +		return Err(bad("the receipt is for Mainnet, this node is on another chain"));
@@ -514,6 +583,7 @@ index 0000000..c34dd54
 +		headers,
 +		below,
 +		root: Hash::from_vec(&endpoint.header_root()),
++		context: endpoint.context_commitment(),
 +		kernels: None,
 +	})
 +}
@@ -545,6 +615,20 @@ index 0000000..c34dd54
 +		peaks.push(node);
 +	}
 +	Ok(peaks)
++}
++
++/// Grin's future time limit, as for any header from a peer.
++#[cfg(feature = "history-point")]
++fn on_time(time: i64, now: u64) -> bool {
++	let limit = now.saturating_add(crate::core::global::get_future_time_limit());
++	u64::try_from(time).map_or(false, |time| time <= limit)
++}
++
++#[cfg(feature = "history-point")]
++#[test]
++fn an_endpoint_from_the_future_is_refused() {
++	crate::core::global::set_local_future_time_limit(300);
++	assert!(on_time(1_300, 1_000) && !on_time(1_301, 1_000) && !on_time(-1, 1_000));
 +}
 diff --git a/chain/src/lib.rs b/chain/src/lib.rs
 index ffa6c0f..9568dcc 100644
@@ -717,10 +801,10 @@ index 539f79b..a440730 100644
  	pub fn rewind(&mut self, header: &BlockHeader) -> Result<(), Error> {
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
 new file mode 100644
-index 0000000..b53afa0
+index 0000000..efeab02
 --- /dev/null
 +++ b/chain/tests/history_point.rs
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,111 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -807,6 +891,21 @@ index 0000000..b53afa0
 +		assert!(chain.get_header_by_height(height - 59).is_ok());
 +	}
 +	fs::remove_dir_all(dir).unwrap();
++
++	// A first start that was cut off is not mistaken for a full header chain.
++	{
++		drop(start(dir, Some(&point)).unwrap());
++		let header = std::path::Path::new(dir).join("header");
++		assert!(!header.join("history_point.pending").exists());
++		// The crash of issue #4: the database is committed, the marker is not.
++		fs::remove_file(header.join("history_point")).unwrap();
++		fs::write(header.join("history_point.pending"), "started\n").unwrap();
++		for again in [None, Some(&point[..])] {
++			let error = start(dir, again).err().expect("opened a half-made database").to_string();
++			assert!(error.contains("was interrupted"), "{}", error);
++		}
++		fs::remove_dir_all(dir).unwrap();
++	}
 +
 +	// A point with one changed byte is refused, wherever the byte is, and leaves no header chain.
 +	for at in [20, point.len() / 2, point.len() - 300, point.len() - 1] {

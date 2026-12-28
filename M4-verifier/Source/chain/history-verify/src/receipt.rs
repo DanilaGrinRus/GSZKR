@@ -44,8 +44,7 @@ pub(super) fn verify(journal: &[u8], proof: &[u8]) -> Result<VerifiedEndpoint, V
     if receipt.journal.bytes != journal {
         return Err(VerifyError::ReceiptJournal);
     }
-    receipt
-        .verify(image_for_height(endpoint.height()))
+    crate::succinct::verify(&receipt, image_for_height(endpoint.height()))
         .map_err(|_| VerifyError::Proof)?;
     Ok(endpoint)
 }

@@ -123,3 +123,22 @@ fn random_single_byte_damage_never_verifies() {
     }
     assert!(accepted.is_empty(), "damaged points accepted at {accepted:?}");
 }
+
+/// Digest words that are not reduced field elements used to abort the process
+/// inside RISC Zero (issue #4). Every position behind the seal is tried.
+#[test]
+fn words_outside_the_field_are_refused_without_a_panic() {
+    let end = CONTAINER + container_len();
+    for at in end - 700..end - 3 {
+        let mut bad = POINT.to_vec();
+        bad[at..at + 4].fill(0xff);
+        assert!(proof_error(&bad).is_some(), "bytes at {at}");
+    }
+}
+
+#[test]
+fn a_point_from_the_future_is_refused() {
+    let time = VerifiedPoint::open(POINT).unwrap().tip().timestamp.timestamp() as u64;
+    assert!(VerifiedPoint::open_at(POINT, time - 300).is_ok());
+    assert!(matches!(VerifiedPoint::open_at(POINT, time - 301), Err(PointError::Future)));
+}

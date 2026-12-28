@@ -2,6 +2,10 @@
 
 > **10 декабря 2026.** Работа над нодой продолжается в ветке [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): один патч с тем, что делают эти три, плюс режимы состояния, свой якорь ноды, квитанция range proofs и квитанция ядер без точки истории, и кошелёк рядом. Замеры ниже относятся к версиям до исправления объявляемых возможностей в 0.4.7.
 
+**После 0.4.8** ([issue #4](https://github.com/DanilaGrinRus/GSZKR/issues/4)). Точка с датой последнего блока больше чем на 5 минут вперёд не принимается. Первый запуск создаёт `header/history_point.pending` до записи в базу и удаляет, когда отметка уже на диске. Если питание пропало между ними, нода сообщит об этом и попросит пустую папку данных. Прежние сборки могли принять такую базу за полную. Вариант 3 пропускает ядра только с подписанной историей `base.gsk51` (`--kernel-history`, `kernel_history`): одна M5 принимает и ядра, которые Grin отвергает. Без этого файла ядра скачиваются.
+
+**Вариант 3 после 0.4.8** ([обсуждение #2](https://github.com/DanilaGrinRus/GSZKR/issues/2)). Узел, который начал с доказательства ядер, больше не переходит на загрузку `txhashset.zip`: он ждёт пиров PIBD и отказывается заменять состояние архивом. Раньше при следующем запуске ядра до точки считались дважды и проверка цепи не проходила. Узел также снимает прежний флаг PIBD_HIST и не раздаёт ни архив состояния, ни его части. Если старая сборка уже перешла на архив, начните с пустой базы.
+
 **0.4.7.** Узел учитывает состояние открытой базы и после перезапуска. Если история заголовков неполная, он снимает HEADER_HIST и BLOCK_HIST. При частичном хранении ядер в варианте 3 он также снимает PIBD_HIST_1, TXHASHSET_HIST и BLOCK_HIST. Само наличие доказательства ещё не означает отсутствия данных. Для каждого варианта выделен отдельный кэш Cargo.
 
 Три патча для ноды Grin, накладываются по порядку. Каждый даёт законченный
@@ -38,7 +42,7 @@ Linux:
 ```
 ./build-node.sh 1        # или 2, 3
 ./run-node.sh 1          # Mainnet, точка из этого репозитория
-./run-node.sh 3 --point /kit/data/node/base.gsz --kernel-point /kit/data/node/base.gskpoint
+./run-node.sh 3 --point /kit/data/node/base.gsz --kernel-point /kit/data/node/base.gskpoint --kernel-history /kit/data/node/base.gsk51
 ```
 
 Windows (PowerShell):
@@ -46,7 +50,7 @@ Windows (PowerShell):
 ```
 .\build-node.ps1 -Variant 1
 .\run-node.ps1 -Variant 1
-.\run-node.ps1 -Variant 3 -Point C:\kit\data\node\base.gsz -KernelPoint C:\kit\data\node\base.gskpoint
+.\run-node.ps1 -Variant 3 -Point C:\kit\data\node\base.gsz -KernelPoint C:\kit\data\node\base.gskpoint -KernelHistory C:\kit\data\node\base.gsk51
 ```
 
 Сборка идёт в `~/gszkr-node` (`%USERPROFILE%\gszkr-node`): исходники Grin на
@@ -84,6 +88,7 @@ history_point = "/kit/data/node/base.gsz"
 # варианты 2 и 3:
 kernel_point = "/kit/data/node/base.gskpoint"
 # только вариант 3:
+kernel_history = "/kit/data/node/base.gsk51"
 skip_proven_kernels = true
 ```
 

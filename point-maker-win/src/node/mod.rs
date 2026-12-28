@@ -8,8 +8,7 @@ mod bridge;
 mod discovery;
 #[cfg(all(windows, test))]
 mod cutover_tests;
-mod history51;
-use grin_kernel_verify::node as m5;
+use grin_kernel_verify::{history51, node as m5};
 #[path = "../../../M6-rangeproof-proof/Source/verify/src/node.rs"]
 mod m6;
 mod proof;

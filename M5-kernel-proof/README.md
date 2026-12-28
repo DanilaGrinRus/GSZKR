@@ -1,6 +1,6 @@
 # M5 (experiment) — a second receipt, for kernels
 
-> This folder documents the original small experiment. For Mainnet points and the newer pinned images see [Point Maker 0.4.3](../point-maker-win/GUIDE-0.4.3.md#english).
+> This folder documents the original small experiment. For Mainnet points and the newer pinned images see [Point Maker 0.4.9](../point-maker-win/README.md) and [`node-guests`](../node-guests/README.md).
 
 **Status at the time of this experiment: a working small example with measurements. Not part of the funded milestones and not reviewed. This example covers 49 kernels.**
 

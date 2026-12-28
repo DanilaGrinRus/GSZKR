@@ -2,6 +2,10 @@
 
 > **10 December 2026.** The node work goes on in the branch [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base): one patch with what these three do, plus the state modes, the node's own anchor, a range proof receipt and a kernel receipt without a history point, and the wallet next to it. The historical measurements below predate the 0.4.7 capability fixes.
 
+**After 0.4.8** ([issue #4](https://github.com/DanilaGrinRus/GSZKR/issues/4)). A point whose last block is dated more than 5 minutes ahead is refused. The first start writes `header/history_point.pending` before the database and removes it when the marker is on disk. If power fails in between, the node says so and asks for an empty data folder. Earlier builds could mistake such a database for a complete one. Variant 3 skips kernels only with the signed history `base.gsk51` (`--kernel-history`, `kernel_history`), because M5 alone also accepts kernels Grin refuses. Without the file it downloads them.
+
+**Variant 3 after 0.4.8** ([issue #2](https://github.com/DanilaGrinRus/GSZKR/issues/2)). A node that started from a kernel receipt no longer falls back to `txhashset.zip`: it waits for PIBD peers and refuses to replace its state with the archive. Before, the next start counted the kernels below the receipt twice and chain validation failed. The node also drops the legacy PIBD_HIST flag and refuses to serve a state archive or segments. If an earlier build has already switched to the archive, start again from an empty database.
+
 **0.4.7.** The node reads the header floor from the opened database, including on restart. With a nonzero floor it drops HEADER_HIST and BLOCK_HIST. Variant 3 also drops PIBD_HIST_1, TXHASHSET_HIST and BLOCK_HIST when it uses a seeded kernel MMR. A receipt alone does not imply missing data. Build each variant in its own Cargo target to avoid stale artifacts from other variants.
 
 Three patches for the Grin node, to be applied in order. Each one is a
@@ -39,7 +43,7 @@ Linux:
 ```
 ./build-node.sh 1        # or 2, 3
 ./run-node.sh 1          # Mainnet, the point from this repository
-./run-node.sh 3 --point /kit/data/node/base.gsz --kernel-point /kit/data/node/base.gskpoint
+./run-node.sh 3 --point /kit/data/node/base.gsz --kernel-point /kit/data/node/base.gskpoint --kernel-history /kit/data/node/base.gsk51
 ```
 
 Windows (PowerShell):
@@ -47,7 +51,7 @@ Windows (PowerShell):
 ```
 .\build-node.ps1 -Variant 1
 .\run-node.ps1 -Variant 1
-.\run-node.ps1 -Variant 3 -Point C:\kit\data\node\base.gsz -KernelPoint C:\kit\data\node\base.gskpoint
+.\run-node.ps1 -Variant 3 -Point C:\kit\data\node\base.gsz -KernelPoint C:\kit\data\node\base.gskpoint -KernelHistory C:\kit\data\node\base.gsk51
 ```
 
 The build goes to `~/gszkr-node` (`%USERPROFILE%\gszkr-node`): the Grin
@@ -85,6 +89,7 @@ history_point = "/kit/data/node/base.gsz"
 # variants 2 and 3:
 kernel_point = "/kit/data/node/base.gskpoint"
 # variant 3 only:
+kernel_history = "/kit/data/node/base.gsk51"
 skip_proven_kernels = true
 ```
 
@@ -116,7 +121,7 @@ A fresh Cargo resolution selected RISC Zero 4.2.0 circuits and rejected valid hi
 
 With an odd kernel count, the last peak needs its actual kernel data. Variant 3 logs the fallback before writing a seed marker and uses the variant 2 download path with the verified receipt. Invalid receipts still fail. Use the 4,149,903 (even) and 4,149,904 (odd) pairs from the evidence archive to exercise both paths. The count refers to kernels, regardless of block height.
 
-Set GRIN_HISTORY_POINT and GRIN_MATCHING_KERNEL_POINT to a matching pair and GRIN_KERNEL_POINT to M5-kernel-proof/demo/kernels-demo-49.gskpoint for the mismatch case. Run these commands in the prepared Grin tree. Variant 1 uses the header file only. These tests cover local initialization and restart. See the separate Mainnet PIBD run below.
+Set GRIN_HISTORY_POINT and GRIN_MATCHING_KERNEL_POINT to a matching pair and GRIN_KERNEL_HISTORY to the matching .gsk51 and GRIN_KERNEL_POINT to M5-kernel-proof/demo/kernels-demo-49.gskpoint for the mismatch case. Run these commands in the prepared Grin tree. Variant 1 uses the header file only. These tests cover local initialization and restart. See the separate Mainnet PIBD run below.
 
 ~~~sh
 cargo test -p grin_servers --lib --features history-point history_point_capabilities

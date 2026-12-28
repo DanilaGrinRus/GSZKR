@@ -7,7 +7,9 @@ use fly_chain_headers::{
     genesis::{GenesisError, GenesisVerifier},
     hash_bytes,
     peaks::Peaks,
-    read_header, write_header, Net, MAX_HEADER_LEN,
+    read_header,
+    rules::ahead_of,
+    write_header, Net, MAX_HEADER_LEN,
 };
 use grin_core::core::{hash::Hash, BlockHeader};
 use std::{error::Error, fmt};
@@ -25,6 +27,7 @@ pub enum PointError {
     Format,
     Proof(VerifyError),
     Context,
+    Future,
     Consensus(GenesisError),
 }
 
@@ -34,6 +37,7 @@ impl fmt::Display for PointError {
             Self::Format => out.write_str("invalid GPU point format"),
             Self::Proof(error) => write!(out, "GPU point receipt: {error}"),
             Self::Context => out.write_str("resume context does not match the verified receipt"),
+            Self::Future => out.write_str("the last block is dated in the future"),
             Self::Consensus(error) => {
                 write!(out, "resume context fails consensus checks: {error:?}")
             }
@@ -148,6 +152,21 @@ pub struct VerifiedPoint {
 }
 
 impl VerifiedPoint {
+    /// Verify a point and refuse one whose last block is dated further ahead of
+    /// `now` (Unix seconds) than Grin's future time limit, 5 minutes. The proof
+    /// itself cannot know the time: with a far date a private fork gets the
+    /// lowest difficulty after one block. A client must also compare the
+    /// endpoint and its work with its own best chain.
+    pub fn open_at(bytes: &[u8], now: u64) -> Result<Self, PointError> {
+        let point = Self::open(bytes)?;
+        Net::Main.enter();
+        if ahead_of(point.tip(), now) {
+            return Err(PointError::Future);
+        }
+        Ok(point)
+    }
+
+    /// As `open_at` without a clock. For callers that check the time themselves.
     pub fn open(mut bytes: &[u8]) -> Result<Self, PointError> {
         if bytes.len() > MAX_POINT_BYTES || take(&mut bytes, 8)? != POINT_MAGIC {
             return Err(PointError::Format);

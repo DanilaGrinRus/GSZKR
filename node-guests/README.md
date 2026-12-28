@@ -37,7 +37,7 @@ After installing a kit, run one of the following commands from its root. The out
 .\runtime\cpu.exe --node check .\reproduced\base.gsz
 ~~~
 
-Compare the verified journals and contexts. Different valid succinct seals can represent the same statement. Compare the embedded M5 and the M6 bytes exactly. A relabelled old proof does not verify. The offline migration never opens a network listener. See [the statement, security argument and scope](../point-maker-win/NODE-INPUTS-0.4.6.md#cutover).
+Compare the verified journals and contexts. Different valid succinct seals can represent the same statement. Compare the embedded M5 and the M6 bytes exactly. A relabelled old proof does not verify. The offline migration never opens a network listener. See [the statement, security argument and scope](../point-maker-win/archive/NODE-INPUTS-0.4.6.md#cutover).
 
 ## Independent verification
 

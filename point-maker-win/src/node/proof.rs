@@ -252,7 +252,7 @@ fn lift(prover: &dyn Prover, elf: &[u8], journal: &[u8], raw: &[u8], old_id: &st
     ensure!(journal.get(8..40) == Some(pin.as_slice()), "legacy journal ID");
     let receipt = succinct::decode(raw).map_err(anyhow::Error::msg)?;
     ensure!(receipt.journal.bytes == journal, "legacy receipt journal");
-    receipt.verify(pin)?;
+    succinct::verify(&receipt, pin).map_err(anyhow::Error::msg)?;
     let mut input = risc0_binfmt::compute_image_id(elf)?.as_bytes().to_vec();
     let mut expected = journal.to_vec();
     expected[8..40].copy_from_slice(&input);

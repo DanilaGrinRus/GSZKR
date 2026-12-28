@@ -19,7 +19,7 @@ Each row uses the same two illustrative M6 workloads. The earliest affected posi
 
 ### Calculation
 
-The four windows end at Mainnet 4,149,868 and start at 4,148,476, 4,139,839, 4,106,831 and 3,891,441. Use about four seconds per block for history, kernels, kernel history and overhead. This is a provisional model. The [64-header RTX 4070 run](../M3-prover/demo/mainnet-extension/log.txt) measured 94.832 seconds for 22 segments plus 2.471 seconds for the join. For M6 we model 82 segments per 128 live outputs from an optimized guest execution sample, using the same seconds per segment and 2.5 seconds per join. This extrapolates across programs. The 128-output proving time on this GPU has not been measured.
+The four windows end at Mainnet 4,149,868 and start at 4,148,476, 4,139,839, 4,106,831 and 3,891,441. Use about four seconds per block for history, kernels, kernel history and overhead. This is a provisional model. The [64-header RTX 4070 run](../../M3-prover/demo/mainnet-extension/log.txt) measured 94.832 seconds for 22 segments plus 2.471 seconds for the join. For M6 we model 82 segments per 128 live outputs from an optimized guest execution sample, using the same seconds per segment and 2.5 seconds per join. This extrapolates across programs. The 128-output proving time on this GPU has not been measured.
 
 ```text
 seconds = 4 × blocks + ceil(reproved_outputs / 128) × (82 × 94.832 / 22 + 2.5)
@@ -42,6 +42,6 @@ A future incremental M6 design would need to verify bitmap changes and new outpu
 
 В каждой строке взяты одни и те же два объёма M6. Глубина самого раннего расхода за длинные периоды отдельно не измерялась. Столбцы показывают зависимость от глубины пересчёта. Фактическое время может выходить за эти пределы в обе стороны. Влияют расходы, размер снимка, сохранённые доказательства, доступность архивных пиров и производительность карты. За время расчёта цель может сдвинуться.
 
-Окна заканчиваются на 4 149 868. В формуле выше заложено 4 секунды на блок для M3, M5, M5.1 и накладных расходов. Для M6 взято 82 сегмента на 128 выходов из прогона оптимизированной программы. Время сегмента оценено по [замеру M3 на RTX 4070](../M3-prover/demo/mainnet-extension/log.txt). Это перенос оценки между программами. Прямого замера доказательства M6 на 128 выходах этой картой пока нет.
+Окна заканчиваются на 4 149 868. В формуле выше заложено 4 секунды на блок для M3, M5, M5.1 и накладных расходов. Для M6 взято 82 сегмента на 128 выходов из прогона оптимизированной программы. Время сегмента оценено по [замеру M3 на RTX 4070](../../M3-prover/demo/mainnet-extension/log.txt). Это перенос оценки между программами. Прямого замера доказательства M6 на 128 выходах этой картой пока нет.
 
 Ориентир для будущей инкрементальной M6 составляет 2–4 часа за суточный прирост при недорогом доказательстве перехода. Это гипотеза для испытаний. В 0.4.3 такой оптимизации нет.

@@ -270,6 +270,16 @@ fn pack(s: &State, bitmap: &[u8], r: &Receipt) -> Result<Vec<u8>> {
     point.extend(bitmap);
     Ok(point)
 }
+/// An output or range proof that is not even a pair of curve points.
+#[derive(Debug)]
+pub(super) struct BadLeaf(String);
+impl std::fmt::Display for BadLeaf {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+impl std::error::Error for BadLeaf {}
+
 pub(super) struct Plan<'a> {
     pub cache: &'a Path,
     pub previous: &'a Points,
@@ -334,7 +344,8 @@ impl Plan<'_> {
         while i + 1 < d.ends.len() {
             let mut input = Input::new(&s);
             while i + 1 < d.ends.len() && input.unspent < 128 && input.count < 8192 {
-                d.step(i, &mut s, None, Some(&mut input))?;
+                d.step(i, &mut s, None, Some(&mut input))
+                    .map_err(|e| BadLeaf(format!("output {}: {e:#}", s.leaves())))?;
                 i += 1;
             }
             let (buf, j) = input.finish(&s);

@@ -2,7 +2,7 @@ diff --git a/chain/Cargo.toml b/chain/Cargo.toml
 index c60ca22..1a24377 100644
 --- a/chain/Cargo.toml
 +++ b/chain/Cargo.toml
-@@ -36,9 +36,10 @@
+@@ -36,9 +36,10 @@ risc0-circuit-recursion = { version = "=4.1.0", default-features = false, option
  risc0-circuit-rv32im = { version = "=4.1.0", default-features = false, optional = true }
  blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
  grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
@@ -15,7 +15,7 @@ index c60ca22..1a24377 100644
  
  [dev-dependencies]
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index 694783b..c03b0ce 100644
+index e8bc556..d8859b6 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
 @@ -183,6 +183,7 @@ impl Chain {
@@ -44,13 +44,15 @@ index 694783b..c03b0ce 100644
  	) -> Result<Chain, Error> {
  		let store = Arc::new(store::ChainStore::new(&db_root, db_migration_prog_tx)?);
  
-@@ -206,11 +211,15 @@ impl Chain {
+@@ -206,12 +211,16 @@ impl Chain {
  
  		// The lowest header this node holds. Above zero only for a node that
  		// started from a history point; the marker file records it.
 -		let marker = Path::new(&db_root).join("header").join("history_point");
+-		history_point::refuse_unfinished(&marker)?;
 -		let mut header_floor = history_point::read_floor(&marker)?;
 +		let marker_path = Path::new(&db_root).join("header").join("history_point");
++		history_point::refuse_unfinished(&marker_path)?;
 +		let mut marker = history_point::read_marker(&marker_path)?;
  		let seed = match history_point {
 -			Some(bytes) if header_floor.is_none() && store.header_head().is_err() => {
@@ -64,7 +66,7 @@ index 694783b..c03b0ce 100644
  			}
  			_ => None,
  		};
-@@ -218,22 +227,35 @@ impl Chain {
+@@ -219,24 +228,37 @@ impl Chain {
  		// A header MMR that starts from peaks holds them as pruned subtrees.
  		let mut header_pmmr = PMMRHandle::new(
  			Path::new(&db_root).join("header").join("header_head"),
@@ -75,14 +77,18 @@ index 694783b..c03b0ce 100644
  		)?;
  
  		if let Some(point) = seed {
+-			history_point::begin(&marker)?;
++			history_point::begin(&marker_path)?;
  			history_point::seed(&store, &mut header_pmmr, &point)?;
 -			history_point::write_floor(&marker, point.first)?;
+-			history_point::finish(&marker)?;
 -			header_floor = Some(point.first);
 +			let record = history_point::Marker {
 +				first: point.first,
 +				kernels: point.kernels.as_ref().map(|k| (k.kernels, k.root)),
 +			};
 +			history_point::write_marker(&marker_path, &record)?;
++			history_point::finish(&marker_path)?;
 +			marker = Some(record);
  			info!(
  				"init: header chain starts from the history point at height {}; headers below {} are not held",
@@ -105,7 +111,7 @@ index 694783b..c03b0ce 100644
  		setup_head(&genesis, &store, &mut header_pmmr, &mut txhashset, false)?;
  
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
-index c34dd54..3f66901 100644
+index 426b75a..741470a 100644
 --- a/chain/src/history_point.rs
 +++ b/chain/src/history_point.rs
 @@ -36,8 +36,8 @@
@@ -119,7 +125,7 @@ index c34dd54..3f66901 100644
  
  use crate::core::core::hash::Hash;
  use crate::core::core::BlockHeader;
-@@ -46,7 +46,7 @@
+@@ -46,7 +46,7 @@ use crate::error::Error;
  use crate::store::ChainStore;
  use crate::txhashset::{self, PMMRHandle};
  use crate::types::Tip;
@@ -128,17 +134,17 @@ index c34dd54..3f66901 100644
  use std::fs;
  use std::path::Path;
  
-@@ -68,7 +68,8 @@
- 	pub below: Option<BlockHeader>,
- 	/// Root of the header MMR after the endpoint, as the receipt commits it.
+@@ -70,7 +70,8 @@ pub struct HistoryPoint {
  	pub root: Hash,
+ 	/// The context commitment of the receipt.
+ 	pub context: [u8; 32],
 -	/// Reserved for the kernel receipt; always `None` today.
 +	/// The kernel receipt that came with the point, once `open_kernels`
 +	/// verified it against the endpoint header.
  	pub kernels: Option<KernelPoint>,
  }
  
-@@ -79,53 +80,135 @@
+@@ -81,52 +82,135 @@ impl HistoryPoint {
  	}
  }
  
@@ -182,25 +188,6 @@ index c34dd54..3f66901 100644
  	pub root: Hash,
 -	/// Sum of their excesses.
 -	pub sum: Commitment,
--}
--
--/// The height recorded by a node that started from a point, if it did.
--pub fn read_floor(marker: &Path) -> Result<Option<u64>, Error> {
--	match fs::read_to_string(marker) {
--		Ok(text) => text
--			.trim()
--			.parse()
--			.map(Some)
--			.map_err(|_| Error::Other("unreadable history_point marker".to_string())),
--		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
--		Err(e) => Err(Error::Other(format!("history_point marker: {}", e))),
--	}
--}
--
--/// Record that the header MMR starts from peaks below `first`.
--pub fn write_floor(marker: &Path, first: u64) -> Result<(), Error> {
--	fs::write(marker, format!("{}\n", first))
--		.map_err(|e| Error::Other(format!("history_point marker: {}", e)))
 +	/// Sum of their excesses, as a compressed curve point (02/03 | x).
 +	pub sum: [u8; 33],
 +	/// Peaks of the kernel MMR over those kernels.
@@ -248,17 +235,30 @@ index c34dd54..3f66901 100644
 +		return Err(unreadable());
 +	}
 +	Ok(Some(Marker { first, kernels }))
-+}
-+
+ }
+ 
+-/// The height recorded by a node that started from a point, if it did.
+-pub fn read_floor(marker: &Path) -> Result<Option<u64>, Error> {
+-	match fs::read_to_string(marker) {
+-		Ok(text) => text
+-			.trim()
+-			.parse()
+-			.map(Some)
+-			.map_err(|_| Error::Other("unreadable history_point marker".to_string())),
+-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+-		Err(e) => Err(Error::Other(format!("history_point marker: {}", e))),
 +/// Record what the node started from.
 +pub fn write_marker(marker: &Path, record: &Marker) -> Result<(), Error> {
 +	let mut text = format!("{}\n", record.first);
 +	if let Some((count, root)) = record.kernels {
 +		text.push_str(&format!("kernels {} {}\n", count, root.to_hex()));
-+	}
-+	fs::write(marker, text).map_err(|e| Error::Other(format!("history_point marker: {}", e)))
-+}
-+
+ 	}
++	write_synced(marker, &text)
+ }
+ 
+-/// Record that the header MMR starts from peaks below `first`.
+-pub fn write_floor(marker: &Path, first: u64) -> Result<(), Error> {
+-	write_synced(marker, &format!("{}\n", first))
 +/// Verify a kernel point file against the endpoint header of a history point.
 +#[cfg(not(feature = "history-point"))]
 +pub fn open_kernels(_bytes: &[u8], _endpoint: &BlockHeader) -> Result<KernelPoint, Error> {
@@ -310,7 +310,7 @@ index c34dd54..3f66901 100644
 +	})
  }
  
- /// Start an empty header MMR from the point and save its headers.
+ fn file_error(path: &Path, e: std::io::Error) -> Error {
 diff --git a/chain/src/txhashset/txhashset.rs b/chain/src/txhashset/txhashset.rs
 index a440730..460fa51 100644
 --- a/chain/src/txhashset/txhashset.rs
@@ -433,10 +433,10 @@ index a440730..460fa51 100644
  				let kernel = self
  					.kernel_pmmr
 diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
-index b53afa0..84ca1e9 100644
+index efeab02..f5e5245 100644
 --- a/chain/tests/history_point.rs
 +++ b/chain/tests/history_point.rs
-@@ -28,6 +28,14 @@
+@@ -28,6 +28,14 @@ use std::sync::Arc;
  use std::{env, fs};
  
  fn start(dir: &str, point: Option<&[u8]>) -> Result<Chain, chain::Error> {
@@ -451,7 +451,7 @@ index b53afa0..84ca1e9 100644
  	Chain::init_with_history_point(
  		dir.to_string(),
  		Arc::new(NoopAdapter {}),
-@@ -36,6 +44,7 @@
+@@ -36,6 +44,7 @@ fn start(dir: &str, point: Option<&[u8]>) -> Result<Chain, chain::Error> {
  		false,
  		None,
  		point,
@@ -459,7 +459,7 @@ index b53afa0..84ca1e9 100644
  	)
  }
  
-@@ -93,4 +102,51 @@
+@@ -108,4 +117,51 @@ fn a_node_starts_from_a_history_point() {
  		fs::remove_dir_all(dir).unwrap();
  	}
  	println!("started from height {} {}", height, hash);
@@ -484,7 +484,7 @@ index b53afa0..84ca1e9 100644
 +		let _ = fs::remove_dir_all(dir);
 +		println!("kernel receipt for other kernels refused");
 +	}
- }
++}
 +
 +/// The release kit supplies a real M5 point for the same header endpoint.
 +#[test]
@@ -510,7 +510,7 @@ index b53afa0..84ca1e9 100644
 +		let tmp = tempfile::tempdir().unwrap();
 +		assert!(start_with_kernels(tmp.path().to_str().unwrap(), Some(&point), Some(&bad)).is_err());
 +	}
-+}
+ }
 diff --git a/doc/history_point.md b/doc/history_point.md
 index f59d4ed..b3ca70b 100644
 --- a/doc/history_point.md

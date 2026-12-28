@@ -37,7 +37,7 @@ As a library:
 
 ```rust
 let endpoint = grin_history_verify::verify(&container)?;                       // receipt only
-let point = grin_history_verify::context::VerifiedPoint::open(&point_bytes)?;  // receipt + context
+let point = grin_history_verify::context::VerifiedPoint::open_at(&point_bytes, unix_now)?;  // receipt + context
 ```
 
 ## Features

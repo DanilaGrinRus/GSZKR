@@ -1,119 +1,94 @@
-# GSZKR — ZK-доказательство истории заголовков Grin
+# GSZKR: ZK-доказательства истории цепи Grin
 
-## Point Maker 0.4.8 · восстановление границы PMMR
+Один файл размером около 250 КБ показывает, что все заголовки Grin Mainnet от первого блока до выбранного соответствуют правилам, включая доказательство работы. Кошелёк или нода проверяет его примерно за 20 мс и не скачивает 1,7 ГБ заголовков. Ещё два доказательства относятся к ядрам транзакций и range proofs. Формат доказательства заголовков предложен в [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96).
 
-[Выпуск 0.4.8](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.8) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-SHA256SUMS.txt)
+[English](README.md) · [Скачать Point Maker 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Проверить доказательство](#проверить-доказательство) · [Что не сделано](#что-не-сделано)
 
-Если пир Grin свернул потраченные выходы по обе стороны старой точки M6, узел GSZKR с журналом изменений может отдать недостающие хеши. Клиент должен проверить их по данным PIBD. Сохраните рабочую папку узла с файлами `changes.bin` и `changes.sha256`. Комплекты 0.4.6 и 0.4.7 совместимы.
+**Проект экспериментальный.** Полной независимой проверки программ доказательства не было. Кошелёк и ключи здесь нигде не нужны.
 
-[Инструкция](point-maker-win/GUIDE-0.4.8.md) · [GSZKR v2](point-maker-win/NODE-INPUTS-0.4.8.md#optional-pmmr-boundary-request-in-048) · [Испытания](point-maker-win/TEST-0.4.8-RU.md) · [Материалы испытаний](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.8/GSZKR-Point-Maker-0.4.8-evidence.zip)
+## Что доказывает файл, а что нет
 
-## Point Maker 0.4.7 · PIBD в Mainnet и поиск пиров
-
-[Выпуск 0.4.7](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.7) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.7/GSZKR-Point-Maker-0.4.7-SHA256SUMS.txt)
-
-Сохраните комплекты точек 0.4.6 и файлы changes.bin. Пересчёт не нужен. Обе стадии проверки используют один верификатор. Поток заголовков корректно завершается на вершине цепи. Поиск в интернете проверяет до четырёх пиров одновременно и оставляет до двух адресов на публичную подсеть IPv4 /24.
-
-Узел Grin с дополнительными патчами прошёл PIBD в Mainnet от точек на 4 149 903, принял новые блоки и повторно открыл базу без параметров точек. Испытание проведено на Linux с вариантом 3. Доказательства диапазонов проверял сам Grin.
-
-[Инструкция](point-maker-win/GUIDE-0.4.7.md) · [Журнал испытаний](point-maker-win/TEST-0.4.7-RU.md) · [Отчёт PIBD](point-maker-win/PIBD-0.4.7.md#результат-на-mainnet) · [Протокол](point-maker-win/NODE-INPUTS-0.4.7.md)
-
-## Point Maker 0.4.6 · Проверка доказательств и источников
-
-[Выпуск 0.4.6](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.6) · [Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.6/GSZKR-Point-Maker-0.4.6-SHA256SUMS.txt)
-
-**При обновлении с 0.4.5** распакуйте полный комплект в новую папку на каждом компьютере. Используйте перенесённую базу из комплекта. Продления выше 4 149 868 создайте заново от этой базы.
-
-С высоты 4 149 868 узел требует новые доказательства заголовков и истории ядер. В комплекте уже есть перенесённая база, два исходных публичных доказательства и исходники всех закреплённых программ. [Порядок воспроизведения](node-guests/README.md).
-
-Нажмите **«Обновлять и раздавать»** на двух компьютерах. В LAN программа ищет другие узлы автоматически. В режиме «Интернет» после подтверждения она объявляет публичный адрес через Mainline DHT. Для раздачи нужен доступный TCP 19451. Кнопка **«Получить от пира»** проверяет и сохраняет комплект отдельно. Галочка автозапуска включает видимое окно узла при входе пользователя. По умолчанию она снята.
-
-[Инструкция](point-maker-win/GUIDE-0.4.6.md) · [Проверки](point-maker-win/TEST-0.4.6-RU.md) · [Протокол](point-maker-win/NODE-INPUTS-0.4.6.md)
-
-## Point Maker 0.4.4 · Инкрементальная M6
-
-[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-Linux-x64.tar.gz) · [Исходники](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-source.zip) · [Доказательства и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.4/GSZKR-Point-Maker-0.4.4-SHA256SUMS.txt)
-
-На RTX 4070 одно обновление за сутки по расчёту занимает **2 ч 37 мин – 3 ч 28 мин**, около **11–15 % суток**. Это оценка времени с учётом сети. Суточного замера пока нет. [Расчёт и сравнение с 0.4.3](point-maker-win/ESTIMATES-0.4.4.md)
-
-Нажмите **«Обновлять и раздавать»** и сообщите адрес получателям. По умолчанию выбрана локальная сеть. Автозапуска и рассылки адреса нет.
-
-Экспериментальная сборка. Узел доказывает изменения карты потраченных выходов и проверяет новые выходы на основе последней полной M6. GSZKR v2 раздаёт обновлённый набор. Для GrinSight v1 сохраняется последняя совместимая высота. [Инструкция](point-maker-win/GUIDE-0.4.4.md) · [Испытания](point-maker-win/TEST-0.4.4-RU.md) · [Формат доказательства](point-maker-win/transition/README.md)
-
-## Point Maker 0.4.3 · Узел доказательств Mainnet
-
-[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-Linux-x64.tar.gz) · [Исходники](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-source.zip) · [Примеры и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-evidence.zip) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.3/GSZKR-Point-Maker-0.4.3-SHA256SUMS.txt) · [Оценки времени](point-maker-win/ESTIMATES-0.4.3.md#русский)
-
-Нажмите **«Обновлять и раздавать»**. Узел получает данные от пиров Grin, обновляет M3, M5, M5.1 и M6. По GSZKR v1 доступны M3, M5 и M6 по указанному адресу. Клиент GSZKR 0.4.3 дополнительно получает M5.1. Расход старого выхода может потребовать длительного пересчёта M6. [Инструкция](point-maker-win/GUIDE-0.4.3.md) · [Журнал испытаний](point-maker-win/TEST-0.4.3-RU.md) · [Сборка](point-maker-win/README.md)
-
-## Point Maker 0.4.2 · Grin Mainnet
-
-[Windows x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Windows-x64.zip) · [Linux x64](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-Linux-x64.tar.gz) · [Инструкция](point-maker-win/GUIDE-0.4.2.md) · [Журнал испытаний](point-maker-win/TEST-0.4.2-RU.md) · [Примеры и журналы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-evidence.zip) · [Контрольные суммы](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.2/GSZKR-Point-Maker-0.4.2-SHA256SUMS.txt) · [Сборка](point-maker-win/README.md)
-
-Распакуйте [комплект](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.2) целиком и запустите **GSZKR-Point-Maker**. Выберите **«1 + 2» → «Проверить»** для автономной проверки пары заголовков и ядер на высоте **62**. Для сетевого теста выберите **+1**, включите проверку следующего заголовка и нажмите **«Создать обе точки»**. Нода должна стартовать на **63** с нулём пиров и принять заголовок **64**.
-
-Кнопка **«Высота»** позволяет задать цель. Программа показывает ориентир на 5 100 блоков ниже вершины по данным пиров. Заголовки и ядра сохраняются в двух файлах. Инструкция **VERIFY.html** входит в комплект. Это тестовая сборка без подписи. Кошелёк и ключи не нужны.
-
-Программы, прувер и отдельный верификатор для доказательства из [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96): одна квитанция около 250 КБ показывает, что каждый заголовок Grin Mainnet от genesis до конечной точки проходит правила заголовков, включая доказательство работы. Кошелёк проверяет её примерно за 20 мс и не качает 1,7 ГБ заголовков.
-
-Состояние на 10 декабря 2026. Основная версия этого файла — английская, `README.md`. README внутри папок написаны по-английски.
-
-| Папка | Что это | Состояние |
-|---|---|---|
-| `M2-programs` | Две программы RISC Zero, которые проверяют заголовки: листовая `history_batch` и рекурсивная `history_join` (её образ `8a6b7979…` закреплён в кошельке). Скрипт воспроизведения, тестовые векторы | Образы воспроизводятся байт в байт. 17 окон по всем эпохам и 23 негативных теста проходят |
-| `M3-prover` | Прувер: планирование продления точки, скрипты кластерного запуска, демонстрация | Квитанция основной сети продлена с 4 134 220 до 4 134 284 за 98 с на RTX 4070. Сторонний повтор ещё не сделан |
-| `M4-verifier` | Отдельный верификатор (крейт и CLI) с кодом, нужным для сборки | 8 тестов на настоящей точке проходят; новую точку 4 134 284 принимает |
-| `RFC` | Текст RFC (grin-rfcs #96) на момент сборки набора | копия; актуальный текст — в PR |
-| `M5-kernel-proof` | Эксперимент: вторая квитанция, для ядер (подписи и сумма эксцессов) | Пример на 49 ядер с замерами; выгрузка всех 6 479 170 ядер Mainnet из ноды сходится с заголовком, первые 32 из них доказаны (первоначальный опыт, точки Mainnet см. выше в 0.4.3) |
-| `M6-rangeproof-proof` | Эксперимент: третья квитанция, для range proofs (у каждого непотраченного выхода заголовка он корректен) | Демо-квитанция на 48 реальных range proofs; выгрузка состояния Mainnet из ноды сходится с заголовком, замерены 7 реальных пачек (первоначальный опыт, точки Mainnet см. выше в 0.4.3) |
-| `integration/grin-node` | Три патча для ноды Grin (`staging`), скрипты сборки и запуска под Linux и Windows: первая форма работы над нодой | Вариант 1 работает на Mainnet; варианты 2 и 3 собираются и имеют тесты. Продолжение - в ветке `wallet-base` (ниже) |
-
-Три варианта рядом, с требованиями, скриптами и замерами: `ВАРИАНТЫ.md`.
-
-## Генераторы в одном месте: `generators/`
-
-В [`generators/`](generators/README.ru.md) — все команды для трёх квитанций по порядку, один скрипт сборки,
-переключатель прувера (NVIDIA, процессор; для AMD Radeon — непроверенный совет попробовать ZLUDA), короткий
-тест и закреплённые программы квитанций ядер и range proof. Архив со всем собранным под Linux x86-64
-лежит в [релизах](https://github.com/DanilaGrinRus/GSZKR/releases).
-
-## Нода и кошелёк: ветка `wallet-base`
-
-Ветка [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base) - сборка ноды и кошелька Grin, готовая принимать эти квитанции: оригинальный `grin-wallet` (`staging`, без изменений), оригинальная нода (`staging`) с одним патчем и новый код между ними. Нода стартует от ZK-точки истории, скачивает состояние в одном из четырёх режимов, держит свой якорь и читает квитанцию ядер и квитанцию range proofs, когда они есть в сборке; сегодня в сборке есть только квитанция заголовков. Сборка под Windows лежит в [релизах](https://github.com/DanilaGrinRus/GSZKR/releases). Что оригинальное и что изменено, настройки и что проверено - в `README.ru.md` и `TESTED.md` этой ветки.
-
-## Руководства
-
-| Документ | О чём |
+| Доказательство | Что показывает |
 |---|---|
-| `КАК-ПРОДЛИТЬ-ТОЧКУ.md` (`HOW-TO-EXTEND-A-POINT.md`) | перенос готовой точки на более свежую высоту на одной карте и встраивание в кошелёк |
-| `КАК-СОЗДАТЬ-ТОЧКУ-С-НУЛЯ.md` (`HOW-TO-CREATE-A-POINT-FROM-SCRATCH.md`) | полный прогон от genesis: заголовки из своей ноды или из сети, задания, кластер GPU, упаковка точки |
+| M3, заголовки | все заголовки от первого блока до конечного соответствуют правилам, включая доказательство работы |
+| M5 и M5.1, ядра | подписи всех ядер до конечного блока, их сумма и место в цепи |
+| M6, range proofs | у каждого непотраченного выхода на конечном блоке есть верный range proof |
 
-## Как проверить самому
+Доказательство не может показать, что именно в этой цепи сегодня больше всего работы. Сравните конечный блок с несколькими независимыми нодами: кошелёк и нода делают именно так.
 
-Нужен Linux x86-64 (подойдёт WSL), `rustup`, `curl`, `python3`.
+## Где используется
+
+- **[GrinSight](https://github.com/DanilaGrinRus/GrinSight)**, кошелёк Grin. Доказательство поставляется вместе с ним и проверяется без интернета. В кошельке есть только проверка.
+- **Нода Grin** с правками из [`integration/grin-node`](integration/grin-node/README.ru.md). Нода начинает работу с конечного блока доказательства.
+
+## С чего начать
+
+| Что нужно | Куда идти |
+|---|---|
+| Проверить доказательство | [ниже](#проверить-доказательство) |
+| Создавать точки и делиться ими | [Point Maker 0.4.9](point-maker-win/README.md), программа для Windows и Linux · [инструкция](point-maker-win/GUIDE-0.4.9.md) |
+| Запустить ноду Grin от точки | [`integration/grin-node`](integration/grin-node/README.ru.md) · [отчёт о синхронизации в Mainnet](point-maker-win/PIBD-0.4.7.md#результат-на-mainnet) |
+| Встроить проверку в свою программу | [`M4-verifier`](M4-verifier/README.md) |
+| Перенести точку на более свежую высоту | [КАК-ПРОДЛИТЬ-ТОЧКУ.md](КАК-ПРОДЛИТЬ-ТОЧКУ.md) |
+| Создать точку с первого блока | [КАК-СОЗДАТЬ-ТОЧКУ-С-НУЛЯ.md](КАК-СОЗДАТЬ-ТОЧКУ-С-НУЛЯ.md) |
+| Пересобрать программы доказательства байт в байт | [`node-guests`](node-guests/README.md) |
+
+## Проверить доказательство
+
+Нужны Linux x86-64 (подойдёт WSL) и Rust из `rustup`.
 
 ```sh
-cd M2-programs && ./reproduce.sh          # ~4 минуты; должно вывести два MATCH
-export RISC0_SERVER_PATH=$(which r0vm)    # r0vm 3.1.0
-python3 tools/run-vectors.py build/host/release/extend build/batch.elf vectors   # ALL PASS
-cd ../M3-prover && ./demo/run.sh          # проверки без GPU
-python3 from-scratch/selftest.py          # инструменты прогона с нуля; ALL PASS
-cd ../M4-verifier/Source/chain/history-verify && cargo test --release
+git clone https://github.com/DanilaGrinRus/GSZKR && cd GSZKR/M4-verifier/Source/chain/history-verify
+cargo build --release
 ./target/release/grin-history-verify ../../../../M3-prover/demo/mainnet-extension/GrinSight-Mainnet-4134284.gspoint
 ```
 
+`VALID` и код выхода 0 означают, что все проверки прошли. Программа не обращается к сети и не имеет настроек: идентификаторы программ доказательства и первый блок записаны в ней при сборке.
+
+Повторить остальные проверки автора:
+
+```sh
+cd M2-programs && ./reproduce.sh          # около 4 минут; должно вывести два MATCH
+export RISC0_SERVER_PATH=$(which r0vm)    # r0vm 3.1.0
+python3 tools/run-vectors.py build/host/release/extend build/batch.elf vectors   # ALL PASS
+cd ../M3-prover && ./demo/run.sh          # проверки без видеокарты
+python3 from-scratch/selftest.py          # ALL PASS
+```
+
+## Папки
+
+| Папка | Что внутри |
+|---|---|
+| [`point-maker-win`](point-maker-win/README.md) | Point Maker для Windows и Linux: создаёт, проверяет, обновляет и раздаёт точки |
+| [`node-guests`](node-guests/README.md) | исходники программ доказательства, которые действуют с высоты 4 149 868, их идентификаторы и сценарий сборки |
+| [`M2-programs`](M2-programs/README.md) | первые две программы для заголовков и тестовые векторы всех эпох |
+| [`M3-prover`](M3-prover/README.md) | создание доказательства заголовков: продление точки, сценарии кластера, демонстрация |
+| [`M4-verifier`](M4-verifier/README.md) | отдельная проверка: библиотека и команда |
+| [`M5-kernel-proof`](M5-kernel-proof/README.md), [`M6-rangeproof-proof`](M6-rangeproof-proof/README.md) | первые небольшие опыты с ядрами и range proofs и их проверка |
+| [`integration/grin-node`](integration/grin-node/README.ru.md) | три правки для ноды Grin, сценарии сборки и запуска |
+| [`generators`](generators/README.ru.md) | все команды для трёх доказательств по порядку, выбор вычислителя |
+| `RFC` | копия текста grin-rfcs#96; актуальный текст в самом предложении |
+| `point-maker` | движок ручных режимов Point Maker |
+
+В [ВАРИАНТЫ.md](ВАРИАНТЫ.md) сравниваются три способа, которыми нода может использовать доказательства. В ветке [`wallet-base`](https://github.com/DanilaGrinRus/GSZKR/tree/wallet-base) лежит более ранняя совместная сборка ноды и кошелька Grin.
+
+## Что проверили другие
+
+[whiteblackman](https://github.com/DanilaGrinRus/GSZKR/issues/2) разобрал выпуски с 0.4.5 по 0.4.8. Для 0.4.6 были пересобраны байт в байт все 13 программ, совпали все 14 идентификаторов, проверены ещё 5 100 заголовков из трёх независимых источников. Найденные ошибки и ответы на них — в том же обсуждении. Ещё пять, найденных в 0.4.8, разобраны в [обращении 4](https://github.com/DanilaGrinRus/GSZKR/issues/4) и исправлены в 0.4.9.
+
 ## Что не сделано
 
-- Независимого ревью логики программ не было. Главное место — функция `difficulty` в `history_batch.rs`.
-- Продление на чужом железе (условие приёмки M3) никто, кроме автора, не выполнял.
-- Нет тестового вектора на высоте 826 560 и векторов тестовой сети.
-- `M3-prover/tools/extend-mainnet.sh` завязан на стенд автора и оставлен как запись замера. Его замена `tools/extend.sh` от стенда не зависит, но на GPU в новом виде не запускалась.
-- Прогон от genesis инструментами `M3-prover/from-scratch` целиком не выполнялся. Проверены на первых 4 096 заголовках: получение заголовков, нарезка заданий, упаковка точки. Не проверены: чтение настоящей базы ноды, загрузка всей истории из сети, сборка `r0vm` и комплекта. См. таблицу в конце `КАК-СОЗДАТЬ-ТОЧКУ-С-НУЛЯ.md`.
-- В кошельке ещё нет проверки PoW заголовков контекста (в `M4-verifier` она есть); задание исполнителю выдано отдельно.
+- Полной независимой проверки логики программ не было. Главное место — функция `difficulty` в `history_batch.rs`.
+- Никто, кроме автора, пока не сообщал, что продлил точку на своём компьютере.
+- Нет тестового вектора на высоте 826 560 и векторов Testnet.
+- Прогон с первого блока инструментами `M3-prover/from-scratch` целиком не выполнялся. Что проверено, перечислено в таблице в конце [инструкции](КАК-СОЗДАТЬ-ТОЧКУ-С-НУЛЯ.md).
+- `M3-prover/tools/extend.sh` в нынешнем виде на видеокарте не запускался.
 - Замеров на телефонах нет.
 
-## Лицензия и чужой код
+## Прежние версии
 
-Код, написанный для этого проекта, предлагается под MIT или Apache-2.0 на выбор (`LICENSE-MIT`, `LICENSE-APACHE`). Чужой код, включённый для сборки на месте, перечислен в `NOTICE.md` со своими лицензиями: копии Grin (`M4-verifier/Source/vendor/grin`, части в `M2-programs/Source/vendor` и `era_pow_upstream`) — Apache-2.0.
+Все версии лежат на [странице выпусков](https://github.com/DanilaGrinRus/GSZKR/releases). Инструкции и журналы испытаний 0.4.2–0.4.8 — в [`point-maker-win/archive`](point-maker-win/archive/README.md).
 
-`M4-verifier/Source/chain/headers` — крейт правил заголовков из кошелька GrinSight, скопирован сюда, чтобы верификатор собирался без кошелька.
+## Лицензия
+
+Код проекта доступен по [MIT](LICENSE-MIT) или [Apache-2.0](LICENSE-APACHE) на ваш выбор. Чужой код и его лицензии перечислены в [NOTICE.md](NOTICE.md).
