@@ -126,9 +126,13 @@ fn prove(
         build.add_assumption(proof);
     }
     let begun = Instant::now();
-    let info = prover
-        .prove_with_opts(build.build()?, elf, &ProverOpts::succinct())
-        .inspect_err(|_| node::journal::prover_failed())?;
+    let limit = node::journal::Limit::start();
+    let done = prover.prove_with_opts(build.build()?, elf, &ProverOpts::succinct());
+    let late = limit.finish();
+    let info = done.inspect_err(|_| node::journal::prover_failed()).map_err(|e| match late {
+        Some(minutes) => e.context(format!("the prover did not finish in {minutes} minutes and was stopped")),
+        None => e,
+    })?;
     let (s, ms) = (&info.stats, begun.elapsed().as_millis() as u64);
     node::journal::proved(s.segments as u64, s.total_cycles, ms);
     event("proved", json!({"took_ms":ms,"segments":s.segments,"cycles":s.total_cycles,"paging_cycles":s.paging_cycles}));

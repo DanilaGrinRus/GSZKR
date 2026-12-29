@@ -76,6 +76,9 @@ jobs:
       - run: cargo check --locked --manifest-path point-maker-win/Cargo.toml --bin point-worker
   metal:
     # Apple Silicon: the prover of RISC Zero uses Metal there
+    # Only by hand: the virtual Mac of GitHub (M1, 3 cores, 7 GB, no display of the
+    # card) did not finish the trial in 50 minutes on 2026-12-29. A real Mac is needed.
+    if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: macos-15
     timeout-minutes: 60

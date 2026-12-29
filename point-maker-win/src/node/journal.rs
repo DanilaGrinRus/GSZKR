@@ -80,6 +80,43 @@ pub(crate) fn prover_failed() {
     PROVER_FAILED.store(true, Relaxed);
 }
 
+/// Minutes that one proof may take, 0 is no limit.
+static MINUTES: AtomicU64 = AtomicU64::new(0);
+pub(super) fn allow(minutes: u64) {
+    MINUTES.store(minutes, Relaxed);
+}
+/// A prover that hangs would keep a station from ever extending its point again.
+/// It is a child of this program: stopped, it makes the proof fail, and the
+/// station goes on as after any other failure.
+pub(crate) struct Limit(Option<(std::sync::mpsc::Sender<()>, std::thread::JoinHandle<bool>, u64)>);
+impl Limit {
+    pub(crate) fn start() -> Self {
+        let minutes = MINUTES.load(Relaxed);
+        Self::new(Duration::from_secs(minutes * 60), minutes)
+    }
+    fn new(time: Duration, minutes: u64) -> Self {
+        if time.is_zero() || cfg!(windows) {
+            return Self(None);
+        }
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let watch = std::thread::spawn(move || {
+            let late = stopped.recv_timeout(time) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+            if late {
+                let own = std::process::id().to_string();
+                let _ = std::process::Command::new("pkill").args(["-9", "-P", &own, "r0vm"]).status();
+            }
+            late
+        });
+        Self(Some((stop, watch, minutes)))
+    }
+    /// The limit, if it was passed.
+    pub(crate) fn finish(self) -> Option<u64> {
+        let (stop, watch, minutes) = self.0?;
+        let _ = stop.send(());
+        watch.join().unwrap_or(false).then_some(minutes)
+    }
+}
+
 /// Watches one extension from its beginning to `finish`.
 pub(super) struct Watch {
     began: Instant,
@@ -157,6 +194,26 @@ mod tests {
         tidy(t.path());
         assert!(!t.path().join("2026-01-05.jsonl").exists() && t.path().join("2026-01-06.jsonl").exists());
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), KEEP_DAYS + 4);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_prover_that_hangs_is_stopped_and_others_are_not() {
+        let t = tempfile::tempdir().unwrap();
+        let start = |name: &str| {
+            let p = t.path().join(name);
+            fs::copy("/bin/sleep", &p).unwrap();
+            // Another test may fork while the copy is still open for writing.
+            (0..50).find_map(|_| std::process::Command::new(&p).arg("20").spawn().ok().or_else(|| { std::thread::sleep(Duration::from_millis(20)); None })).unwrap()
+        };
+        let (mut hangs, mut other) = (start("r0vm"), start("verify"));
+        let limit = Limit::new(Duration::from_millis(200), 7);
+        assert!(!hangs.wait().unwrap().success());
+        assert_eq!(limit.finish(), Some(7));
+        assert!(other.try_wait().unwrap().is_none());
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert_eq!(Limit::new(Duration::from_secs(60), 1).finish(), None);
+        assert_eq!(Limit::new(Duration::ZERO, 0).finish(), None);
     }
     #[test]
     fn a_table_has_one_head_and_whole_cells() {

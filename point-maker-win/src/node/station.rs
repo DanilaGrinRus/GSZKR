@@ -217,6 +217,8 @@ impl Station<'_> {
     fn trial(&self, choice: &device::Choice) -> Result<()> {
         choice.apply();
         let _ = journal::taken();
+        // Measured: 43 s on a GTX 1660 Super, 26 minutes on a Core i3.
+        journal::allow(if choice.build.kind == device::Kind::Cpu { 240 } else { 20 });
         balance::trial(self.tools, &*choice.prover()?)?;
         let [_, segments, cycles, ms] = journal::taken();
         let hours = DAY * ms as f64 / (cycles as f64 / 1e6).max(1.) / 3.6e6;
@@ -457,6 +459,8 @@ pub(super) fn run(s: &Station<'_>, listen: &str, settings: &Settings, once: bool
             status.write("proving", newest, json!({"goal":goal,"tip":tip,"failures":failures,"proves_on":device}));
             choice.apply();
             let prover = choice.prover()?;
+            // The largest batch takes 40 minutes on a GTX 1660 Super.
+            journal::allow(if choice.build.kind == device::Kind::Cpu { 0 } else { 360 });
             let watch = journal::Watch::start(choice);
             let done = s.advance(&*prover, from, over, goal);
             let reason = done.as_ref().err().map(|e| format!("{e:#}"));
@@ -489,7 +493,8 @@ pub(super) fn run(s: &Station<'_>, listen: &str, settings: &Settings, once: bool
                     status.write("waiting", &all[0], json!({"failures":0}));
                     return Ok(());
                 }
-                1
+                // The peers of this step refuse a new connection for some 20 seconds.
+                30
             }
             Err(e) => {
                 failures += 1;
