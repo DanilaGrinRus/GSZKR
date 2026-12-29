@@ -8,6 +8,8 @@ ExecStart=@APP@/runtime/point-worker --node station @DATA@
 StandardOutput=null
 Restart=on-failure
 RestartSec=60
+# Stopped by a signal, together with its prover
+SuccessExitStatus=129 130 143
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes

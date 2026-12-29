@@ -1,6 +1,6 @@
 # Point station: build from source
 
-Test build on RISC Zero 3.2.0, not released. [What it does and its settings](../docs/STATION.md)
+Test build on RISC Zero 3.2.0. Ready test package for Linux: [0.5.0T](https://github.com/DanilaGrinRus/GSZKR/releases/tag/station-0.5.0T). [What it does and its settings](../docs/STATION.md)
 
 ```bash
 cargo install --locked risc0-r0vm --version 3.2.0                  # macOS on Apple Silicon: Metal

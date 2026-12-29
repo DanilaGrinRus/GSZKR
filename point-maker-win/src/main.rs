@@ -288,7 +288,7 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     }
     step!(
         "environment",
-        json!({"os":env::consts::OS,"arch":env::consts::ARCH})
+        json!({"version":env!("CARGO_PKG_VERSION").replace("-T","T"),"os":env::consts::OS,"arch":env::consts::ARCH})
     );
     if args.first().is_some_and(|s| s == "--audit-kernels") {
         *stage = "audit";

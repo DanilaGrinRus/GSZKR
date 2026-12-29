@@ -87,6 +87,6 @@ provers/rtx40/prover.json
 
 | Система | Состояние |
 |---|---|
-| Linux x86-64, NVIDIA | собирается из исходников, есть установщик, служба и небольшое окно, проверено на Ubuntu 22.04; готового пакета пока нет |
+| Linux x86-64, NVIDIA | [тестовый пакет 0.5.0T](https://github.com/DanilaGrinRus/GSZKR/releases/tag/station-0.5.0T): установщик, служба и небольшое окно. Установка и раздача проверены на Ubuntu 22.04 |
 | Windows x86-64, NVIDIA | собирается, с видеокартой не запускалась |
 | macOS, Apple Silicon | вариант для желающих: [собирается из исходников](https://github.com/DanilaGrinRus/GSZKR/blob/station-3.2.0/station/README.md), тесты проходят, доказательство на Metal не подтверждено. Если попробуете, напишите, сколько занял `--node device try`. Intel Mac сможет только получать и раздавать |

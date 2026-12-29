@@ -103,7 +103,8 @@ impl Limit {
             let late = stopped.recv_timeout(time) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
             if late {
                 let own = std::process::id().to_string();
-                let _ = std::process::Command::new("pkill").args(["-9", "-P", &own, "r0vm"]).status();
+                // By the whole command line: a prover with its own libraries is started by their loader.
+                let _ = std::process::Command::new("pkill").args(["-9", "-P", &own, "-f", "r0vm"]).status();
             }
             late
         });

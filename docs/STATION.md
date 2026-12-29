@@ -85,6 +85,6 @@ The attack ran in a private network on one computer. Over the open internet a wa
 
 | System | State |
 |---|---|
-| Linux x86-64, NVIDIA | builds from source with an installer, a service and a small window, tested on Ubuntu 22.04; no ready package yet |
+| Linux x86-64, NVIDIA | [test package 0.5.0T](https://github.com/DanilaGrinRus/GSZKR/releases/tag/station-0.5.0T) with an installer, a service and a small window. Installing and serving are checked on Ubuntu 22.04 |
 | Windows x86-64, NVIDIA | compiles, has not been run with a card |
 | macOS, Apple Silicon | an option for the curious: it [builds from source](https://github.com/DanilaGrinRus/GSZKR/blob/station-3.2.0/station/README.md) and its tests pass, a proof on Metal has not been confirmed. If you try it, please tell us how long `--node device try` took. Intel Macs can only receive and serve |

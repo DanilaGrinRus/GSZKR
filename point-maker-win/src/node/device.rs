@@ -96,6 +96,8 @@ pub(super) fn sample(uuid: &str) -> Option<[f64; 4]> {
 ///  "os":"linux-x86_64", "program":"r0vm", "sha256":"...",
 ///  "memory_mb":{"18":3500,"19":5400,"20":10500,"21":22000}, "enabled":true}
 /// ```
+/// `"files":{"lib/libc.so.6":"..."}` names what else the program needs, so that a
+/// prover can bring its own libraries and run on an older system.
 /// The programs that are proved are not part of it. A prover that makes other
 /// receipts than the wallets check does not pass the trial and is not used.
 #[derive(Debug, Clone, PartialEq)]
@@ -106,6 +108,8 @@ pub(super) struct Build {
     pub version: (u32, u32, u32),
     pub program: PathBuf,
     pub sha256: Option<String>,
+    /// Other files of the same folder with their checksums.
+    files: Vec<(PathBuf, String)>,
     needs: Vec<(u32, u64)>,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,8 +146,18 @@ impl Build {
         let (Some(Some(a)), Some(Some(b)), Some(Some(c)), None) = (n.next(), n.next(), n.next(), n.next()) else { anyhow::bail!("risc0, for example 3.2.0") };
         let name = word("program")?;
         ensure!(!name.is_empty() && !name.contains(['/', '\\', ':']) && name != "..", "program: a file in the same folder");
-        let sha256 = word("sha256")?.to_ascii_lowercase();
-        ensure!(sha256.len() == 64 && hex::decode(&sha256).is_ok(), "sha256: 64 hexadecimal digits");
+        let digits = |s: &str| -> Result<String> {
+            let s = s.to_ascii_lowercase();
+            ensure!(s.len() == 64 && hex::decode(&s).is_ok(), "sha256: 64 hexadecimal digits");
+            Ok(s)
+        };
+        let sha256 = digits(word("sha256")?)?;
+        let mut files = vec![];
+        for (name, sum) in v["files"].as_object().into_iter().flatten() {
+            let inside = Path::new(name).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+            ensure!(inside && !name.is_empty() && !name.contains(['\\', ':']), "files: only files of the same folder");
+            files.push((dir.join(name), digits(sum.as_str().unwrap_or_default())?));
+        }
         let mut needs = standard();
         if let Some(m) = v["memory_mb"].as_object() {
             needs = m
@@ -154,7 +168,7 @@ impl Build {
             ensure!(!needs.is_empty(), "memory_mb is empty");
             needs.sort_unstable_by(|a, b| b.cmp(a));
         }
-        Ok(Some(Self { kind, generation, version: (a, b, c), program: dir.join(name), sha256: Some(sha256), needs }))
+        Ok(Some(Self { kind, generation, version: (a, b, c), program: dir.join(name), sha256: Some(sha256), files, needs }))
     }
     pub(super) fn release(&self) -> String {
         let (a, b, c) = self.version;
@@ -162,10 +176,17 @@ impl Build {
     }
     /// The checksum from the settings, before the program is started.
     pub(super) fn check(&self) -> Result<()> {
-        let mut h = Sha256::new();
-        std::io::copy(&mut File::open(&self.program).context("the program is missing")?, &mut h)?;
-        let have = hex::encode(h.finalize());
+        let sum = |p: &Path| -> Result<String> {
+            let mut h = Sha256::new();
+            std::io::copy(&mut File::open(p)?, &mut h)?;
+            Ok(hex::encode(h.finalize()))
+        };
+        let have = sum(&self.program).context("the program is missing")?;
         ensure!(self.sha256.as_ref().is_none_or(|s| *s == have), "the program is not the one in prover.json: SHA-256 {have}");
+        for (file, wanted) in &self.files {
+            let have = sum(file).with_context(|| format!("missing: {}", file.display()))?;
+            ensure!(have == *wanted, "{} is not the one in prover.json: SHA-256 {have}", file.display());
+        }
         Ok(())
     }
 }
@@ -204,7 +225,7 @@ impl Builds {
                 (_, Some(n)) => (Kind::Cuda, Some((n / 10, n % 10))),
                 _ => continue,
             };
-            b.all.push(Build { kind, generation, version: (0, 0, 0), program: p, sha256: None, needs: standard() });
+            b.all.push(Build { kind, generation, version: (0, 0, 0), program: p, sha256: None, files: vec![], needs: standard() });
         }
         b
     }
