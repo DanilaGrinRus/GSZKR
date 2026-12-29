@@ -5,6 +5,10 @@
 //! answer:  `GSZK` 03 01 87 | program 32 | height u64 | block hash 32 |
 //!          total work u64 | length u32 | SHA-256 of the file 32 | file
 //!
+//! The first 123 bytes, the description, go out alone. A client who has this point
+//! already closes the connection then. One who wants the file keeps it open and gets
+//! the file about a second later.
+//!
 //! The file is the balanced point this program has verified itself. No path or
 //! name comes from the network. The receiver trusts nothing here either.
 //!
@@ -24,12 +28,24 @@ const REQUEST: &[u8; 7] = b"GSZK\x03\x01\x07";
 const ANSWER: &[u8; 7] = b"GSZK\x03\x01\x87";
 const ASK: Duration = Duration::from_secs(2);
 const SEND: Duration = Duration::from_secs(20);
+/// Most wallets only look whether there is something new: they read the
+/// description and leave. So it goes out alone, and the file follows if the
+/// client is still there after this time.
+const LOOK: Duration = Duration::from_secs(1);
+/// Length of the description: the answer without the file.
+const HEAD: usize = 7 + 32 + 8 + 32 + 8 + 4 + 32;
+/// Written at once. The buffer of the system keeps its own size: it takes the
+/// file of a slow reader over, and the place is free again.
+const PIECE: usize = 64 << 10;
 /// A second takes, at most, everything these places can ask for.
 const CLIENTS: usize = 64;
 const PER_CLIENT: usize = 2;
 /// Files for one client: this many at once, and as many again in an hour.
 /// A wallet needs one a day, a household or an office behind one address a few.
 const FILES: f64 = 12.;
+/// Looks at the description for one client, at once and in an hour. A wallet
+/// takes six an hour, and many may share an address.
+const LOOKS: f64 = 240.;
 const HOUR: f64 = 3600.;
 /// Silence, garbage or a transfer that does not end, before a client has to wait.
 const STRIKES: f64 = 5.;
@@ -63,6 +79,7 @@ fn client(ip: IpAddr) -> IpAddr {
 }
 struct Client {
     files: f64,
+    looks: f64,
     strikes: f64,
     seen: Instant,
     blocked: Option<Instant>,
@@ -70,6 +87,7 @@ struct Client {
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 struct Counts {
     handed: u64,
+    looked: u64,
     bytes: u64,
     bad: u64,
     unfinished: u64,
@@ -123,16 +141,19 @@ impl Gate {
             return None;
         }
         let own = if shared(ip) { CLIENTS / 2 } else { PER_CLIENT };
-        let taken = b.active.iter().filter(|p| p.ip == ip).count() >= own;
-        if !taken && b.active.len() >= CLIENTS {
-            if let Some(i) = b.active.iter().position(|p| p.silent.is_some()) {
+        let taken = |b: &Book| b.active.iter().filter(|p| p.ip == ip).count() >= own;
+        // Behind a proxy on this computer one stranger must not shut the others out.
+        let crowded = shared(ip) && taken(&b);
+        if crowded || (!taken(&b) && b.active.len() >= CLIENTS) {
+            let mine = |p: &Place| p.silent.is_some() && (!crowded || p.ip == ip);
+            if let Some(i) = b.active.iter().position(mine) {
                 if let Some(s) = b.active.remove(i).silent {
                     let _ = s.shutdown(Shutdown::Both);
                 }
                 b.counts.pushed_out += 1;
             }
         }
-        if taken || b.active.len() >= CLIENTS {
+        if taken(&b) || b.active.len() >= CLIENTS {
             b.counts.no_place += 1;
             return None;
         }
@@ -141,7 +162,22 @@ impl Gate {
         b.active.push(Place { id, ip, silent: stream.and_then(|s| s.try_clone().ok()) });
         Some(Slot { gate: self.clone(), ip, id })
     }
-    /// After a valid request: takes one file off the client and off the traffic.
+    /// After a valid request: one look at the description.
+    fn look(&self, ip: IpAddr, now: Instant) -> bool {
+        if shared(ip) {
+            return true;
+        }
+        let mut b = self.book();
+        let c = b.client(ip, now);
+        let fine = c.looks >= 1.;
+        if fine {
+            c.looks -= 1.;
+        } else {
+            b.counts.too_often += 1;
+        }
+        fine
+    }
+    /// For a client who wants the file: takes one off the client and off the traffic.
     fn allow(&self, ip: IpAddr, bytes: usize, now: Instant) -> bool {
         let mut b = self.book();
         let passed = now.saturating_duration_since(b.filled).as_secs_f64();
@@ -160,6 +196,11 @@ impl Gate {
             b.client(ip, now).files -= 1.;
         }
         true
+    }
+    /// What did not go out does not count as traffic.
+    fn give_back(&self, bytes: usize) {
+        let mut b = self.book();
+        b.budget = (b.budget + bytes as f64).min(self.per_day / 24.);
     }
     fn strike(&self, ip: IpAddr, now: Instant) {
         if shared(ip) {
@@ -180,7 +221,7 @@ impl Gate {
     fn report(&self) {
         let c = std::mem::take(&mut self.book().counts);
         if c != Counts::default() {
-            event("traffic", json!({"handed":c.handed,"bytes":c.bytes,"bad_requests":c.bad,"unfinished":c.unfinished,"pushed_out":c.pushed_out,
+            event("traffic", json!({"handed":c.handed,"looked":c.looked,"bytes":c.bytes,"bad_requests":c.bad,"unfinished":c.unfinished,"pushed_out":c.pushed_out,
                 "refused_no_place":c.no_place,"refused_too_often":c.too_often,"refused_over_traffic":c.over_traffic}));
         }
     }
@@ -195,9 +236,10 @@ impl Book {
             let middle = *middle;
             self.clients.retain(|_, c| c.seen > middle);
         }
-        let c = self.clients.entry(ip).or_insert(Client { files: FILES, strikes: 0., seen: now, blocked: None });
+        let c = self.clients.entry(ip).or_insert(Client { files: FILES, looks: LOOKS, strikes: 0., seen: now, blocked: None });
         let passed = now.saturating_duration_since(c.seen).as_secs_f64() / HOUR;
         c.files = (c.files + passed * FILES).min(FILES);
+        c.looks = (c.looks + passed * LOOKS).min(LOOKS);
         c.strikes = (c.strikes - passed * STRIKES).max(0.);
         c.seen = now;
         c
@@ -230,6 +272,7 @@ fn left(end: Instant) -> io::Result<Duration> {
 }
 enum End {
     Handed,
+    Looked,
     PushedOut,
     Bad,
     Refused,
@@ -248,16 +291,20 @@ fn asked(s: &mut TcpStream) -> io::Result<bool> {
     }
     Ok(&request == REQUEST)
 }
-fn send(s: &mut TcpStream, mut rest: &[u8]) -> io::Result<()> {
-    let end = Instant::now() + SEND;
+/// Counts in `sent` what the system has taken.
+fn send(s: &mut TcpStream, bytes: &[u8], end: Instant, sent: &mut usize) -> io::Result<()> {
+    let mut rest = bytes;
     while !rest.is_empty() {
         s.set_write_timeout(Some(left(end)?))?;
-        match s.write(rest)? {
+        match s.write(&rest[..rest.len().min(PIECE)])? {
             0 => return Err(io::ErrorKind::WriteZero.into()),
-            n => rest = &rest[n..],
+            n => {
+                *sent += n;
+                rest = &rest[n..];
+            }
         }
     }
-    s.shutdown(Shutdown::Write)
+    Ok(())
 }
 fn reply(mut s: TcpStream, answer: &[u8], slot: &Slot) -> End {
     let good = matches!(asked(&mut s), Ok(true));
@@ -267,10 +314,33 @@ fn reply(mut s: TcpStream, answer: &[u8], slot: &Slot) -> End {
     if !good {
         return End::Bad;
     }
-    if !slot.gate.allow(slot.ip, answer.len(), Instant::now()) {
+    if !slot.gate.look(slot.ip, Instant::now()) {
+        // Without a wait it would only come back at once.
+        slot.gate.strike(slot.ip, Instant::now());
         return End::Refused;
     }
-    if send(&mut s, answer).is_ok() { End::Handed } else { End::Unfinished }
+    let (head, file) = answer.split_at(HEAD);
+    let mut sent = 0;
+    if send(&mut s, head, Instant::now() + SEND, &mut sent).is_err() || s.set_read_timeout(Some(LOOK)).is_err() {
+        return End::Looked;
+    }
+    // A client who closes his side has left. One who waits for the file says nothing.
+    match s.read(&mut [0; 1]) {
+        Ok(0) => return End::Looked,
+        Ok(_) => {}
+        Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+        Err(_) => return End::Looked,
+    }
+    if !slot.gate.allow(slot.ip, file.len(), Instant::now()) {
+        return End::Refused;
+    }
+    sent = 0;
+    let done = send(&mut s, file, Instant::now() + SEND, &mut sent).and_then(|_| s.shutdown(Shutdown::Write));
+    if done.is_ok() {
+        return End::Handed;
+    }
+    slot.gate.give_back(file.len().saturating_sub(sent));
+    End::Unfinished
 }
 
 /// What is handed out now. Replaced as a whole, a running transfer keeps its own copy.
@@ -337,6 +407,7 @@ pub(super) fn start(listen: &str, first: Vec<u8>, per_day: u64) -> Result<(Offer
                         c.handed += 1;
                         c.bytes += answer.len() as u64;
                     }),
+                    End::Looked => gate.count(|c| c.looked += 1),
                     End::Refused | End::PushedOut => {}
                     End::Bad => {
                         gate.count(|c| c.bad += 1);
@@ -396,13 +467,47 @@ mod tests {
             })
             .collect();
         thread::sleep(Duration::from_millis(300));
-        assert!(ask(to, REQUEST).is_empty());
+        assert!(!ask(to, REQUEST).is_empty(), "the longest silence makes room");
         for s in &mut silent {
             let _ = s.read(&mut [0; 1]);
         }
-        assert!(begin.elapsed() < ASK * 2);
+        assert!(begin.elapsed() < ASK * 2 + LOOK * 2);
         thread::sleep(Duration::from_millis(200));
         assert!(!ask(to, REQUEST).is_empty());
+    }
+    #[test]
+    fn a_look_costs_nothing_and_one_who_waits_gets_the_file() {
+        let answer = answer(&[5; 32], 1, &[7; 32], 1, &(0..600_000u32).map(|i| i as u8).collect::<Vec<_>>());
+        let (_offer, to) = start("127.0.0.1:0", answer.clone(), 5_000_000_000).unwrap();
+        let look = |to: SocketAddr| {
+            let mut s = TcpStream::connect(to).unwrap();
+            s.write_all(REQUEST).unwrap();
+            let mut head = [0; HEAD];
+            s.read_exact(&mut head).unwrap();
+            assert_eq!(head[..], answer[..HEAD]);
+        };
+        for _ in 0..30 {
+            look(to);
+        }
+        assert_eq!(ask(to, REQUEST), answer);
+    }
+    #[test]
+    fn who_only_looks_keeps_files_and_is_not_blocked() {
+        let (g, begin) = (Gate::new(5_000_000_000), Instant::now());
+        let a = ip("192.0.2.1");
+        // Twenty wallets behind one address for a day, each every ten minutes.
+        for n in 0..20 * 144u64 {
+            let now = begin + Duration::from_secs(n * 30);
+            assert!(g.enter(a, None, now).is_some() && g.look(a, now), "look {n}");
+        }
+        let now = begin + Duration::from_secs(86_400);
+        assert!(g.allow(a, 560_000, now));
+        let left = g.book().budget;
+        assert!(g.allow(a, 560_000, now));
+        g.give_back(560_000);
+        assert_eq!(g.book().budget, left);
+        // A flood of looks ends.
+        assert_eq!((0..1000).filter(|_| g.look(a, now)).count(), LOOKS as usize);
     }
     fn ip(t: &str) -> IpAddr {
         t.parse().unwrap()

@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # Build a Grin node that starts from a ZK history point.
 #
-#   ./build-node.sh <1|2|3> [work dir]
+#   ./build-node.sh <1|2|3|4> [work dir]
+#   POINT=/kit/base.gszkr ./build-node.sh 4      build that point into the node
 #
 #   1  headers only                      (patch 0001)
 #   2  headers + kernel receipt          (patches 0001 0002)
 #   3  final: proven kernels not fetched (patches 0001 0002 0003)
+#   4  headers from one file base.gszkr, which the node can also hand to
+#      wallets (patches 0001 0004)
 #
 # The work dir (default ~/gszkr-node) gets the Grin sources and the build;
 # the binary ends up in <work dir>/bin/grin-variant-<N>.
 set -euo pipefail
 
 V="${1:-}"
-case "$V" in 1|2|3) ;; *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
+case "$V" in 1|2|3|4) ;; *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG="$(cd "$HERE/../.." && pwd)"
 WORK="${2:-$HOME/gszkr-node}"
@@ -54,8 +57,10 @@ git clean -qfd
 git submodule update --init --recursive
 
 # --- patches
-for n in $(seq 1 "$V"); do
-    patch="$HERE/${PATCHES[$((n - 1))]}"
+CHOSEN=("${PATCHES[@]:0:$V}")
+[ "$V" != 4 ] || CHOSEN=("${PATCHES[0]}" 0004-history-point-one-file-and-serve.patch)
+for name in "${CHOSEN[@]}"; do
+    patch="$HERE/$name"
     git apply --check "$patch" || { echo "Does not apply: $patch"; exit 1; }
     git apply "$patch"
     echo "applied: $(basename "$patch")"
@@ -71,7 +76,13 @@ fi
 
 # Separate variants. Their path dependencies have the same package versions but incompatible APIs.
 export CARGO_TARGET_DIR="$WORK/target-variant-$V"
-cargo build --release --features history-point
+FEATURE=history-point
+if [ -n "${POINT:-}" ]; then
+    [ "$V" = 4 ] || { echo "POINT belongs to variant 4"; exit 2; }
+    GRIN_HISTORY_POINT="$(realpath "$POINT")"; export GRIN_HISTORY_POINT; FEATURE=embedded-point
+    echo "point built in: $(sha256sum "$GRIN_HISTORY_POINT")"
+fi
+cargo build --release --features "$FEATURE"
 cp "$CARGO_TARGET_DIR/release/grin" "$WORK/bin/grin-variant-$V"
 echo
 echo "Built: $WORK/bin/grin-variant-$V"

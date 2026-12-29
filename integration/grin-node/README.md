@@ -21,6 +21,36 @@ the stock node.
 | 1. Headers | `0001` | downloading and checking headers from genesis | runs on Mainnet |
 | 2. Headers + kernel receipt | `0001` `0002` | also re-checking the signatures of the kernels the receipt covers | Local start and reopen tested at 4,149,903 and 4,149,904 |
 | 3. Final | `0001` `0002` `0003` | also skips covered kernel downloads for an even count and non-neutral sum | [Mainnet PIBD, live blocks and restart](../../point-maker-win/PIBD-0.4.7.md) from 4,149,903. Odd count tested locally. |
+| 4. One file | `0001` `0004` | headers from `base.gszkr` | see [below](#variant-4-one-point-in-one-file-handed-to-wallets) |
+
+## Variant 4: one point in one file, handed to wallets
+
+Patches `0001` and `0004`. The node takes its headers from a balanced `base.gszkr` (program `2cc64eeb…`, RISC Zero 3.2.0) and can serve that file.
+
+```
+POINT=/kit/base.gszkr ./build-node.sh 4        # the point goes into the binary
+./run-node.sh 4 --listen 127.0.0.1:3425        # or --point FILE when it is not built in
+```
+
+- The file is verified whenever serving starts, a built-in one too. Without a valid receipt the node does not start.
+- `history_point_listen` is empty by default and nothing is served. The request and the answer are described at the top of `servers/src/grin/point_server.rs`. The point is not handed out while its block is off the node's best chain. At most 64 clients at a time, two from one IPv4 address or IPv6 /64, 12 files for a client at once and then 12 in an hour, 5 GB in a day for all together. When all places are taken, the connection that has been silent longest is closed. Five broken or silent connections mean ten minutes of pause.
+- An archive node does not use a built-in point: it needs every block.
+- The node skips no check of kernels, range proofs or the balance because of this point. It takes only the headers from the file; the rest is for the receiver.
+- **A young point.** Peers offer the state of a block about two days back. That block has to be at least 1,440 blocks above the first header of the point: the age of a spent coinbase is checked against the header 1,440 blocks earlier. Until then the node follows headers, serves the point and logs how many blocks are left. Variants 1–3 stop syncing with an error when that block is below the point, and do not check the 1,440 blocks.
+- **The mistake of the first version.** On 29 December 2026 a node started from the point 4,167,751, loaded and verified the whole state in 29 minutes, and then stopped at block 4,168,088: it had no header to check the age of a spent coinbase and refused the next block. The rule above fixes this. It has a test; a live run to the tip is still to come. For the point 4,169,700 the state can be loaded from block 4,174,560 on, about 1 January 2027.
+- Points made with RISC Zero 3.1.0 are not accepted by this build. This now also holds for variants 1–3.
+
+**Self-audit of 29 December 2026.** Our own review, not an outside one, found and fixed twelve mistakes in this patch. The ones that matter to users:
+
+- A wallet that only looked whether there is a new point was counted as a broken transfer. It could be blocked, and the traffic of a day was enough for about 60 wallets. The description now goes out first and the file about a second later: a client who wants the file keeps the connection open. The station had the same mistake.
+- Headers were asked for in segments that start below the point. Nobody could verify them, and honest peers were blocked for it.
+- grin-wallet could not scan from an early height or check a payment proof with such a node. The API now answers with the first header held for everything below it. Not tried with a real wallet yet.
+- Variant 4 refuses the older two-file point `base.gsz`: it has no lower limit for the work, so a private chain could pass.
+- An archive node refuses to start from a point, a missing point file no longer stops a node that has started before, and a busy port only switches the serving off.
+
+A point proves that its chain follows the rules, not that it is the main chain. Take it from a source you trust or compare its height and hash with a block explorer. A node started from a point on a fork does not find its way back; it warns about that.
+
+Checked on 29 December 2026 with the real point 4,169,700 ([release](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700)): the node started at that block, served the point 0.2 s later and followed Mainnet headers to the tip with 24 MB of memory. A program built from the code of the GrinSight wallet took the point over the internet and accepted it. Attacks in a closed network, up to 1,500 addresses at once: 12 of 12 wallets still got the point. A stand-in receipt was refused. **Not checked:** the blocks after the state up to the tip, a Windows build.
 
 ## What you need
 

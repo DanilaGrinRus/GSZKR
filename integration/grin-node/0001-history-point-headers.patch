@@ -23,11 +23,11 @@ index e4c7221..c60ca22 100644
  
 +# Start the header chain from a ZK history point (grin-rfcs#96). Off by default:
 +# the receipt verifier brings in risc0-zkvm.
-+# A parent workspace resolves its own lockfile. The 4.2 circuits reject
-+# the 4.1 receipts even with risc0-zkvm pinned to 3.1.0.
-+risc0-circuit-keccak = { version = "=4.1.0", default-features = false, optional = true }
-+risc0-circuit-recursion = { version = "=4.1.0", default-features = false, optional = true }
-+risc0-circuit-rv32im = { version = "=4.1.0", default-features = false, optional = true }
++# A parent workspace resolves its own lockfile. RISC Zero 3.2.0 reads the
++# receipts of the 4.2 circuits only, not a point made with 3.1.0.
++risc0-circuit-keccak = { version = "=4.2.0", default-features = false, optional = true }
++risc0-circuit-recursion = { version = "=4.2.0", default-features = false, optional = true }
++risc0-circuit-rv32im = { version = "=4.2.0", default-features = false, optional = true }
 +blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
 +grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
 +

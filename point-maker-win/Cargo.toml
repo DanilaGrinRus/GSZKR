@@ -1,6 +1,6 @@
 [package]
 name="point-worker"
-version="0.4.9"
+version="0.5.0-T"
 edition="2021"
 publish=false
 license="Apache-2.0"
@@ -27,6 +27,9 @@ futures-lite = "2"
 socket2 = { version = "=0.6.5", features = ["all"] }
 rand = "=0.8.5"
 chrono = { version = "=0.4.41", default-features = false, features = ["clock"] }
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.186"
+
 [target.'cfg(windows)'.dependencies.risc0-zkvm]
 version="=3.2.0"
 default-features=false

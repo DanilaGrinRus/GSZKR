@@ -14,7 +14,7 @@
 //! A point is replaced only by a finished one that passed the same checks as
 //! in a wallet. Until then, and whatever fails, the old one is handed out.
 use super::*;
-use std::{path::PathBuf, time::Duration};
+use std::{net::SocketAddrV4, path::PathBuf, time::Duration};
 
 const PAUSE: u64 = 600;
 const PAUSE_MAX: u64 = 6 * 3600;
@@ -36,16 +36,23 @@ pub(super) struct Settings {
     hours: Option<(u32, u32)>,
     /// Megabytes that may be handed out in a day.
     traffic: u64,
+    /// The P2P address of an own full node, asked first. Without one there is nobody
+    /// at the usual address, and nothing is lost.
+    node: Option<SocketAddrV4>,
 }
+/// Where a Grin node on this computer listens.
+const NODE: SocketAddrV4 = SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 3414);
 impl Settings {
     pub(super) fn parse(args: &[String]) -> Result<Self> {
-        let mut s = Self { every: 1440, depth: 60, hours: None, traffic: 5000 };
+        let mut s = Self { every: 1440, depth: 60, hours: None, traffic: 5000, node: Some(NODE) };
         for a in args {
             let (key, value) = a.split_once('=').context("settings look like every=1440")?;
             match key {
                 "every" => s.every = value.parse().context("every")?,
                 "depth" => s.depth = value.parse().context("depth")?,
                 "traffic" => s.traffic = value.parse().context("traffic")?,
+                "node" if value == "off" => s.node = None,
+                "node" => s.node = Some(value.parse().context("node: off or ADDRESS:PORT, for example 192.168.1.5:3414")?),
                 "hours" => {
                     let (a, b) = value.split_once('-').context("hours=FROM-TO")?;
                     let (a, b): (u32, u32) = (a.parse()?, b.parse()?);
@@ -417,10 +424,13 @@ fn refused(builds: &device::Builds) {
 }
 
 pub(super) fn run(s: &Station<'_>, listen: &str, settings: &Settings, once: bool) -> Result<()> {
+    #[cfg(unix)]
+    journal::end_together()?;
     fs::create_dir_all(s.points())?;
     journal::open(s.dir)?;
     let lock = File::options().create(true).truncate(false).read(true).write(true).open(s.dir.join("station.lock"))?;
     lock.try_lock().context("another station uses this folder")?;
+    peers::own_node(settings.node);
     let mut all = s.restore()?;
     let (offer, bound) = serve::start(listen, all[0].answer(), settings.traffic * 1_000_000)?;
     let status = Status { file: s.dir.join("status.json"), listen: bound.to_string(), settings };
@@ -534,9 +544,11 @@ mod tests {
     }
     #[test]
     fn settings_are_bounded() {
-        assert_eq!(settings("").unwrap(), Settings { every: 1440, depth: 60, hours: None, traffic: 5000 });
-        assert_eq!(settings("every=720 depth=100 hours=22-6").unwrap(), Settings { every: 720, depth: 100, hours: Some((22, 6)), traffic: 5000 });
-        for bad in ["every", "every=", "every=0", "every=59", "every=20161", "depth=9", "depth=2881", "hours=1", "hours=3-3", "hours=0-24", "traffic=0", "traffic=99", "hour=1-2", "every=-1"] {
+        assert_eq!(settings("").unwrap(), Settings { every: 1440, depth: 60, hours: None, traffic: 5000, node: Some(NODE) });
+        assert_eq!(settings("every=720 depth=100 hours=22-6").unwrap(), Settings { every: 720, depth: 100, hours: Some((22, 6)), traffic: 5000, node: Some(NODE) });
+        assert_eq!(settings("node=off").unwrap().node, None);
+        assert_eq!(settings("node=192.168.1.5:3414").unwrap().node, Some("192.168.1.5:3414".parse().unwrap()));
+        for bad in ["every", "every=", "every=0", "every=59", "every=20161", "depth=9", "depth=2881", "hours=1", "hours=3-3", "hours=0-24", "traffic=0", "traffic=99", "hour=1-2", "every=-1", "node=", "node=here", "node=192.168.1.5"] {
             assert!(settings(bad).is_err(), "{bad}");
         }
     }

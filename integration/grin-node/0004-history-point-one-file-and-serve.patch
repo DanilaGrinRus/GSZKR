@@ -29,25 +29,133 @@ index 0112f232..e4343a23 100644
  
  [dev-dependencies]
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index e8bc556d..8207ea75 100644
+index e8bc556d..0441a448 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
-@@ -1066,6 +1066,14 @@ impl Chain {
+@@ -210,9 +210,14 @@ impl Chain {
+ 		history_point::refuse_unfinished(&marker)?;
+ 		let mut header_floor = history_point::read_floor(&marker)?;
+ 		let seed = match history_point {
+-			Some(bytes) if header_floor.is_none() && store.header_head().is_err() => {
+-				Some(history_point::open(bytes, &genesis.header, pow_verifier)?)
+-			}
++			Some(bytes) if header_floor.is_none() => match store.header_head() {
++				Err(grin_store::Error::NotFoundErr(_)) => {
++					Some(history_point::open(bytes, &genesis.header, pow_verifier)?)
++				}
++				// An old database that cannot be read is not an empty one.
++				Err(e) => return Err(Error::StoreErr(e, "chain init header_head".to_owned())),
++				Ok(_) => None,
++			},
+ 			_ => None,
+ 		};
+ 
+@@ -296,6 +301,12 @@ impl Chain {
+ 		let mut batch = self.store.batch()?;
+ 
+ 		let header = batch.get_block_header(&head.hash())?;
++		if rewind_headers && header.height < self.header_floor {
++			return Err(Error::Other(format!(
++				"this node started from a history point and holds no headers below {}",
++				self.header_floor
++			)));
++		}
+ 
+ 		// Rewind and reapply blocks to reset the output/rangeproof/kernel MMR.
+ 		txhashset::extending(
+@@ -1066,6 +1077,19 @@ impl Chain {
  		self.get_header_by_height(txhashset_height)
  	}
  
 +	/// Peers hand out the state of a block two days back. A node that started
 +	/// from a younger history point holds no header for that block yet, and
-+	/// needs none: the state of a block after the point follows. Returns how
-+	/// many more blocks that takes, or `None` when state sync can go on.
++	/// needs none: the state of a block after the point follows. That block has to
++	/// be a coinbase maturity above the first header held: a later block that spends
++	/// a coinbase is checked against the header 1,440 blocks before it. Returns how
++	/// many more blocks all that takes, or `None` when state sync can go on.
 +	pub fn state_sync_wait(&self) -> Result<Option<u64>, Error> {
-+		Ok(blocks_to_wait(self.header_head()?.height, self.header_floor))
++		Ok(blocks_to_wait(
++			self.header_head()?.height,
++			self.header_floor,
++		))
 +	}
 +
  	// Special handling to make sure the whole kernel set matches each of its
  	// roots in each block header, without truncation. We go back header by
  	// header, rewind and check each root. This fixes a potential weakness in
-@@ -1757,6 +1765,29 @@ impl Chain {
+@@ -1493,6 +1517,10 @@ impl Chain {
+ 	}
+ 
+ 	/// Return unspent outputs as above, but bounded between a particular range of blocks
++	/// A node that started from a history point does not know in which block below
++	/// its first header an output was created. All those outputs count as created in
++	/// that first header: a scan over all heights, in one range or in many, still
++	/// meets every output exactly once.
+ 	pub fn block_height_range_to_pmmr_indices(
+ 		&self,
+ 		start_block_height: u64,
+@@ -1502,8 +1530,11 @@ impl Chain {
+ 			Some(h) => h,
+ 			None => self.head_header()?.height,
+ 		};
++		if end_block_height < self.header_floor {
++			return Ok((0, 0));
++		}
+ 		// Return headers at the given heights
+-		let start_mmr_size = if start_block_height == 0 {
++		let start_mmr_size = if start_block_height <= self.header_floor {
+ 			0
+ 		} else {
+ 			self.get_header_by_height(start_block_height - 1)?
+@@ -1622,8 +1653,15 @@ impl Chain {
+ 			}
+ 		}
+ 
++		let floor = self.header_floor;
++		if max_height.is_some_and(|h| h < floor) {
++			return Err(Error::Other(format!(
++				"this node started from a history point and holds no headers below {}",
++				floor
++			)));
++		}
+ 		let min_index = match min_height {
+-			Some(0) => None,
++			Some(h) if h <= floor => None,
+ 			Some(h) => {
+ 				if h > head.height {
+ 					return Ok(None);
+@@ -1660,7 +1698,10 @@ impl Chain {
+ 
+ 		Ok(Some((kernel, header.height, mmr_index)))
+ 	}
++
+ 	/// Gets the block header in which a given kernel mmr index appears in the txhashset.
++	/// For a kernel below the first header held (see `header_floor`) that is this first
++	/// header: the kernel was in the chain at that height, or before.
+ 	pub fn get_header_for_kernel_index(
+ 		&self,
+ 		kernel_mmr_index: u64,
+@@ -1669,7 +1710,18 @@ impl Chain {
+ 	) -> Result<BlockHeader, Error> {
+ 		let header_pmmr = self.header_pmmr.read();
+ 
+-		let mut min = min_height.unwrap_or(0).saturating_sub(1);
++		if self.header_floor > 0 {
++			let hash = header_pmmr.get_header_hash_by_height(self.header_floor)?;
++			let first = self.get_block_header(&hash)?;
++			if kernel_mmr_index <= first.kernel_mmr_size {
++				return Ok(first);
++			}
++		}
++
++		let mut min = min_height
++			.unwrap_or(0)
++			.saturating_sub(1)
++			.max(self.header_floor);
+ 		let mut max = match max_height {
+ 			Some(h) => h,
+ 			None => self.head()?.height,
+@@ -1757,6 +1809,40 @@ impl Chain {
  	}
  }
  
@@ -55,21 +163,32 @@ index e8bc556d..8207ea75 100644
 +	let threshold = global::state_sync_threshold() as u64;
 +	let interval = global::txhashset_archive_interval();
 +	let archive = head.saturating_sub(threshold) / interval * interval;
-+	if floor == 0 || archive >= floor {
++	// The first block applied to the snapshot looks this far back.
++	let lowest = floor + global::coinbase_maturity() - 1;
++	if floor == 0 || archive >= lowest {
 +		return None;
 +	}
-+	Some((floor.div_ceil(interval) * interval + threshold).saturating_sub(head))
++	Some((lowest.div_ceil(interval) * interval + threshold).saturating_sub(head))
 +}
 +
 +#[test]
 +fn state_sync_waits_for_a_snapshot_above_the_point() {
 +	global::set_local_chain_type(global::ChainTypes::Mainnet);
-+	// The first header held and the first snapshot above it.
-+	let (floor, snapshot) = (4_169_640, 4_170_240);
-+	assert_eq!(blocks_to_wait(4_170_449, floor), Some(2_671));
++	// The first header held and the first snapshot a maturity above it. The one
++	// before it, 4,170,960, would leave blocks whose old coinbases cannot be checked.
++	let (floor, snapshot) = (4_169_640, 4_171_680);
++	assert_eq!(blocks_to_wait(4_170_449, floor), Some(4_111));
++	assert_eq!(blocks_to_wait(4_170_960 + 2_880, floor), Some(720));
 +	assert_eq!(blocks_to_wait(snapshot + 2_879, floor), Some(1));
 +	assert_eq!(blocks_to_wait(snapshot + 2_880, floor), None);
-+	assert_eq!(blocks_to_wait(snapshot + 2_880, snapshot), None);
++	// Whatever the floor, the first block after the snapshot finds its cutoff header.
++	for floor in 4_167_000..4_168_500 {
++		let head = 4_160_000 + blocks_to_wait(4_160_000, floor).unwrap();
++		let archive = head - 2_880;
++		assert_eq!((blocks_to_wait(head, floor), archive % 720), (None, 0));
++		assert!(archive + 1 - global::coinbase_maturity() >= floor);
++		assert!(archive - 720 + 1 - global::coinbase_maturity() < floor);
++	}
 +	// A node that started from genesis never waits.
 +	assert_eq!(blocks_to_wait(10, 0), None);
 +}
@@ -78,10 +197,36 @@ index e8bc556d..8207ea75 100644
  	genesis: &Block,
  	store: &store::ChainStore,
 diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
-index 426b75a4..130d1763 100644
+index 426b75a4..4b1400d6 100644
 --- a/chain/src/history_point.rs
 +++ b/chain/src/history_point.rs
-@@ -229,6 +229,152 @@ pub fn open(
+@@ -77,7 +77,9 @@ pub struct HistoryPoint {
+ impl HistoryPoint {
+ 	/// The endpoint header.
+ 	pub fn tip(&self) -> &BlockHeader {
+-		self.headers.last().expect("a point has at least one header")
++		self.headers
++			.last()
++			.expect("a point has at least one header")
+ 	}
+ }
+ 
+@@ -111,6 +113,14 @@ pub struct KernelPoint {
+ 	pub sum: Commitment,
+ }
+ 
++/// Whether the database in this folder was started from a point.
++pub fn started(db_root: &str) -> bool {
++	matches!(
++		read_floor(&Path::new(db_root).join("header").join("history_point")),
++		Ok(Some(_))
++	)
++}
++
+ /// The height recorded by a node that started from a point, if it did.
+ pub fn read_floor(marker: &Path) -> Result<Option<u64>, Error> {
+ 	match fs::read_to_string(marker) {
+@@ -229,6 +239,152 @@ pub fn open(
  	))
  }
  
@@ -234,7 +379,7 @@ index 426b75a4..130d1763 100644
  /// Verify a point file and return what the node needs from it.
  #[cfg(feature = "history-point")]
  pub fn open(
-@@ -236,20 +382,15 @@ pub fn open(
+@@ -236,39 +392,33 @@ pub fn open(
  	genesis: &BlockHeader,
  	pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
  ) -> Result<HistoryPoint, Error> {
@@ -263,29 +408,21 @@ index 426b75a4..130d1763 100644
 +		return resume(take(&mut rest, length)?, endpoint, genesis, pow_verifier);
  	}
  
- 	// GRINPT1\0 | length u32 | receipt container | context
-@@ -257,18 +398,29 @@ pub fn open(
- 	if take(&mut rest, 8)? != b"GRINPT1\0" {
- 		return Err(bad("not a point file"));
- 	}
+-	// GRINPT1\0 | length u32 | receipt container | context
+-	let mut rest = bytes;
+-	if take(&mut rest, 8)? != b"GRINPT1\0" {
+-		return Err(bad("not a point file"));
+-	}
 -	let mut length = [0u8; 4];
 -	length.copy_from_slice(take(&mut rest, 4)?);
 -	let container = take(&mut rest, u32::from_be_bytes(length) as usize)?;
-+	let length = take_length(&mut rest)?;
-+	let container = take(&mut rest, length)?;
++	// The older format has no floor for the work: a private chain passes cheaply.
++	Err(bad("only a balanced one-file point (base.gszkr) is taken"))
++}
  
- 	// 1. The receipt: pinned image, pinned genesis, succinct proof.
+-	// 1. The receipt: pinned image, pinned genesis, succinct proof.
 -	let endpoint = grin_history_verify::verify(container)
 -		.map_err(|e| bad(&format!("the receipt does not verify: {}", e)))?;
--
--	// 2. The context: GRINCTX1 | peaks u8 | headers u8 | peaks | [length u16 | header]
-+	let endpoint = grin_history_verify::verify(container).map_err(unproved)?;
- 	if take(&mut rest, 8)? != b"GRINCTX1" {
- 		return Err(bad("no context"));
- 	}
-+	resume(rest, endpoint, genesis, pow_verifier)
-+}
-+
 +/// 2. The context: peaks u8 | headers u8 | peaks | [length u16 | header]
 +#[cfg(feature = "history-point")]
 +fn resume(
@@ -297,19 +434,202 @@ index 426b75a4..130d1763 100644
 +	use crate::core::core::hash::Hashed;
 +	use crate::core::ser::{self, ProtocolVersion};
 +	use blake2::blake2b::Blake2b;
-+
+ 
+-	// 2. The context: GRINCTX1 | peaks u8 | headers u8 | peaks | [length u16 | header]
+-	if take(&mut rest, 8)? != b"GRINCTX1" {
+-		return Err(bad("no context"));
+-	}
  	let counts = take(&mut rest, 2)?;
  	let (peak_count, header_count) = (counts[0] as usize, counts[1] as usize);
  	let size = endpoint.height().saturating_add(1);
+@@ -294,7 +444,11 @@ pub fn open(
+ 		let header: BlockHeader = ser::deserialize_default(&mut &raw[..])
+ 			.map_err(|_| bad("a context header does not parse"))?;
+ 		// Only the canonical bytes: the context hash below is over what was read.
+-		if ser::ser_vec(&header, ProtocolVersion::local()).ok().as_deref() != Some(raw) {
++		if ser::ser_vec(&header, ProtocolVersion::local())
++			.ok()
++			.as_deref()
++			!= Some(raw)
++		{
+ 			return Err(bad("a context header is not in canonical form"));
+ 		}
+ 		if let Some(previous) = headers.last() {
+@@ -319,7 +473,9 @@ pub fn open(
+ 		|| tip.hash().as_bytes()[..] != endpoint.header_hash()[..]
+ 		|| tip.total_difficulty().to_num() != endpoint.total_work()
+ 	{
+-		return Err(bad("the context does not end at the endpoint of the receipt"));
++		return Err(bad(
++			"the context does not end at the endpoint of the receipt",
++		));
+ 	}
+ 	// The proof cannot know the time. After one block with a far date the
+ 	// difficulty of a fork is at the minimum, so the date is checked here.
+@@ -331,7 +487,9 @@ pub fn open(
+ 	}
+ 	// The pinned program proves Mainnet history only.
+ 	if genesis.hash() != crate::core::genesis::genesis_main().hash() {
+-		return Err(bad("the receipt is for Mainnet, this node is on another chain"));
++		return Err(bad(
++			"the receipt is for Mainnet, this node is on another chain",
++		));
+ 	}
+ 
+ 	// The context hash of grin-rfcs#96: the endpoint header, then for every
+diff --git a/chain/src/pipe.rs b/chain/src/pipe.rs
+index d5c57aca..8b484ba4 100644
+--- a/chain/src/pipe.rs
++++ b/chain/src/pipe.rs
+@@ -371,6 +371,11 @@ fn validate_header(header: &BlockHeader, ctx: &mut BlockContext<'_>) -> Result<(
+ 
+ 	// First I/O cost, delayed as late as possible.
+ 	let prev = prev_header_store(header, &mut ctx.batch)?;
++	// The difficulty needs two headers. A node that started from a history point
++	// has only one for the child of the lowest header it holds.
++	if prev.height > 0 {
++		prev_header_store(&prev, &mut ctx.batch)?;
++	}
+ 
+ 	// This header height must increase the height from the previous header by exactly 1.
+ 	if header.height != prev.height + 1 {
+diff --git a/chain/tests/history_point.rs b/chain/tests/history_point.rs
+index efeab025..e6f50340 100644
+--- a/chain/tests/history_point.rs
++++ b/chain/tests/history_point.rs
+@@ -72,6 +72,48 @@ fn a_node_starts_from_a_history_point() {
+ 		// A locator names only headers that are held.
+ 		let asked = [head.height, head.height - 1, lowest, lowest - 1, head.height - 100, 0];
+ 		assert_eq!(chain.get_locator_hashes(head, &asked).unwrap().len(), 3);
++
++		// What a wallet asks: a scan of all heights meets every output exactly once.
++		let size = |h: u64| chain.get_header_by_height(h).unwrap().output_mmr_size;
++		let whole = chain.block_height_range_to_pmmr_indices(1, Some(head.height));
++		assert_eq!(whole.unwrap(), (0, size(head.height)));
++		let (mut from, mut next) = (1, 0);
++		while from <= head.height {
++			let to = (from + 10_000).min(head.height);
++			let (start, end) = chain.block_height_range_to_pmmr_indices(from, Some(to)).unwrap();
++			assert!(start == next || (start, end) == (0, 0), "from {}", from);
++			next = if end > 0 { end + 1 } else { 0 };
++			from = to + 1;
++		}
++		assert_eq!(next, size(head.height) + 1);
++		let last = chain.block_height_range_to_pmmr_indices(head.height, Some(head.height));
++		assert_eq!(last.unwrap(), (size(head.height - 1) + 1, size(head.height)));
++
++		// The block of a kernel, and an honest answer for one below the headers held.
++		let kernels = |h: u64| chain.get_header_by_height(h).unwrap().kernel_mmr_size;
++		for h in lowest + 1..=head.height {
++			for min in [None, Some(1), Some(h)] {
++				let found = chain.get_header_for_kernel_index(kernels(h - 1) + 1, min, Some(head.height));
++				assert_eq!(found.unwrap().height, h);
++			}
++		}
++		for index in [1, 1_000_000, kernels(lowest)] {
++			let found = chain.get_header_for_kernel_index(index, None, Some(head.height));
++			assert_eq!(found.unwrap().height, lowest);
++		}
++
++		// Known headers sent again, from the child of the lowest one on: no panic.
++		let held: Vec<_> = (lowest..=head.height)
++			.map(|h| chain.get_header_by_height(h).unwrap())
++			.collect();
++		for from in 0..4 {
++			let _ = chain.sync_block_headers(&held[from..], head, chain::Options::SYNC);
++			assert_eq!(chain.header_head().unwrap().hash(), head.hash());
++		}
++		// The owner API cannot cut the header chain below the point.
++		let genesis = chain::Tip::from_header(&chain.genesis());
++		assert!(chain.reset_chain_head(genesis, true).is_err());
++		assert_eq!(chain.header_head().unwrap().hash(), head.hash());
+ 		(head.height, head.hash())
+ 	};
+ 
+diff --git a/doc/history_point.md b/doc/history_point.md
+index f59d4ed1..777e96d8 100644
+--- a/doc/history_point.md
++++ b/doc/history_point.md
+@@ -42,8 +42,11 @@ difficulty window.
+ 6. The header MMR built from the peaks and the 62 headers has the root the receipt commits to. Nothing is written
+    before this passes.
+ 
+-What the proof does not say is that this chain has the most work. That is still decided by the peers, as today:
+-header sync continues from the endpoint and follows the chain with the most work.
++What the proof does not say is that this chain has the most work. Header sync continues from the endpoint and
++follows the chain with the most work, as today, but only among chains that contain the lowest header held. A point
++whose last 62 headers are on a private fork is valid too, and a node started from it never finds its way back: honest
++peers know none of its headers. The node warns when that happens. Take a point from a source you trust, or compare its
++height and hash with a block explorer.
+ 
+ ## What a node started this way does not have
+ 
+@@ -54,6 +57,12 @@ header MMR can be started at an even number of leaves only). So:
+   it the kernel MMR is bound by the kernel root in the lowest header only.
+ - It cannot serve old headers to peers, and its locator has no entries below that height.
+ - API calls for an old header by height fail.
++- State sync waits for a snapshot at least 1,440 blocks above the lowest header: the age of a spent coinbase is
++  checked against the header 1,440 blocks earlier.
++- Headers are asked for in batches, not in segments (PIHD), until the next segment starts above the lowest header.
++- Outputs and kernels below the lowest header are reported at its height, which is not below their true one. A
++  wallet can scan from height 0 or 1 and check payment proofs.
++- An archive node cannot start this way, and the header chain cannot be reset below the lowest header.
+ 
+ ## The kernel receipt (declared, not wired)
+ 
+@@ -65,10 +74,8 @@ not wired in, because no kernel receipt for a whole history exists yet.
+ 
+ ## What is not done
+ 
+-- **Not run against the live network.** It compiles and the point of the reference package passes `open`; a full
+-  sync from a point has not been completed with this patch.
+-- Not audited for every place that walks headers back to genesis. `validate_kernel_history` and the locator are
+-  handled; others (compaction, some API calls, rebuilding indexes) have to be checked one by one.
+-- No test in the node's test suite.
++- On Mainnet the state was loaded and verified from a point. Following the blocks after it to the tip is not
++  confirmed yet with the rule of 1,440 blocks.
++- Going back to a Grin node without this patch on the same data is not supported: delete the chain data first.
+ - The verifier crate is a git dependency of the author's repository; for a real integration it would be vendored
+   or published.
 diff --git a/servers/Cargo.toml b/servers/Cargo.toml
-index 9d7e4b29..bc5361d4 100644
+index 9d7e4b29..76598ad3 100644
 --- a/servers/Cargo.toml
 +++ b/servers/Cargo.toml
-@@ -37,3 +37,4 @@ grin_util = { path = "../util", version = "5.5.2" }
+@@ -25,6 +25,7 @@ walkdir = "2.3.1"
+ hyper-util = { version = "0.1.20", features = ["client-legacy"] }
+ http-body-util = "0.1.3"
+ millisecond = "0.15"
++socket2 = { version = "0.6", optional = true }
+ 
+ grin_api = { path = "../api", version = "5.5.2" }
+ grin_chain = { path = "../chain", version = "5.5.2" }
+@@ -36,4 +37,5 @@ grin_store = { path = "../store", version = "5.5.2" }
+ grin_util = { path = "../util", version = "5.5.2" }
  
  [features]
- history-point = ["grin_chain/history-point"]
+-history-point = ["grin_chain/history-point"]
++history-point = ["grin_chain/history-point", "dep:socket2"]
 +embedded-point = ["history-point", "grin_chain/embedded-point"]
+diff --git a/servers/src/common/adapters.rs b/servers/src/common/adapters.rs
+index d71dc74b..ded4a8ca 100644
+--- a/servers/src/common/adapters.rs
++++ b/servers/src/common/adapters.rs
+@@ -335,6 +335,15 @@ where
+ 		);
+ 
+ 		if bhs.is_empty() {
++			// After a history point the oldest header we can name is recent. A peer
++			// who knows none of ours is not to blame: the point may be on a fork.
++			if self.chain().header_floor() > 0 {
++				warn!(
++					"{} knows none of the headers of this node. If every peer says so, the history point is not on the main chain: delete the chain data and take another point",
++					peer_info.addr
++				);
++				return Ok(true);
++			}
+ 			return Ok(false);
+ 		}
+ 
 diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
 index 824f99c3..40081417 100644
 --- a/servers/src/common/types.rs
@@ -350,10 +670,10 @@ index ac6a70fd..f8b2da12 100644
  pub mod sync;
 diff --git a/servers/src/grin/point_server.rs b/servers/src/grin/point_server.rs
 new file mode 100644
-index 00000000..84d57e8e
+index 00000000..2aff779a
 --- /dev/null
 +++ b/servers/src/grin/point_server.rs
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,765 @@
 +// Copyright 2026 The Grin Developers
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -379,27 +699,61 @@ index 00000000..84d57e8e
 +//! answer:  `GSZK` 03 01 87 | program 32 | height u64 | block hash 32 |
 +//!          total work u64 | length u32 | SHA-256 of the file 32 | file
 +//!
++//! The first 123 bytes, the description, go out alone. A client who has this point
++//! already closes the connection then. One who wants the file keeps it open and gets
++//! the file about a second later.
++//!
 +//! Anything else is answered by closing the connection. It is off unless
 +//! `history_point_listen` is set, and it is separate from the P2P port.
++//!
++//! On the open internet a stranger can only cost traffic and places. Both are
++//! bounded, per client and together, and so are the memory for that and the log.
++//! Addresses of clients are kept in memory only and are never written down.
 +
 +use crate::chain::history_point::{self, file, BALANCED_IMAGE};
 +use crate::common::types::Error;
 +use crate::core::core::hash::{Hash, Hashed};
 +use crate::core::core::BlockHeader;
 +use crate::core::pow;
++use std::collections::HashMap;
 +use std::io::{self, Read, Write};
-+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-+use std::sync::{Arc, Mutex};
++use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
++use std::sync::{Arc, Mutex, MutexGuard};
 +use std::thread;
 +use std::time::{Duration, Instant};
 +
 +const REQUEST: &[u8; 7] = b"GSZK\x03\x01\x07";
 +const ANSWER: &[u8; 7] = b"GSZK\x03\x01\x87";
++const POLL: Duration = Duration::from_millis(50);
++/// Bytes that go out in a day at most, to all clients together.
++const PER_DAY: u64 = 5_000_000_000;
 +const ASK: Duration = Duration::from_secs(2);
 +const SEND: Duration = Duration::from_secs(20);
-+const POLL: Duration = Duration::from_millis(50);
-+const CLIENTS: usize = 8;
-+const CLIENTS_PER_ADDRESS: usize = 2;
++/// Most wallets only look whether there is something new: they read the
++/// description and leave. So it goes out alone, and the file follows if the
++/// client is still there after this time.
++const LOOK: Duration = Duration::from_secs(1);
++/// Length of the description: the answer without the file.
++const HEAD: usize = 7 + 32 + 8 + 32 + 8 + 4 + 32;
++/// Written at once. The buffer of the system keeps its own size: it takes the
++/// file of a slow reader over, and the place is free again.
++const PIECE: usize = 64 << 10;
++/// A second takes, at most, everything these places can ask for.
++const CLIENTS: usize = 64;
++const PER_CLIENT: usize = 2;
++/// Files for one client: this many at once, and as many again in an hour.
++/// A wallet needs one a day, a household or an office behind one address a few.
++const FILES: f64 = 12.;
++/// Looks at the description for one client, at once and in an hour. A wallet
++/// takes six an hour, and many may share an address.
++const LOOKS: f64 = 240.;
++const HOUR: f64 = 3600.;
++/// Silence, garbage or a transfer that does not end, before a client has to wait.
++const STRIKES: f64 = 5.;
++const BLOCK: Duration = Duration::from_secs(600);
++/// Clients remembered. More of them than this in an hour is an attack.
++const REMEMBER: usize = 4096;
++const REPORT: Duration = Duration::from_secs(600);
 +
 +/// The verified point, ready to send.
 +pub struct Offer {
@@ -446,74 +800,334 @@ index 00000000..84d57e8e
 +}
 +
 +/// One client by address. An IPv6 user has a whole /64 to choose from.
-+fn client(address: IpAddr) -> IpAddr {
-+	match address.to_canonical() {
++fn client(ip: IpAddr) -> IpAddr {
++	match ip.to_canonical() {
 +		IpAddr::V6(v6) => {
 +			let mut parts = v6.segments();
 +			parts[4..].fill(0);
-+			IpAddr::from(parts)
++			parts.into()
 +		}
 +		v4 => v4,
 +	}
 +}
-+
-+struct Slot(Arc<Mutex<Vec<IpAddr>>>, IpAddr);
-+
-+impl Slot {
-+	fn take(clients: &Arc<Mutex<Vec<IpAddr>>>, address: IpAddr) -> Option<Slot> {
-+		let address = client(address);
-+		let mut active = clients.lock().unwrap_or_else(|e| e.into_inner());
-+		let same = active.iter().filter(|other| **other == address).count();
-+		if active.len() >= CLIENTS || same >= CLIENTS_PER_ADDRESS {
++struct Client {
++	files: f64,
++	looks: f64,
++	strikes: f64,
++	seen: Instant,
++	blocked: Option<Instant>,
++}
++#[derive(Default, Clone, Copy, PartialEq, Debug)]
++struct Counts {
++	handed: u64,
++	looked: u64,
++	bytes: u64,
++	bad: u64,
++	unfinished: u64,
++	pushed_out: u64,
++	no_place: u64,
++	too_often: u64,
++	over_traffic: u64,
++}
++/// A connection. While nothing was asked yet it can be closed for a newcomer.
++struct Place {
++	id: u64,
++	ip: IpAddr,
++	silent: Option<TcpStream>,
++}
++struct Book {
++	/// In the order of arrival.
++	active: Vec<Place>,
++	next: u64,
++	clients: HashMap<IpAddr, Client>,
++	/// Bytes that may go out now, and how they come back.
++	budget: f64,
++	filled: Instant,
++	counts: Counts,
++}
++/// Who may come in and what may go out.
++#[derive(Clone)]
++struct Gate {
++	book: Arc<Mutex<Book>>,
++	per_day: f64,
++}
++/// Everything behind a Tor service or a proxy on this computer has this address.
++fn shared(ip: IpAddr) -> bool {
++	ip.is_loopback()
++}
++impl Gate {
++	fn new(per_day: u64) -> Self {
++		let per_day = per_day as f64;
++		let book = Book {
++			active: vec![],
++			next: 0,
++			clients: HashMap::new(),
++			budget: per_day / 24.,
++			filled: Instant::now(),
++			counts: Counts::default(),
++		};
++		Self {
++			book: Arc::new(Mutex::new(book)),
++			per_day,
++		}
++	}
++	fn book(&self) -> MutexGuard<'_, Book> {
++		self.book.lock().unwrap_or_else(|e| e.into_inner())
++	}
++	/// A wallet asks at once, its request comes together with the connection. So
++	/// when all places are taken, the one that has been silent longest goes.
++	fn enter(&self, ip: IpAddr, stream: Option<&TcpStream>, now: Instant) -> Option<Slot> {
++		let ip = client(ip);
++		let mut b = self.book();
++		if b.clients
++			.get(&ip)
++			.and_then(|c| c.blocked)
++			.is_some_and(|until| now < until)
++		{
++			b.counts.too_often += 1;
 +			return None;
 +		}
-+		active.push(address);
-+		Some(Slot(clients.clone(), address))
++		let own = if shared(ip) { CLIENTS / 2 } else { PER_CLIENT };
++		let taken = |b: &Book| b.active.iter().filter(|p| p.ip == ip).count() >= own;
++		// Behind a proxy on this computer one stranger must not shut the others out.
++		let crowded = shared(ip) && taken(&b);
++		if crowded || (!taken(&b) && b.active.len() >= CLIENTS) {
++			let mine = |p: &Place| p.silent.is_some() && (!crowded || p.ip == ip);
++			if let Some(i) = b.active.iter().position(mine) {
++				if let Some(s) = b.active.remove(i).silent {
++					let _ = s.shutdown(Shutdown::Both);
++				}
++				b.counts.pushed_out += 1;
++			}
++		}
++		if taken(&b) || b.active.len() >= CLIENTS {
++			b.counts.no_place += 1;
++			return None;
++		}
++		let id = b.next;
++		b.next += 1;
++		b.active.push(Place {
++			id,
++			ip,
++			silent: stream.and_then(|s| s.try_clone().ok()),
++		});
++		Some(Slot {
++			gate: self.clone(),
++			ip,
++			id,
++		})
 +	}
-+}
-+
-+impl Drop for Slot {
-+	fn drop(&mut self) {
-+		let mut active = self.0.lock().unwrap_or_else(|e| e.into_inner());
-+		if let Some(index) = active.iter().position(|other| *other == self.1) {
-+			active.swap_remove(index);
++	/// After a valid request: one look at the description.
++	fn look(&self, ip: IpAddr, now: Instant) -> bool {
++		if shared(ip) {
++			return true;
++		}
++		let mut b = self.book();
++		let c = b.client(ip, now);
++		let fine = c.looks >= 1.;
++		if fine {
++			c.looks -= 1.;
++		} else {
++			b.counts.too_often += 1;
++		}
++		fine
++	}
++	/// For a client who wants the file: takes one off the client and off the traffic.
++	fn allow(&self, ip: IpAddr, bytes: usize, now: Instant) -> bool {
++		let mut b = self.book();
++		let passed = now.saturating_duration_since(b.filled).as_secs_f64();
++		b.budget = (b.budget + passed * self.per_day / 86_400.).min(self.per_day / 24.);
++		b.filled = now;
++		if !shared(ip) && b.client(ip, now).files < 1. {
++			b.counts.too_often += 1;
++			return false;
++		}
++		if b.budget < bytes as f64 {
++			b.counts.over_traffic += 1;
++			return false;
++		}
++		b.budget -= bytes as f64;
++		if !shared(ip) {
++			b.client(ip, now).files -= 1.;
++		}
++		true
++	}
++	/// What did not go out does not count as traffic.
++	fn give_back(&self, bytes: usize) {
++		let mut b = self.book();
++		b.budget = (b.budget + bytes as f64).min(self.per_day / 24.);
++	}
++	fn strike(&self, ip: IpAddr, now: Instant) {
++		if shared(ip) {
++			return;
++		}
++		let mut b = self.book();
++		let c = b.client(ip, now);
++		c.strikes += 1.;
++		if c.strikes >= STRIKES {
++			c.strikes = 0.;
++			c.blocked = Some(now + BLOCK);
++		}
++	}
++	fn count(&self, add: impl FnOnce(&mut Counts)) {
++		add(&mut self.book().counts);
++	}
++	/// One line for many clients, or a flood would fill the disk.
++	fn report(&self) {
++		let c = std::mem::take(&mut self.book().counts);
++		if c != Counts::default() {
++			info!("history point: {:?}", c);
 +		}
 +	}
 +}
-+
-+/// Time left, never zero: a zero timeout would mean none.
-+fn left(end: Instant) -> io::Result<Duration> {
-+	match end.saturating_duration_since(Instant::now()) {
-+		time if time.is_zero() => Err(io::ErrorKind::TimedOut.into()),
-+		time => Ok(time),
++impl Book {
++	fn client(&mut self, ip: IpAddr, now: Instant) -> &mut Client {
++		if self.clients.len() >= REMEMBER && !self.clients.contains_key(&ip) {
++			// The older half goes at once, so that a flood does not cost a search each time.
++			// The common traffic limit still holds for whoever is forgotten.
++			let mut seen: Vec<_> = self.clients.values().map(|c| c.seen).collect();
++			let (_, middle, _) = seen.select_nth_unstable(REMEMBER / 2);
++			let middle = *middle;
++			self.clients.retain(|_, c| c.seen > middle);
++		}
++		let c = self.clients.entry(ip).or_insert(Client {
++			files: FILES,
++			looks: LOOKS,
++			strikes: 0.,
++			seen: now,
++			blocked: None,
++		});
++		let passed = now.saturating_duration_since(c.seen).as_secs_f64() / HOUR;
++		c.files = (c.files + passed * FILES).min(FILES);
++		c.looks = (c.looks + passed * LOOKS).min(LOOKS);
++		c.strikes = (c.strikes - passed * STRIKES).max(0.);
++		c.seen = now;
++		c
 +	}
 +}
-+
-+fn reply(mut stream: TcpStream, offer: &Offer, current: &dyn Fn() -> bool) -> io::Result<()> {
-+	stream.set_nonblocking(false)?;
++struct Slot {
++	gate: Gate,
++	ip: IpAddr,
++	id: u64,
++}
++impl Slot {
++	/// The request is here, from now on the place is safe. False: it is lost already.
++	fn keep(&self) -> bool {
++		let mut b = self.gate.book();
++		let place = b.active.iter_mut().find(|p| p.id == self.id);
++		place.map(|p| p.silent = None).is_some()
++	}
++}
++impl Drop for Slot {
++	fn drop(&mut self) {
++		self.gate.book().active.retain(|p| p.id != self.id);
++	}
++}
++/// Never zero: a zero timeout would mean none.
++fn left(end: Instant) -> io::Result<Duration> {
++	match end.saturating_duration_since(Instant::now()) {
++		d if d.is_zero() => Err(io::ErrorKind::TimedOut.into()),
++		d => Ok(d),
++	}
++}
++enum End {
++	Handed,
++	Looked,
++	PushedOut,
++	Bad,
++	Refused,
++	Unfinished,
++}
++fn asked(s: &mut TcpStream) -> io::Result<bool> {
 +	let end = Instant::now() + ASK;
-+	let mut request = [0u8; REQUEST.len()];
++	let mut request = [0; REQUEST.len()];
 +	let mut have = 0;
 +	while have < request.len() {
-+		stream.set_read_timeout(Some(left(end)?))?;
-+		match stream.read(&mut request[have..])? {
-+			0 => return Ok(()),
++		s.set_read_timeout(Some(left(end)?))?;
++		match s.read(&mut request[have..])? {
++			0 => return Ok(false),
 +			n => have += n,
 +		}
 +	}
-+	if &request != REQUEST || !current() {
-+		return Ok(());
-+	}
-+	let end = Instant::now() + SEND;
-+	let mut rest = &offer.answer[..];
++	Ok(&request == REQUEST)
++}
++/// Counts in `sent` what the system has taken.
++fn send(s: &mut TcpStream, bytes: &[u8], end: Instant, sent: &mut usize) -> io::Result<()> {
++	let mut rest = bytes;
 +	while !rest.is_empty() {
-+		stream.set_write_timeout(Some(left(end)?))?;
-+		match stream.write(rest)? {
++		s.set_write_timeout(Some(left(end)?))?;
++		match s.write(&rest[..rest.len().min(PIECE)])? {
 +			0 => return Err(io::ErrorKind::WriteZero.into()),
-+			n => rest = &rest[n..],
++			n => {
++				*sent += n;
++				rest = &rest[n..];
++			}
 +		}
 +	}
-+	stream.shutdown(std::net::Shutdown::Write)
++	Ok(())
++}
++fn reply(mut s: TcpStream, answer: &[u8], slot: &Slot, current: &dyn Fn() -> bool) -> End {
++	if s.set_nonblocking(false).is_err() {
++		return End::Unfinished;
++	}
++	let good = matches!(asked(&mut s), Ok(true));
++	if !slot.keep() {
++		return End::PushedOut;
++	}
++	if !good {
++		return End::Bad;
++	}
++	if !slot.gate.look(slot.ip, Instant::now()) {
++		// Without a wait it would only come back at once.
++		slot.gate.strike(slot.ip, Instant::now());
++		return End::Refused;
++	}
++	if !current() {
++		return End::Refused;
++	}
++	let (head, file) = answer.split_at(HEAD);
++	let mut sent = 0;
++	if send(&mut s, head, Instant::now() + SEND, &mut sent).is_err()
++		|| s.set_read_timeout(Some(LOOK)).is_err()
++	{
++		return End::Looked;
++	}
++	// A client who closes his side has left. One who waits for the file says nothing.
++	match s.read(&mut [0; 1]) {
++		Ok(0) => return End::Looked,
++		Ok(_) => {}
++		Err(e)
++			if matches!(
++				e.kind(),
++				io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
++			) => {}
++		Err(_) => return End::Looked,
++	}
++	if !slot.gate.allow(slot.ip, file.len(), Instant::now()) {
++		return End::Refused;
++	}
++	sent = 0;
++	let done = send(&mut s, file, Instant::now() + SEND, &mut sent)
++		.and_then(|_| s.shutdown(Shutdown::Write));
++	if done.is_ok() {
++		return End::Handed;
++	}
++	slot.gate.give_back(file.len().saturating_sub(sent));
++	End::Unfinished
++}
++
++/// The standard library lets only 128 connections wait, a flood fills that.
++fn open(bind: SocketAddr) -> io::Result<TcpListener> {
++	use socket2::{Domain, Protocol, Socket, Type};
++	let socket = Socket::new(Domain::for_address(bind), Type::STREAM, Some(Protocol::TCP))?;
++	// As the standard library does: a restart does not wait for old connections.
++	#[cfg(unix)]
++	socket.set_reuse_address(true)?;
++	socket.bind(&bind.into())?;
++	socket.listen(1024)?;
++	let listener: TcpListener = socket.into();
++	listener.set_nonblocking(true)?;
++	Ok(listener)
 +}
 +
 +/// Serves until `stopped`. `current` says whether the point is still on the
@@ -524,17 +1138,24 @@ index 00000000..84d57e8e
 +	current: impl Fn() -> bool + Send + Sync + 'static,
 +	stopped: impl Fn() -> bool + Send + 'static,
 +) -> Result<SocketAddr, Error> {
-+	let listener = TcpListener::bind(listen)
-+		.map_err(|e| Error::General(format!("history_point_listen {}: {}", listen, e)))?;
-+	listener.set_nonblocking(true)?;
++	let wrong = |e: String| Error::General(format!("history_point_listen {}: {}", listen, e));
++	let bind = listen
++		.parse()
++		.map_err(|_| wrong("ADDRESS:PORT expected".to_string()))?;
++	let listener = open(bind).map_err(|e| wrong(e.to_string()))?;
 +	let address = listener.local_addr()?;
 +	let height = offer.height;
 +	let (offer, current) = (Arc::new(offer), Arc::new(current));
++	let gate = Gate::new(PER_DAY);
 +	thread::Builder::new()
 +		.name("history-point".to_string())
 +		.spawn(move || {
-+			let clients = Arc::new(Mutex::new(vec![]));
++			let mut reported = Instant::now();
 +			while !stopped() {
++				if reported.elapsed() >= REPORT {
++					reported = Instant::now();
++					gate.report();
++				}
 +				let (stream, peer) = match listener.accept() {
 +					Ok(client) => client,
 +					Err(_) => {
@@ -542,17 +1163,31 @@ index 00000000..84d57e8e
 +						continue;
 +					}
 +				};
-+				let Some(slot) = Slot::take(&clients, peer.ip()) else {
++				let Some(slot) = gate.enter(peer.ip(), Some(&stream), Instant::now()) else {
 +					continue;
 +				};
 +				let (offer, current) = (offer.clone(), current.clone());
 +				let _ = thread::Builder::new()
 +					.name("history-point-client".to_string())
++					.stack_size(256 << 10)
 +					.spawn(move || {
-+						let _slot = slot;
-+						match reply(stream, &offer, &*current) {
-+							Ok(()) => debug!("history point: answered a client"),
-+							Err(e) => debug!("history point: client dropped: {}", e),
++						let end = reply(stream, &offer.answer, &slot, &*current);
++						let (gate, ip) = (&slot.gate, slot.ip);
++						match end {
++							End::Handed => gate.count(|c| {
++								c.handed += 1;
++								c.bytes += offer.answer.len() as u64;
++							}),
++							End::Looked => gate.count(|c| c.looked += 1),
++							End::Refused | End::PushedOut => {}
++							End::Bad => {
++								gate.count(|c| c.bad += 1);
++								gate.strike(ip, Instant::now());
++							}
++							End::Unfinished => {
++								gate.count(|c| c.unfinished += 1);
++								gate.strike(ip, Instant::now());
++							}
 +						}
 +					});
 +			}
@@ -576,11 +1211,27 @@ index 00000000..84d57e8e
 +		let flag = stop.clone();
 +		let offer = Offer::new(4_169_700, Hash::from_vec(&[7; 32]), 99, FILE);
 +		let stopped = move || flag.load(Ordering::Relaxed);
-+		(start("127.0.0.1:0", offer, move || current, stopped).unwrap(), stop)
++		(
++			start("127.0.0.1:0", offer, move || current, stopped).unwrap(),
++			stop,
++		)
++	}
++	fn serve_file(answer: &[u8]) -> (SocketAddr, Arc<AtomicBool>) {
++		let stop = Arc::new(AtomicBool::new(false));
++		let flag = stop.clone();
++		let offer = Offer {
++			height: 1,
++			hash: Hash::from_vec(&[7; 32]),
++			answer: answer.to_vec(),
++		};
++		let stopped = move || flag.load(Ordering::Relaxed);
++		(start("127.0.0.1:0", offer, || true, stopped).unwrap(), stop)
 +	}
 +	fn ask(address: SocketAddr, request: &[u8]) -> Vec<u8> {
 +		let mut stream = TcpStream::connect(address).unwrap();
-+		stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
++		stream
++			.set_read_timeout(Some(Duration::from_secs(5)))
++			.unwrap();
 +		stream.write_all(request).unwrap();
 +		let mut out = vec![];
 +		// A closed connection may be seen as a reset.
@@ -607,23 +1258,6 @@ index 00000000..84d57e8e
 +	}
 +
 +	#[test]
-+	fn places_are_counted_by_client() {
-+		let clients = Arc::new(Mutex::new(vec![]));
-+		let take = |text: &str| Slot::take(&clients, text.parse().unwrap());
-+		let first = take("2001:db8:1:2::1");
-+		let _second = take("2001:db8:1:2:ffff::9");
-+		assert!(first.is_some() && take("2001:db8:1:2::3").is_none());
-+		assert!(take("2001:db8:1:3::1").is_some());
-+		drop(first);
-+		assert!(take("2001:db8:1:2::3").is_some());
-+		let _mapped = take("::ffff:192.0.2.1");
-+		let _plain = take("192.0.2.1");
-+		assert!(take("192.0.2.1").is_none() && take("192.0.2.2").is_some());
-+		let _rest: Vec<_> = (10..15).map(|n| take(&format!("192.0.2.{}", n))).collect();
-+		assert!(take("192.0.2.99").is_none());
-+	}
-+
-+	#[test]
 +	fn nothing_else_is_answered() {
 +		let (address, _) = serve(true);
 +		for at in 0..REQUEST.len() {
@@ -638,28 +1272,175 @@ index 00000000..84d57e8e
 +	}
 +
 +	#[test]
-+	fn a_silent_client_is_dropped_and_two_are_the_limit() {
-+		let (address, _) = serve(true);
++	fn silent_clients_are_dropped_and_do_not_shut_others_out() {
++		let (to, _) = serve(true);
 +		let begin = Instant::now();
-+		let mut silent: Vec<_> = (0..2)
++		let mut silent: Vec<_> = (0..CLIENTS / 2)
 +			.map(|_| {
-+				let mut stream = TcpStream::connect(address).unwrap();
-+				stream.write_all(b"GSZ").unwrap();
-+				stream
++				let mut s = TcpStream::connect(to).unwrap();
++				s.write_all(b"GSZ").unwrap();
++				s
 +			})
 +			.collect();
-+		thread::sleep(POLL * 4);
-+		assert!(ask(address, REQUEST).is_empty());
-+		for stream in &mut silent {
-+			let _ = stream.read(&mut [0; 1]);
++		thread::sleep(Duration::from_millis(300));
++		assert!(
++			!ask(to, REQUEST).is_empty(),
++			"the longest silence makes room"
++		);
++		for s in &mut silent {
++			let _ = s.read(&mut [0; 1]);
 +		}
-+		assert!(begin.elapsed() < ASK * 2);
-+		thread::sleep(POLL * 2);
-+		assert!(!ask(address, REQUEST).is_empty());
++		assert!(begin.elapsed() < ASK * 2 + LOOK * 2);
++		thread::sleep(Duration::from_millis(200));
++		assert!(!ask(to, REQUEST).is_empty());
++	}
++	#[test]
++	fn a_look_costs_nothing_and_one_who_waits_gets_the_file() {
++		let mut answer = vec![1u8; HEAD];
++		answer.extend((0..600_000u32).map(|i| i as u8));
++		let (to, _) = serve_file(&answer);
++		let look = |to: SocketAddr| {
++			let mut s = TcpStream::connect(to).unwrap();
++			s.write_all(REQUEST).unwrap();
++			let mut head = [0; HEAD];
++			s.read_exact(&mut head).unwrap();
++			assert_eq!(head[..], answer[..HEAD]);
++		};
++		for _ in 0..30 {
++			look(to);
++		}
++		assert_eq!(ask(to, REQUEST), answer);
++	}
++	#[test]
++	fn who_only_looks_keeps_files_and_is_not_blocked() {
++		let (g, begin) = (Gate::new(5_000_000_000), Instant::now());
++		let a = ip("192.0.2.1");
++		// Twenty wallets behind one address for a day, each every ten minutes.
++		for n in 0..20 * 144u64 {
++			let now = begin + Duration::from_secs(n * 30);
++			assert!(
++				g.enter(a, None, now).is_some() && g.look(a, now),
++				"look {n}"
++			);
++		}
++		let now = begin + Duration::from_secs(86_400);
++		assert!(g.allow(a, 560_000, now));
++		let left = g.book().budget;
++		assert!(g.allow(a, 560_000, now));
++		g.give_back(560_000);
++		assert_eq!(g.book().budget, left);
++		// A flood of looks ends.
++		assert_eq!((0..1000).filter(|_| g.look(a, now)).count(), LOOKS as usize);
++	}
++	fn ip(t: &str) -> IpAddr {
++		t.parse().unwrap()
++	}
++	#[test]
++	fn places_are_counted_by_client() {
++		let (g, now) = (Gate::new(1 << 30), Instant::now());
++		let take = |t: &str| g.enter(ip(t), None, now);
++		let first = take("2001:db8:1:2::1");
++		let _second = take("2001:db8:1:2:ffff::9");
++		assert!(first.is_some() && take("2001:db8:1:2::3").is_none());
++		drop(first);
++		assert!(take("2001:db8:1:2::3").is_some());
++		let (_a, _b) = (take("::ffff:192.0.2.1"), take("192.0.2.1"));
++		assert!(take("192.0.2.1").is_none() && take("192.0.2.2").is_some());
++		// Many addresses: all places are taken, not one more.
++		let held: Vec<_> = (0..200u8)
++			.filter_map(|i| take(&format!("198.51.100.{i}")))
++			.collect();
++		assert_eq!(held.len() + 3, CLIENTS);
++		drop(held);
++		assert!(take("203.0.113.1").is_some());
++	}
++	#[test]
++	fn one_client_gets_a_dozen_files_and_then_one_in_five_minutes() {
++		let (g, now) = (Gate::new(1 << 40), Instant::now());
++		let a = ip("192.0.2.1");
++		let got = |at| (0..100).filter(|_| g.allow(a, 340_000, at)).count();
++		assert_eq!(got(now), 12);
++		assert_eq!(got(now + Duration::from_secs(301)), 1);
++		assert!(
++			g.allow(ip("192.0.2.2"), 340_000, now),
++			"another client is not touched"
++		);
++		assert_eq!(got(now + Duration::from_secs(86_400)), 12);
++		// A proxy on this computer speaks for many.
++		assert_eq!(
++			(0..100)
++				.filter(|_| g.allow(ip("127.0.0.1"), 340_000, now))
++				.count(),
++			100
++		);
++	}
++	#[test]
++	fn all_clients_together_stay_within_the_traffic_of_a_day() {
++		let (day, begin) = (1_000_000_000u64, Instant::now());
++		let g = Gate::new(day);
++		let mut sent = 0u64;
++		// Five hundred new addresses every minute for a day.
++		for minute in 0..1440u64 {
++			for n in 0..500u64 {
++				let who = std::net::Ipv4Addr::from(0x0b00_0000 + (minute * 500 + n) as u32);
++				sent += 340_000
++					* u64::from(g.allow(
++						who.into(),
++						340_000,
++						begin + Duration::from_secs(minute * 60),
++					));
++			}
++		}
++		assert!(sent <= day + day / 24 && sent > day * 9 / 10, "{sent}");
++		let b = g.book();
++		assert!(b.clients.len() <= REMEMBER && b.counts.over_traffic > 0);
++	}
++	#[test]
++	fn garbage_and_silence_make_a_client_wait() {
++		let (g, now) = (Gate::new(1 << 30), Instant::now());
++		let a = ip("192.0.2.1");
++		for _ in 0..4 {
++			g.strike(a, now);
++		}
++		assert!(g.enter(a, None, now).is_some());
++		g.strike(a, now);
++		assert!(g.enter(a, None, now).is_none() && g.enter(ip("192.0.2.2"), None, now).is_some());
++		assert!(g.enter(a, None, now + BLOCK).is_some());
++		// One slow transfer an hour is a bad line, not an attack.
++		let b = ip("192.0.2.3");
++		for hour in 0..24 {
++			g.strike(b, now + Duration::from_secs(hour * 3600));
++		}
++		assert!(g
++			.enter(b, None, now + Duration::from_secs(24 * 3600))
++			.is_some());
++	}
++	#[test]
++	fn a_newcomer_takes_the_place_of_the_longest_silence_but_not_of_a_transfer() {
++		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++		let (g, now) = (Gate::new(1 << 30), Instant::now());
++		let line = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
++		let slots: Vec<_> = (0..CLIENTS as u8)
++			.map(|i| {
++				g.enter(ip(&format!("198.51.100.{i}")), Some(&line), now)
++					.unwrap()
++			})
++			.collect();
++		assert!(slots[0].keep(), "the first has asked");
++		let new = g.enter(ip("203.0.113.1"), Some(&line), now).unwrap();
++		assert!(slots[0].keep() && !slots[1].keep() && slots[2].keep() && new.keep());
++		assert_eq!(g.book().active.len(), CLIENTS);
++		assert!(slots.iter().skip(2).all(Slot::keep));
++		assert!(
++			g.enter(ip("203.0.113.2"), Some(&line), now).is_none(),
++			"every place is a transfer"
++		);
++		drop(slots);
++		assert_eq!(g.book().active.len(), 1);
 +	}
 +}
 diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
-index faf08690..ce363ff1 100644
+index faf08690..6e0e1bcd 100644
 --- a/servers/src/grin/server.rs
 +++ b/servers/src/grin/server.rs
 @@ -40,6 +40,7 @@ use crate::common::stats::{
@@ -670,10 +1451,40 @@ index faf08690..ce363ff1 100644
  use crate::core::ser::ProtocolVersion;
  use crate::core::{consensus, genesis, global, pow};
  use crate::grin::{dandelion_monitor, seed, sync};
-@@ -96,6 +97,44 @@ fn history_point_capabilities() {
- 	assert_eq!(sparse, archive - (Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST));
+@@ -83,7 +84,7 @@ pub struct Server {
+ // have ignored the configured point. Advertise the history we actually hold.
+ fn history_capabilities(mut caps: Capabilities, header_floor: u64) -> Capabilities {
+ 	if header_floor > 0 {
+-		caps.remove(Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST);
++		caps.remove(Capabilities::HEADER_HIST | Capabilities::PIHD_HIST | Capabilities::BLOCK_HIST);
+ 	}
+ 	caps
  }
- 
+@@ -93,7 +94,62 @@ fn history_point_capabilities() {
+ 	let archive = Capabilities::default() | Capabilities::BLOCK_HIST;
+ 	assert_eq!(history_capabilities(archive, 0), archive);
+ 	let sparse = history_capabilities(archive, 1);
+-	assert_eq!(sparse, archive - (Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST));
++	assert_eq!(
++		sparse,
++		archive - (Capabilities::HEADER_HIST | Capabilities::PIHD_HIST | Capabilities::BLOCK_HIST)
++	);
++}
++
++/// A point is well below a megabyte. The limit is for a wrong path.
++fn read_history_point(path: &str) -> std::io::Result<Vec<u8>> {
++	use std::io::Read;
++	const MOST: u64 = 4 << 20;
++	let mut bytes = vec![];
++	fs::File::open(path)?
++		.take(MOST + 1)
++		.read_to_end(&mut bytes)?;
++	if bytes.len() as u64 > MOST {
++		return Err(std::io::Error::other("too large for a history point"));
++	}
++	Ok(bytes)
++}
++
 +/// Verify the point and hand it to wallets while it is on our best chain.
 +#[cfg(feature = "history-point")]
 +fn serve_history_point(
@@ -710,15 +1521,32 @@ index faf08690..ce363ff1 100644
 +		"history_point_listen is set, but this node was built without the history-point feature"
 +			.to_string(),
 +	))
-+}
-+
+ }
+ 
  impl Server {
- 	/// Instantiates and starts a new server, optionally sending initialization
- 	/// status updates through the provided channel.
-@@ -224,6 +263,11 @@ impl Server {
- 			Some(path) => Some(fs::read(path).map_err(|e| {
- 				Error::General(format!("history point {}: {}", path, e))
- 			})?),
+@@ -220,10 +276,27 @@ impl Server {
+ 
+ 		// A history point lets a node with no headers start from a verified
+ 		// endpoint; a node that already has headers ignores it.
++		if archive_mode && config.history_point.is_some() {
++			return Err(Error::ArgumentError(
++				"archive_mode needs every block since genesis, history_point leaves them out"
++					.to_string(),
++			));
++		}
+ 		let history_point = match &config.history_point {
+-			Some(path) => Some(fs::read(path).map_err(|e| {
+-				Error::General(format!("history point {}: {}", path, e))
+-			})?),
++			Some(path) => match read_history_point(path) {
++				Ok(bytes) => Some(bytes),
++				// It has done its work: the headers are in the database.
++				Err(e) if chain::history_point::started(&config.db_root) => {
++					warn!("history point {}: {}. The node goes on without it", path, e);
++					None
++				}
++				Err(e) => return Err(Error::General(format!("history point {}: {}", path, e))),
++			},
 +			// The point built into the node is Mainnet's. An archive node wants
 +			// every block and starts from genesis unless it is told otherwise.
 +			None if global::get_chain_type() == global::ChainTypes::Mainnet && !archive_mode => {
@@ -727,23 +1555,95 @@ index faf08690..ce363ff1 100644
  			None => None,
  		};
  		let shared_chain = Arc::new(chain::Chain::init_with_history_point(
-@@ -352,6 +396,16 @@ impl Server {
+@@ -235,6 +308,12 @@ impl Server {
+ 			Some(db_migration_prog_tx),
+ 			history_point.as_deref(),
+ 		)?);
++		if archive_mode && shared_chain.header_floor() > 0 {
++			return Err(Error::ArgumentError(
++				"archive_mode needs every block since genesis, this node started from a history point. Delete the chain data first"
++					.to_string(),
++			));
++		}
+ 
+ 		pool_adapter.set_chain(shared_chain.clone());
+ 
+@@ -352,6 +431,19 @@ impl Server {
  			Some(mining_stats),
  		)?;
  
 +		if let Some(listen) = &config.history_point_listen {
-+			serve_history_point(
++			// Handing out the point is a favour to others. The node runs without it.
++			if let Err(e) = serve_history_point(
 +				listen,
 +				history_point.as_deref(),
 +				&genesis.header,
 +				shared_chain.clone(),
 +				stop_state.clone(),
-+			)?;
++			) {
++				error!("history point: it is NOT served. {:?}", e);
++			}
 +		}
 +
  		info!("Starting dandelion monitor: {}", config.api_http_addr);
  		let dandelion_thread = dandelion_monitor::monitor_transactions(
  			config.dandelion_config.clone(),
+diff --git a/servers/src/grin/sync/header_sync.rs b/servers/src/grin/sync/header_sync.rs
+index 467250b0..f014f9a5 100644
+--- a/servers/src/grin/sync/header_sync.rs
++++ b/servers/src/grin/sync/header_sync.rs
+@@ -100,7 +100,8 @@ impl HeaderSync {
+ 		}
+ 		self.syncing_peer = None;
+ 
+-		let (pihd_peers, pihd_max_height, pihd_max_diff) = if self.pihd_enabled() {
++		let whole = segment_can_attach(sync_head.height, self.chain.header_floor());
++		let (pihd_peers, pihd_max_height, pihd_max_diff) = if whole && self.pihd_enabled() {
+ 			self.choose_pihd_peers(sync_head)
+ 		} else {
+ 			(vec![], 0, Difficulty::zero())
+@@ -660,8 +661,41 @@ fn get_locator_heights(height: u64) -> Vec<u64> {
+ 	heights
+ }
+ 
++/// Header segments start at fixed heights. After a history point the next one may
++/// start below the headers held: nobody could verify it, and the honest peers who
++/// send it would be blamed. Until then headers are asked for one batch after another.
++fn segment_can_attach(height: u64, floor: u64) -> bool {
++	let identifier = SegmentIdentifier {
++		height: PIHD_HEADER_SEGMENT_HEIGHT,
++		idx: p2p::types::next_pihd_header_segment_idx(height),
++	};
++	// The first header needs its parent and, for the difficulty, the parent's parent.
++	floor == 0
++		|| p2p::pihd_header_segment_start_height(identifier).is_some_and(|start| start >= floor + 2)
++}
++
+ #[cfg(test)]
+ mod test {
++	#[test]
++	fn no_segment_is_asked_for_that_starts_below_a_history_point() {
++		use super::segment_can_attach;
++		// The points 4,169,700 and 4,167,751, and headers up to the next boundary.
++		for (height, floor) in [
++			(4_169_700, 4_169_640),
++			(4_169_727, 4_169_640),
++			(4_167_751, 4_167_690),
++		] {
++			assert!(!segment_can_attach(height, floor), "{}", height);
++		}
++		assert!(segment_can_attach(4_169_728, 4_169_640));
++		// The first header of a segment is 512 * n + 1.
++		let start = 512 * 8_000 + 1;
++		assert!(
++			segment_can_attach(start + 60, start - 2) && !segment_can_attach(start + 60, start - 1)
++		);
++		assert!(segment_can_attach(0, 0) && segment_can_attach(4_169_700, 0));
++	}
++
+ 	use super::*;
+ 
+ 	#[test]
 diff --git a/servers/src/grin/sync/state_sync.rs b/servers/src/grin/sync/state_sync.rs
 index b3346a53..b5d67969 100644
 --- a/servers/src/grin/sync/state_sync.rs

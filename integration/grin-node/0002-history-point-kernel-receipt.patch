@@ -3,7 +3,7 @@ index c60ca22..1a24377 100644
 --- a/chain/Cargo.toml
 +++ b/chain/Cargo.toml
 @@ -36,9 +36,10 @@ risc0-circuit-recursion = { version = "=4.1.0", default-features = false, option
- risc0-circuit-rv32im = { version = "=4.1.0", default-features = false, optional = true }
+ risc0-circuit-rv32im = { version = "=4.2.0", default-features = false, optional = true }
  blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
  grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
 +grin-kernel-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", optional = true }

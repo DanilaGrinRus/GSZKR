@@ -103,7 +103,8 @@ impl Limit {
             let late = stopped.recv_timeout(time) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
             if late {
                 let own = std::process::id().to_string();
-                let _ = std::process::Command::new("pkill").args(["-9", "-P", &own, "r0vm"]).status();
+                // By the whole command line: a prover with its own libraries is started by their loader.
+                let _ = std::process::Command::new("pkill").args(["-9", "-P", &own, "-f", "r0vm"]).status();
             }
             late
         });
@@ -115,6 +116,33 @@ impl Limit {
         let _ = stop.send(());
         watch.join().unwrap_or(false).then_some(minutes)
     }
+}
+
+/// Ctrl+C and a stopped service end this program at once, and a prover left behind
+/// would hold the memory of the card. So both go together. Call it before anything
+/// starts a thread: threads take over which signals wait for this one.
+#[cfg(unix)]
+pub(super) fn end_together() -> Result<()> {
+    // SAFETY: the set is initialised by sigemptyset before it is used.
+    let set = unsafe {
+        let mut set = std::mem::zeroed::<libc::sigset_t>();
+        libc::sigemptyset(&mut set);
+        for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            libc::sigaddset(&mut set, s);
+        }
+        ensure!(libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) == 0, "signals");
+        set
+    };
+    std::thread::Builder::new().name("signals".into()).spawn(move || {
+        let mut signal = 0;
+        // SAFETY: both point to live values of the right type.
+        while unsafe { libc::sigwait(&set, &mut signal) } != 0 {}
+        let own = std::process::id().to_string();
+        let _ = std::process::Command::new("pkill").args(["-9", "-P", &own]).status();
+        event("stopped", json!({"signal":signal}));
+        std::process::exit(128 + signal);
+    })?;
+    Ok(())
 }
 
 /// Watches one extension from its beginning to `finish`.
