@@ -1,0 +1,87 @@
+# Point station
+
+[Русский](STATION.ru.md) · [Measurements](MEASUREMENTS-3.2.0.md)
+
+**Test build on RISC Zero 3.2.0. Not released, no outside review yet.** The station has run on Mainnet blocks with stand-in receipts. A full extension with real receipts has not been run yet. The source is in the branch [`station-3.2.0`](https://github.com/DanilaGrinRus/GSZKR/tree/station-3.2.0).
+
+A station keeps one proven point of the Grin chain fresh. Once a day it takes the new blocks from Grin peers, proves them on an NVIDIA card and hands the new point to wallets. A wallet checks the proof itself, so it does not have to trust the station. There are no keys and no coins on it.
+
+## Start
+
+```bash
+point-worker --node device            # what the station would use on this computer
+point-worker --node device try        # the same, with a small real proof
+point-worker --node station DIR lan   # keep the point in DIR fresh, serve the local network
+```
+
+`DIR/start` holds the first point: `plain`, `balanced` and `rangeproofs.dump`. Instead of `lan` give `local` for this computer only, or `ADDRESS:PORT` to serve everybody who can reach it.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `auto`, `cuda`, `cpu` before `DIR` | `auto` | what proves |
+| `every=` | 1440 | blocks between two points, about a day |
+| `depth=` | 60 | how far the point stays behind the tip |
+| `hours=2-7` | any | local hours in which a proof may begin |
+| `traffic=` | 5000 | most megabytes handed out in a day |
+| `card=` | the best | number of the card in `nvidia-smi` |
+| `segment=18..21` | by free memory | smaller needs less video memory and more time |
+
+## The card
+
+The station asks `nvidia-smi` for the cards, takes the prover built for that generation and chooses the segment by the free video memory. If a proof fails, it tries a smaller segment next time. A card with **6 GB** is enough: GTX 16, RTX 20, 30, 40 or 50.
+
+Without such a card the station serves the point it has and says so. A processor is realistic only for tests: a Core i3-12100F would need almost three days for one day of blocks. For a test, or on a very powerful processor, start it with `cpu`. The trial at the start prints how long a day of blocks would take. AMD cards are not supported by RISC Zero 3.2.0.
+
+## Another version of RISC Zero
+
+A prover is a folder. To add one, put it next to the others, the station stays the same:
+
+```text
+provers/rtx40/r0vm
+provers/rtx40/prover.json
+```
+```json
+{
+  "format": 1,
+  "risc0": "3.2.0",
+  "device": "cuda",
+  "generation": "8.9",
+  "os": "linux-x86_64",
+  "program": "r0vm",
+  "sha256": "64 hexadecimal digits",
+  "memory_mb": { "18": 3500, "19": 5400, "20": 10500, "21": 22000 },
+  "enabled": true
+}
+```
+
+`generation` is the CUDA compute capability: 7.5 for GTX 16 and RTX 20, 8.6 for RTX 30, 8.9 for RTX 40, 12.0 for RTX 50. The newest suitable prover goes first. Its checksum is compared and it has to make a small proof that passes the same check as in a wallet. If it does not, the station writes why and takes the one before it. `"enabled": false` switches a prover off.
+
+This replaces what computes the proofs. If a new RISC Zero changes the receipts or the proven programs, a new point and an update of the wallets are needed, and the trial refuses such a prover.
+
+## Logs
+
+- `DIR/logs/2026-12-29.jsonl`: every event with the local time, one file a day, 90 days are kept
+- `DIR/logs/results.csv`: one line for each extension: blocks, minutes, segments, card, prover, video memory, load, watts, temperature, error
+- `DIR/status.json`: what the station is doing now
+
+Addresses of clients are never written down.
+
+## On the open internet
+
+- one address gets 12 files at once and then 12 in an hour, an IPv6 /64 counts as one
+- five broken or silent connections: ten minutes of pause
+- when all 64 places are taken, the connection that has been silent longest is closed
+- all clients together stay within `traffic`
+- the request is 7 fixed bytes, no name or path comes from the network
+
+![A point station under attack](images/under-attack.en.png)
+
+The test ran in a private network on one computer. The open internet, Windows and routers have not been tested. No program can stop a flood that fills the line itself. An open port shows the address of the station to everyone who knows it.
+
+## Systems
+
+| System | State |
+|---|---|
+| Linux x86-64, NVIDIA | runs from the command line, package and service to be made |
+| Windows x86-64, NVIDIA | to be built for 3.2.0, not tested |
+| macOS, Apple Silicon | to be built with Metal, not measured. Intel Macs can only receive and serve |

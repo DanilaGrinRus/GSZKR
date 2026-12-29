@@ -16,6 +16,10 @@ One file of about 250 KB shows that every Grin Mainnet header from genesis to a 
 
 A proof cannot show that its chain is the one with the most work today. Compare the endpoint with several independent nodes, as the wallet and the node do.
 
+## In progress: point station and measurements on RISC Zero 3.2.0
+
+A program that extends the point once a day by itself and serves it to wallets. Test build, not released. [Point station](docs/STATION.md) · [Measurements by card](docs/MEASUREMENTS-3.2.0.md)
+
 ## Where it is used
 
 - **[GrinSight](https://github.com/DanilaGrinRus/GrinSight)**, a Grin wallet. It ships with a proof and checks it offline. It contains the verifier only.
