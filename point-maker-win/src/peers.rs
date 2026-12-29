@@ -308,18 +308,41 @@ fn fetch_once(state: &History, count: usize, anchor: Option<&'static str>) -> Re
 }
 
 type Contact = (Ipv4Addr, Peer, u32, u64);
+/// Something for the next question, dropped by itself when none comes.
+struct Kept<T>(Mutex<Option<(Instant, T)>>);
+impl<T: Send> Kept<T> {
+    const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(Instant, T)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn put(&'static self, value: T, life: Duration) {
+        let since = Instant::now();
+        let old = self.lock().replace((since, value));
+        drop(old);
+        thread::spawn(move || {
+            thread::sleep(life);
+            let mut kept = self.lock();
+            let gone = if kept.as_ref().is_some_and(|(s, _)| *s == since) { kept.take() } else { None };
+            drop(kept);
+            drop(gone);
+        });
+    }
+    fn take(&self) -> Option<T> {
+        self.lock().take().map(|(_, v)| v)
+    }
+}
 /// Connections that the next question may use. A peer that has just been left
 /// refuses a new connection for some 20 seconds, so one set serves the height,
-/// the headers and the blocks of a step.
-static OPEN: Mutex<Option<(Instant, Vec<Contact>)>> = Mutex::new(None);
+/// the headers and the blocks of a step. They must not stay open longer: a peer
+/// refuses a second connection for as long as it has the first.
+static OPEN: Kept<Vec<Contact>> = Kept::new();
 fn keep_open(peers: Vec<Contact>) {
-    *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), peers));
+    OPEN.put(peers, Duration::from_secs(8));
 }
 fn still_open() -> Vec<Contact> {
-    match OPEN.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        Some((since, peers)) if since.elapsed() < Duration::from_secs(8) => peers,
-        _ => vec![],
-    }
+    OPEN.take().unwrap_or_default()
 }
 /// `node_tip` that leaves its connections open for `headers` and `bodies`.
 pub fn tip_and_stay() -> Result<u64> {
@@ -705,6 +728,30 @@ pub fn bodies(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connections_are_closed_when_no_question_follows() {
+        static KEPT: Kept<TcpStream> = Kept::new();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = || {
+            let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let theirs = listener.accept().unwrap().0;
+            theirs.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+            (ours, theirs)
+        };
+        let closed = |s: &mut TcpStream| matches!(s.read(&mut [0; 1]), Ok(0));
+        let (ours, mut theirs) = link();
+        KEPT.put(ours, Duration::from_millis(100));
+        assert!(closed(&mut theirs), "the peer sees the end");
+        assert!(KEPT.take().is_none());
+        // One that was taken in time, and one that came after it, live on.
+        let ((a, mut a2), (b, mut b2)) = (link(), link());
+        KEPT.put(a, Duration::from_millis(100));
+        let a = KEPT.take().unwrap();
+        KEPT.put(b, Duration::from_secs(60));
+        assert!(!closed(&mut a2) && !closed(&mut b2));
+        drop((a, KEPT.take()));
+        assert!(closed(&mut a2) && closed(&mut b2));
+    }
     #[test]
     fn peer_agreement_and_frames() {
         assert!(median(vec![100, 100]).is_err());

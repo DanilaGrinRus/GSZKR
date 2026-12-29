@@ -53,11 +53,10 @@ jobs:
           ls "$D/logs"; grep -h failure "$D"/logs/*.jsonl | tail -1
           $A/runtime/point-worker --node status "$D" | tee lines; grep -qP '^listen\tlan' lines
           for l in ru en; do xvfb-run -a $A/gszkr-station --picture window-$l.png $l lines running; done; ls -la window-*.png
-          xvfb-run -a timeout 8 $A/gszkr-station; test $? = 124
+          code=0; xvfb-run -a timeout 8 $A/gszkr-station || code=$?; test $code = 124
           mkdir -p $A/provers/mine && echo x > $A/provers/mine/keep; t/gszkr-station/install.sh; test -f $A/provers/mine/keep; grep -q 'listen = lan' "$D/station.conf"
           echo x >> t/gszkr-station/runtime/verify; ! t/gszkr-station/install.sh || exit 1
-          $A/../app/gszkr-station --help 2>/dev/null || true
-          git checkout -q . ; t/gszkr-station/install.sh remove; test ! -e $A; test -f "$D/station.conf"; ! systemctl --user is-active $S
+          t/gszkr-station/install.sh remove; test ! -e $A; test -f "$D/station.conf"; ! systemctl --user is-active $S
       - uses: actions/upload-artifact@v4
         with:
           name: gszkr-station-linux-x64
@@ -68,6 +67,10 @@ jobs:
   windows:
     runs-on: windows-2022
     timeout-minutes: 50
+    env:
+      # As in point-maker-win/build-native.ps1
+      CXX: clang-cl
+      CXXFLAGS: /EHsc /bigobj /std:c++17 /DNOMINMAX
     steps:
       - uses: actions/checkout@v4
       - run: cargo check --locked --manifest-path point-maker-win/Cargo.toml --bin point-worker
