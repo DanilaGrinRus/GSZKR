@@ -18,7 +18,7 @@ A proof cannot show that its chain is the one with the most work today. Compare 
 
 ## In progress: point station and measurements on RISC Zero 3.2.0
 
-A program that extends the point once a day by itself and serves it to wallets. Test build, not released. [Point station](docs/STATION.md) · [Measurements by card](docs/MEASUREMENTS-3.2.0.md)
+A program that extends the point once a day by itself and serves it to wallets. Test build, not released. [Point station](docs/STATION.md) · [Measurements by card](docs/MEASUREMENTS-3.2.0.md) · [Test point 4,169,700 with coin balance](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700)
 
 ## Where it is used
 
