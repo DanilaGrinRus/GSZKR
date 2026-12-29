@@ -23,6 +23,7 @@ point-worker --node station DIR lan   # keep the point in DIR fresh, serve the l
 | `depth=` | 60 | how far the point stays behind the tip |
 | `hours=2-7` | any | local hours in which a proof may begin |
 | `traffic=` | 5000 | most megabytes handed out in a day |
+| `node=` | `127.0.0.1:3414` | your own Grin node, asked first; `off` to leave it alone |
 | `card=` | the best | number of the card in `nvidia-smi` |
 | `segment=18..21` | by free memory | smaller needs less video memory and more time |
 
@@ -78,7 +79,7 @@ Addresses of clients are never written down.
 
 The attack ran in a private network on one computer. Over the open internet a wallet's code took the point from a station and from a node, checked it in 37 ms and replaced it by the newer one. A flood from the internet, Windows and home routers have not been tested.
 
-**Do not run it behind the same address as a full Grin node yet.** Next to a running node the station did not find enough peers, without the node it found ten at once. Taking the blocks from your own node is planned. No program can stop a flood that fills the line itself. An open port shows the address of the station to everyone who knows it.
+**Beside your own Grin node.** A Grin peer closes a second connection from an address it already knows, so a node and a station behind one address used to get in each other's way. Now the station asks the node on the same computer first and learns other peers from it. If the node runs on another computer, name it: `node=192.168.1.5:3414`. Tested beside a freshly started node; taking the blocks themselves from a fully synced own node has not been tested yet.
 
 ## Systems
 
