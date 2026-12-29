@@ -10,4 +10,4 @@ station/make-prover.sh kit/provers mine ~/.cargo/bin/r0vm 3.2.0 metal      # or:
 kit/runtime/point-worker --node device try
 ```
 
-A CUDA prover is built for the generation of the card, `NVCC_APPEND_FLAGS="-arch=sm_89"` for RTX 40. The station needs a first point in `DIR/start`. The first point for 3.2.0 is being computed and is not published yet.
+A CUDA prover is built for the generation of the card, `NVCC_APPEND_FLAGS="-arch=sm_89"` for RTX 40. The station needs a first point in `DIR/start`. Take it from the release [`point-4169700`](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700): unpack `gszkr-4169700-station-start.tar.gz` into `DIR`.

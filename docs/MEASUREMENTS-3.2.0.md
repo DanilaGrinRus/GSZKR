@@ -21,3 +21,16 @@ The processor Core i3-12100F took 1,555 s and 10.1 GB of memory for 8 segments o
 **How a day is calculated.** 1,440 blocks with about 1,580 new outputs and the balance are about 1,230 segments of 2^20. The batch of 925 blocks has 314. RTX 5080 and RTX 5090 use the average of the running job, 1.41 s and 0.90 s for a segment. No card has proved a whole day yet, so expect a difference.
 
 On the GTX 1660 Super the trial proof of the station estimated 2.1 hours for a day, the batch gives 2.3.
+
+## The first real extension by a station
+
+GTX 1660 Super, segment 2^19, from block 4,169,700 to 4,169,776: 76 blocks, 82 new outputs, 26 spent ones.
+
+| Part | Time |
+|---|---:|
+| headers and kernels | 210 s |
+| range proofs of the new outputs | 281 s |
+| balance and the closing proofs | 33 s |
+| **all, with download and checks** | **8.9 min** |
+
+5.1 GB of video memory, 85 W on average. A small batch of outputs costs almost as much as a full one, so a short step is dearer for a block than a whole day.

@@ -2,7 +2,7 @@
 
 [Русский](STATION.ru.md) · [Measurements](MEASUREMENTS-3.2.0.md)
 
-**Test build on RISC Zero 3.2.0. Not released, no outside review yet.** The station has run on Mainnet blocks with stand-in receipts. A full extension with real receipts has not been run yet. The source is in the branch [`station-3.2.0`](https://github.com/DanilaGrinRus/GSZKR/tree/station-3.2.0).
+**Test build on RISC Zero 3.2.0. Not released, no outside review yet.** On 29 December 2026 it extended a real Mainnet point by itself for the first time: 76 blocks in 8.9 minutes on a GTX 1660 Super with 6 GB. A whole day in one go has not been run yet. The source is in the branch [`station-3.2.0`](https://github.com/DanilaGrinRus/GSZKR/tree/station-3.2.0).
 
 A station keeps one proven point of the Grin chain fresh. Once a day it takes the new blocks from Grin peers, proves them on an NVIDIA card and hands the new point to wallets. A wallet checks the proof itself, so it does not have to trust the station. There are no keys and no coins on it.
 
@@ -14,7 +14,7 @@ point-worker --node device try        # the same, with a small real proof
 point-worker --node station DIR lan   # keep the point in DIR fresh, serve the local network
 ```
 
-`DIR/start` holds the first point: `plain`, `balanced` and `rangeproofs.dump`. Instead of `lan` give `local` for this computer only, or `ADDRESS:PORT` to serve everybody who can reach it.
+`DIR/start` holds the first point: `plain`, `balanced` and `rangeproofs.dump`. Unpack `gszkr-4169700-station-start.tar.gz` from [this release](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700) into `DIR`. Instead of `lan` give `local` for this computer only, or `ADDRESS:PORT` to serve everybody who can reach it.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -76,12 +76,14 @@ Addresses of clients are never written down.
 
 ![A point station under attack](images/under-attack.en.png)
 
-The test ran in a private network on one computer. The open internet, Windows and routers have not been tested. No program can stop a flood that fills the line itself. An open port shows the address of the station to everyone who knows it.
+The attack ran in a private network on one computer. Over the open internet a wallet's code took the point from a station and from a node, checked it in 37 ms and replaced it by the newer one. A flood from the internet, Windows and home routers have not been tested.
+
+**Do not run it behind the same address as a full Grin node yet.** Next to a running node the station did not find enough peers, without the node it found ten at once. Taking the blocks from your own node is planned. No program can stop a flood that fills the line itself. An open port shows the address of the station to everyone who knows it.
 
 ## Systems
 
 | System | State |
 |---|---|
-| Linux x86-64, NVIDIA | runs from the command line, package and service to be made |
-| Windows x86-64, NVIDIA | to be built for 3.2.0, not tested |
-| macOS, Apple Silicon | to be built with Metal, not measured. Intel Macs can only receive and serve |
+| Linux x86-64, NVIDIA | builds from source with an installer, a service and a small window, tested on Ubuntu 22.04; no ready package yet |
+| Windows x86-64, NVIDIA | compiles, has not been run with a card |
+| macOS, Apple Silicon | an option for the curious: it [builds from source](https://github.com/DanilaGrinRus/GSZKR/blob/station-3.2.0/station/README.md) and its tests pass, a proof on Metal has not been confirmed. If you try it, please tell us how long `--node device try` took. Intel Macs can only receive and serve |
