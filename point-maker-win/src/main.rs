@@ -9,7 +9,7 @@ use history::*;
 use risc0_zkvm::{ExecutorEnv, InnerReceipt, Prover, ProverOpts, Receipt};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
+use std::sync::{atomic::{AtomicU32, Ordering::Relaxed}, OnceLock};
 use std::{
     env,
     fs::File,
@@ -19,10 +19,16 @@ use std::{
     time::Instant,
 };
 
-static SEGMENT_PO2: OnceLock<u32> = OnceLock::new();
+static SEGMENT_PO2: AtomicU32 = AtomicU32::new(20);
 static UI:OnceLock<bool>=OnceLock::new();
 static START: OnceLock<Instant> = OnceLock::new();
 fn event(name: &str, mut fields: Value) {
+    fields["event"] = json!(name);
+    node::journal::line(&fields);
+    if node::panel::LINES.load(Relaxed) {
+        node::panel::line(name, &fields);
+        return;
+    }
     if let Some(&ru)=UI.get(){
         if let Some(msg)=node::status::line(name,&fields,ru){
             println!("{name}\t{}",msg.replace(['\t','\n','\r']," "));
@@ -30,7 +36,6 @@ fn event(name: &str, mut fields: Value) {
         }
         return;
     }
-    fields["event"] = json!(name);
     fields["ms"] = json!(START.get().unwrap().elapsed().as_millis());
     println!("{fields}");
     let _ = std::io::stdout().flush();
@@ -51,14 +56,26 @@ fn data(root: &Path, name: &str, expected: &str) -> Result<Vec<u8>> {
     ensure!(sha(&v) == expected, "asset checksum: {name}");
     Ok(v)
 }
-fn verify_m4(tools: &Path, path: &Path, state: &History) -> Result<()> {
+fn verify_m4_bytes(tools: &Path, headers: &[u8], state: &History) -> Result<()> {
+    independent_check(tools, headers, state, "--stdin", state.image())
+}
+fn independent_check(tools:&Path,headers:&[u8],state:&History,mode:&str,image:&str)->Result<()> {
+    use std::process::Stdio;
     let mut cmd = Command::new(tools.join(format!("verify{}", env::consts::EXE_SUFFIX)));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
-    let out = cmd.arg(path).output()?;
+    let mut child = cmd
+        .arg(mode)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let sent = child.stdin.take().context("M4 stdin")?.write_all(headers);
+    let out = child.wait_with_output()?;
+    sent?;
     let text = String::from_utf8(out.stdout)?;
     let field = |n: &str| {
         text.lines()
@@ -72,7 +89,7 @@ fn verify_m4(tools: &Path, path: &Path, state: &History) -> Result<()> {
     ensure!(
         out.status.success()
             && field("VALID") == "point (receipt + context)"
-            && field("image_id") == state.image()
+            && field("image_id") == image
             && field("height") == state.height().to_string()
             && field("total_work") == state.work().to_string()
             && field("header_hash") == hex::encode(id(state.tip()))
@@ -93,6 +110,43 @@ fn load_proof(raw: &[u8], j: &[u8], elf: &[u8]) -> Result<Receipt> {
     check(&r, j, elf)?;
     Ok(r)
 }
+/// `GSZKR_FAR` names a script that has one proof made on another computer. It
+/// gets a folder with the job and leaves `receipt` in it, which is checked here
+/// like any other.
+fn far(script: &std::ffi::OsStr, elf: &[u8], input: &[u8], expected: &[u8], assumptions: &[Receipt]) -> Result<Receipt> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let dir = env::temp_dir().join(format!("gszkr-far-{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+    std::fs::create_dir(&dir)?;
+    std::fs::write(dir.join("elf"), elf)?;
+    std::fs::write(dir.join("input"), input)?;
+    std::fs::write(dir.join("expected"), expected)?;
+    for (i, a) in assumptions.iter().enumerate() {
+        std::fs::write(dir.join(format!("assumption-{i}")), bincode::serialize(a)?)?;
+    }
+    let begun = Instant::now();
+    let done = Command::new(script).arg(&dir).status()?;
+    ensure!(done.success(), "the other computer made no proof");
+    let receipt = load_proof(&read(&dir.join("receipt"), 1 << 24)?, expected, elf)?;
+    event("proved", json!({"far":true,"took_ms":begun.elapsed().as_millis() as u64}));
+    std::fs::remove_dir_all(&dir)?;
+    Ok(receipt)
+}
+/// The other side: `--far DIR R0VM PO2` makes the proof of a job.
+fn far_side(args: &[String]) -> Result<()> {
+    let [dir, r0vm, po2] = args else { anyhow::bail!("--far DIR R0VM PO2") };
+    let dir = Path::new(dir);
+    let get = |n: &str| read(&dir.join(n), 1 << 28);
+    let mut assumptions = vec![];
+    while dir.join(format!("assumption-{}", assumptions.len())).exists() {
+        assumptions.push(succinct::decode(&get(&format!("assumption-{}", assumptions.len()))?).map_err(anyhow::Error::msg)?);
+    }
+    SEGMENT_PO2.store(po2.parse()?, Relaxed);
+    let prover = risc0_zkvm::ExternalProver::new("far", r0vm);
+    let receipt = prove(&prover, &get("elf")?, &get("input")?, &get("expected")?, assumptions)?;
+    std::fs::write(dir.join("receipt.new"), bincode::serialize(&receipt)?)?;
+    std::fs::rename(dir.join("receipt.new"), dir.join("receipt"))?;
+    Ok(())
+}
 fn prove(
     prover: &dyn Prover,
     elf: &[u8],
@@ -100,26 +154,43 @@ fn prove(
     expected: &[u8],
     assumptions: Vec<Receipt>,
 ) -> Result<Receipt> {
+    if let Some(script) = env::var_os("GSZKR_FAR") {
+        return far(&script, elf, input, expected, &assumptions);
+    }
     let mut build = ExecutorEnv::builder();
     build
-        .segment_limit_po2(*SEGMENT_PO2.get().unwrap_or(&20))
+        .segment_limit_po2(SEGMENT_PO2.load(Relaxed))
         .session_limit(Some(2 * 1024 * 1024 * 1024))
         .write_slice(input);
     for proof in assumptions {
         build.add_assumption(proof);
     }
-    let info = prover.prove_with_opts(build.build()?, elf, &ProverOpts::succinct())?;
+    let begun = Instant::now();
+    let limit = node::journal::Limit::start();
+    let done = prover.prove_with_opts(build.build()?, elf, &ProverOpts::succinct());
+    let late = limit.finish();
+    let info = done.inspect_err(|_| node::journal::prover_failed()).map_err(|e| match late {
+        Some(minutes) => e.context(format!("the prover did not finish in {minutes} minutes and was stopped")),
+        None => e,
+    })?;
+    let (s, ms) = (&info.stats, begun.elapsed().as_millis() as u64);
+    node::journal::proved(s.segments as u64, s.total_cycles, ms);
+    event("proved", json!({"took_ms":ms,"segments":s.segments,"cycles":s.total_cycles,"paging_cycles":s.paging_cycles}));
     check(&info.receipt, expected, elf)?;
     Ok(info.receipt)
 }
 fn run(stage: &mut &'static str) -> Result<()> {
     let mut args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--far") {
+        *stage = "far";
+        return far_side(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "--node") {
         *stage = "node";
         // Keep headroom for Windows and the display on 12 GiB CUDA cards.
         // This affects proving memory, never the guest IDs or verifier.
         #[cfg(all(windows,feature="cuda"))]
-        let _=SEGMENT_PO2.set(19);
+        SEGMENT_PO2.store(19, Relaxed);
         if args.get(1).is_some_and(|s|s=="gui-ru" || s=="gui-en"){
             let _=UI.set(args.remove(1)=="gui-ru");
         }
@@ -201,10 +272,9 @@ fn run(stage: &mut &'static str) -> Result<()> {
         args[2] = "custom".into();
     }
 }
-fn boundary_receipt(path: &Path, state: &History, join: &[u8]) -> Result<Receipt> {
+fn boundary_receipt(raw: &[u8], state: &History, join: &[u8]) -> Result<Receipt> {
     ensure!(state.height() == CUTOVER, "wrong transition height");
-    let raw = read(path, 3 * 1024 * 1024)?;
-    let (fixed, proof) = History::open(&raw)?;
+    let (fixed, proof) = History::open(raw)?;
     ensure!(fixed.journal() == state.journal(), "different cutover state");
     load_proof(proof, &state.journal(), join)
 }
@@ -276,11 +346,11 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
         );
         risc0_zkvm::LocalProver::new("windows")
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     let prover = risc0_zkvm::ExternalProver::new("linux", tools.join(format!("r0vm-{device}")));
     step!(
         "device",
-        json!({"device":device,"count":count,"source":"peers","prover":"RISC Zero 3.1.0"})
+        json!({"device":device,"count":count,"source":"peers","prover":"RISC Zero 3.2.0"})
     );
     step!("checking", json!({}));
     let modern = mode == "custom" && !only
@@ -292,12 +362,12 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
         let batch = data(
             root,
             "batch.elf",
-            "c1b91cdc63dfe5bc7a4996203ea7d6147303801a9066d6838680c65a672b4fed",
+            "020d69ba6f42608a8a0aab890bc98e14f8f176ca1bc3df33d9f7b6abe815af00",
         )?;
         let join = data(
             root,
             "join.elf",
-            "fd34beb683b2a38b3a91bda49ec575dca0a69b545d9c34b47bed1b05ae73760b",
+            "1ca78a5530929fd543746aa6ea71cee86bc0cef48ae87562435386f7a421cc35",
         )?;
         ensure!(
             hex::encode(risc0_binfmt::compute_image_id(&join)?.as_bytes()) == DEMO_IMAGE,
@@ -305,7 +375,7 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
         );
         ensure!(
             hex::encode(risc0_binfmt::compute_image_id(&batch)?.as_bytes())
-                == "0cd51b0b486a33b4cb633b157b92838f1bfa2bb0f3a33d6efb1bea4503755639",
+                == "2525f12298b6c43e8d99cf646ed9e4d14ebdb25f3be04a3a8a5eb6716125301c",
             "batch program ID"
         );
         (batch, join, DEMO_IMAGE)
@@ -349,7 +419,7 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
             );
         }
         let (state, raw) = History::open(&v)?;
-        verify_m4(tools, &path, &state)?;
+        verify_m4_bytes(tools, &v, &state)?;
         children.push(load_proof(raw, &state.journal(), &join)?);
         (state, sha(&v))
     };
@@ -449,7 +519,8 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
             let (prefix, suffix) = frames.split_at((CUTOVER - h) as usize);
             let (input, expected) = state.batch(prefix)?;
             prove(&prover, &batch, &input, &expected, vec![])?;
-            let migrated = boundary_receipt(&root.join("data/node/base.gsz"), &state, &join)?;
+            let checkpoint = node::cutover_header(tools, &root.join("data/node/base"))?;
+            let migrated = boundary_receipt(&checkpoint, &state, &join)?;
             children.clear();
             remaining = suffix;
             if !remaining.is_empty() {
@@ -499,7 +570,7 @@ fn step_run(stage: &mut &'static str, args: &[String]) -> Result<()> {
     load_proof(proof, &parsed.journal(), &join)?;
     let path = Path::new("result.gspoint");
     File::create_new(path)?.write_all(&result)?;
-    verify_m4(tools, path, &state)?;
+    verify_m4_bytes(tools, &result, &state)?;
     if let Some(raw) = material {
         *stage = "kernels";
         kernels::make(root, &prover, &raw, &base, state.tip(), true)?;

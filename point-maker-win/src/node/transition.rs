@@ -29,7 +29,7 @@ fn full_bits(bits: &[u8], n: u64) -> Result<&[u8]> {
         .map_or(0, |i| 128 * (i + 1))])
 }
 
-fn witness(n: u64, a: &[u8], b: &[u8], old: &[u8], new: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn witness(n: u64, a: &[u8], b: &[u8], old: &[u8], new: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     for body in [a, b] {
         out.extend(u32::try_from(body.len())?.to_be_bytes());

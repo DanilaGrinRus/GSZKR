@@ -105,6 +105,51 @@ pub fn verify(container: &[u8]) -> Result<VerifiedEndpoint, VerifyError> {
     receipt::verify(journal, proof)
 }
 
+/// The program of a point that is also balanced, journal tag `GSFUL001`.
+pub const BALANCED_IMAGE: [u8; 32] = *include_bytes!("balanced.id");
+
+/// The receipt of a balanced point, without its context. Whoever goes on from
+/// the endpoint must check the context against the commitment in it, the time
+/// of the last block, and that the endpoint is on its own best chain.
+pub fn verify_balanced(receipt: &[u8]) -> Result<VerifiedEndpoint, VerifyError> {
+    unified(receipt, b"GSFUL001", BALANCED_IMAGE)
+}
+
+pub(crate) fn unified(raw: &[u8], tag: &[u8; 8], image: [u8; 32]) -> Result<VerifiedEndpoint, VerifyError> {
+    if raw.len() > receipt::MAX_RECEIPT_BYTES {
+        return Err(VerifyError::Size);
+    }
+    let r = succinct::decode(raw).map_err(|_| VerifyError::Encoding)?;
+    let j = &r.journal.bytes;
+    if j.len() != 441 || &j[..8] != tag {
+        return Err(VerifyError::Journal);
+    }
+    if j[8..40] != image {
+        return Err(VerifyError::Image);
+    }
+    succinct::verify(&r, image).map_err(|_| VerifyError::Proof)?;
+    let endpoint = VerifiedEndpoint {
+        authenticated: j[40..152].try_into().expect("endpoint fields"),
+    };
+    if !above_known_block(endpoint.height(), &endpoint.header_hash(), endpoint.total_work()) {
+        return Err(VerifyError::Endpoint);
+    }
+    Ok(endpoint)
+}
+
+/// The programs name no block, so a private chain that follows the rules also
+/// has receipts. This floor makes such a chain as costly as the real one up to
+/// Mainnet block 4,149,868. It does not prove descent from that block: a wallet
+/// must still compare the endpoint and its work with its own best chain.
+fn above_known_block(height: u64, hash: &[u8], work: u64) -> bool {
+    const HEIGHT: u64 = 4_149_868;
+    const WORK: u64 = 2_380_867_795_415_769;
+    if height == HEIGHT {
+        return work == WORK && hash == include_bytes!("known-block.id");
+    }
+    height > HEIGHT && work > WORK
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

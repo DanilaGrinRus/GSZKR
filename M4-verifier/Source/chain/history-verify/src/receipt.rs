@@ -9,12 +9,9 @@ pub(super) const MAX_RECEIPT_BYTES: usize = 2 * 1024 * 1024;
 
 // From the HF1 launch kit. These values are pinned in the CPU verifier and
 // never supplied by the file, the endpoint server or a local configuration.
-pub(super) const CUTOVER_IMAGE: [u8; 32] = [28, 153, 226, 210, 149, 119, 225, 27, 36, 213, 185, 83, 121, 6, 138, 57, 187, 190, 237, 125, 107, 92, 12, 159, 185, 1, 62, 61, 84, 205, 29, 167];
+pub(super) const CUTOVER_IMAGE: [u8; 32] = [113, 155, 149, 191, 45, 186, 131, 127, 236, 42, 3, 132, 248, 33, 224, 57, 79, 104, 219, 28, 168, 175, 149, 247, 152, 211, 202, 125, 21, 238, 127, 68];
 pub(super) const CUTOVER: u64 = 4_149_868;
-pub(super) const RECURSIVE_IMAGE: [u8; 32] = [
-    0x8a, 0x6b, 0x79, 0x79, 0xc2, 0xd2, 0x6e, 0x89, 0x1a, 0x41, 0xc7, 0xfe, 0xd2, 0x54, 0xe5, 0x78,
-    0x5f, 0x64, 0x21, 0xe2, 0x1c, 0x40, 0x64, 0x96, 0x26, 0x6e, 0x7b, 0x4e, 0x7c, 0x27, 0x7c, 0xf7,
-];
+pub(super) const RECURSIVE_IMAGE: [u8; 32] = [107, 159, 78, 66, 175, 144, 176, 98, 102, 21, 87, 236, 128, 148, 120, 174, 0, 244, 151, 44, 126, 49, 232, 3, 117, 99, 191, 187, 123, 206, 212, 85];
 const MAINNET_GENESIS: [u8; ENDPOINT_LEN] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0xad, 0xad, 0x0a, 0xec, 0x27, 0x79, 0x7b,
     0x48, 0x84, 0x0a, 0xa9, 0xe0, 0x04, 0x72, 0x01, 0x5c, 0x21, 0xba, 0xea, 0x11, 0x8c, 0xe7, 0xa2,

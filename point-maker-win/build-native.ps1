@@ -7,6 +7,7 @@ param(
   [Parameter(Mandatory=$true)][string]$NodeData,
   [string]$Target=(Join-Path $PSScriptRoot "build\cargo")
 )
+throw 'GSZKR 0.4.9 is a local proof rebuild. Release packaging is locked until fresh 3.2.0 Mainnet receipts, prefixes, demo assets and Point Check are pinned.'
 $ErrorActionPreference="Stop"
 $BuildDir=[IO.Path]::GetFullPath($BuildDir)
 $Target=[IO.Path]::GetFullPath($Target)
@@ -16,7 +17,7 @@ $CrtDir=[IO.Path]::GetFullPath($CrtDir)
 $runtime=Join-Path $BuildDir 'runtime'
 $data=Join-Path $BuildDir 'data'
 New-Item -ItemType Directory -Force -Path $runtime,$data | Out-Null
-foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.9.md','TEST-0.4.9-RU.md','NODE-INPUTS-0.4.9.md','ESTIMATES-0.4.4.md','TEST-0.4.4-RU.md','estimate_044.py') {
+foreach ($guide in 'VERIFY.html','START.txt','GUIDE-0.4.8.md','TEST-0.4.8-RU.md','NODE-INPUTS-0.4.8.md','ESTIMATES-0.4.4.md','TEST-0.4.4-RU.md','estimate_044.py') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $guide) -Destination $BuildDir
 }
 foreach ($file in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){

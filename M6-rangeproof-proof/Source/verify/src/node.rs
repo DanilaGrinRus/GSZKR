@@ -15,15 +15,9 @@ use blake2::{digest::consts::U32, Blake2b, Digest};
 use std::fmt;
 
 /// Image ID of the join program this build accepts.
-pub const JOIN_IMAGE: [u8; 32] = [
-    52, 6, 204, 155, 146, 171, 73, 50, 188, 48, 181, 225, 246, 167, 180, 116, 193, 62, 50, 10, 136,
-    161, 149, 75, 238, 61, 33, 133, 181, 106, 201, 14,
-];
+pub const JOIN_IMAGE: [u8; 32] = [229, 215, 215, 166, 4, 110, 11, 135, 232, 106, 128, 119, 133, 245, 154, 166, 46, 203, 143, 19, 156, 126, 164, 185, 1, 164, 9, 83, 136, 34, 243, 218];
 
-pub const TRANSITION_IMAGE: [u8; 32] = [
-    223, 111, 37, 107, 71, 81, 150, 170, 240, 187, 77, 55, 253, 12, 121, 74, 106, 247, 151, 159,
-    158, 165, 224, 41, 160, 200, 234, 230, 223, 221, 22, 143,
-];
+pub const TRANSITION_IMAGE: [u8; 32] = [124, 223, 43, 79, 102, 114, 164, 90, 134, 115, 144, 134, 110, 3, 113, 11, 207, 72, 65, 24, 119, 169, 179, 255, 185, 122, 71, 123, 133, 189, 90, 195];
 const STATE: usize = 144;
 const JOURNAL: usize = 8 + 32 + 2 * STATE;
 const MAX_RECEIPT: usize = 2 * 1024 * 1024;
@@ -284,6 +278,15 @@ impl<'a> Reader<'a> {
 // rangeproof-core::State::body retains *complete* chunks only up to the
 // last nonempty one, then a deferred count and a zero-padded partial chunk.
 // Reconstruct them from the bitmap rather than trusting the state digest.
+/// Only for the parent module after authenticating a unified receipt.
+/// This checks the public continuation data, without issuing a verified point.
+#[allow(dead_code)]
+pub(super) fn check_continuation(state: &[u8;STATE], body:&[u8], bits:&[u8])->Result<(),VerifyError>{
+    let outputs=VerifiedOutputs(*state);
+    if outputs.leaves()==0 || bits.len()>MAX_BITMAP { return Err(VerifyError::Format); }
+    check_parts(&outputs,body,bits)
+}
+
 fn check_parts(state: &VerifiedOutputs, body: &[u8], bitmap: &[u8]) -> Result<(), VerifyError> {
     let leaves = state.leaves();
     if leaves > 8 * MAX_BITMAP as u64

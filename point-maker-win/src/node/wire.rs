@@ -10,8 +10,8 @@ use std::{
     thread,
     time::Duration,
 };
-const MAGIC: &[u8] = b"GSZK\x01\x01";
-const V2: &[u8] = b"GSZK\x02\x01";
+const MAGIC: &[u8] = b"GSZK\x01\x02";
+const V2: &[u8] = b"GSZK\x02\x02";
 const WCN: u8 = 0x51;
 const REQUEST: Duration = Duration::from_secs(2);
 const SEND: Duration = Duration::from_secs(20);
@@ -319,7 +319,7 @@ pub(super) fn download(
         ensure!(pair == id, "offer changed during download");
     }
     let mut files = vec![];
-    for (kind, ext) in [(3, "gsz"), (5, "gskpoint"), (6, "gsrpoint"), (WCN, "gsk51")] {
+    for kind in [3, 5, 6, WCN] {
         let frame = request(magic, addr, kind, pair, LIMIT + 79, deadline)?;
         let start = if kind == 3 || kind == 5 { 7 } else { 43 };
         ensure!(
@@ -338,40 +338,20 @@ pub(super) fn download(
                 && part(bytes) == meta,
             "invalid part"
         );
-        files.push((ext, bytes.to_vec()));
+        files.push(bytes.to_vec());
     }
-    let stage = out.with_file_name(format!(
-        ".gszkr-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    fs::create_dir(&stage)?;
-    let stem = stage.join(format!("GrinSight-Mainnet-{height}"));
-    let result = (|| -> Result<()> {
-        for (ext, bytes) in &files {
-            let mut file = File::create_new(stem.with_extension(ext))?;
-            file.write_all(bytes)?;
-            file.sync_all()?;
-        }
-        let verified = Offer::new(Points::open(&stem, tools)?, magic);
-        ensure!(
-            !legacy || verified.point.ranges.starts_with(b"GRINRPT1"),
-            "unexpected v2 receipt"
-        );
-        ensure!(verified.catalog == cat, "catalog mismatch");
-        ensure!(!out.try_exists()?, "destination already exists");
-        fs::rename(&stage, out)?;
+    let [headers, kernels, ranges, wcn]: [Vec<u8>; 4] =
+        files.try_into().map_err(|_| anyhow::anyhow!("incomplete download"))?;
+    let verified = Offer::new(Points::validate(tools, headers, kernels, ranges, wcn)?, magic);
+    ensure!(
+        !legacy || verified.point.ranges.starts_with(b"GRINRPT1"),
+        "unexpected v2 receipt"
+    );
+    ensure!(verified.catalog == cat, "catalog mismatch");
+    gszkr_point_file::directory(out, |stage| {
+        verified.point.write_file(&stage.join(format!("GrinSight-Mainnet-{height}.gszkr")))?;
         Ok(())
-    })();
-    if result.is_err() {
-        for (ext, _) in files {
-            let _ = fs::remove_file(stem.with_extension(ext));
-        }
-        let _ = fs::remove_dir(stage);
-    }
-    result?;
+    })?;
     event(
         "received",
         json!({"height":height,"peer":addr.to_string(),"folder":out}),

@@ -17,7 +17,6 @@
 //! tests compare the two on every file `vectors/chain-*`.
 use crate::{verify_all, COMMITMENT, PROOF};
 use alloc::vec::Vec;
-use blake2::{digest::consts::U32, Blake2b, Digest};
 
 /// Bits in a chunk of Grin's bitmap accumulator.
 const CHUNK_BITS: u64 = 1024;
@@ -36,13 +35,7 @@ const PRUNED: usize = 2 + 32 + 32;
 
 pub type Hash = [u8; 32];
 
-fn hash(parts: &[&[u8]]) -> Hash {
-    let mut hasher = Blake2b::<U32>::new();
-    for part in parts {
-        hasher.update(part);
-    }
-    hasher.finalize().into()
-}
+use crate::b2::{self, hash};
 
 /// MMR nodes in a tree of that many leaves.
 fn nodes(leaves: u64) -> u64 {
@@ -66,7 +59,7 @@ impl Mmr {
         while pending & 1 == 1 {
             position += 1;
             let left = self.peaks.pop()?;
-            node = hash(&[&position.to_be_bytes(), &left, &node]);
+            node = b2::parent(position, &left, &node);
             pending >>= 1;
         }
         self.peaks.push(node);
@@ -76,12 +69,9 @@ impl Mmr {
 
     fn push_leaf(&mut self, parts: &[&[u8]]) -> Option<()> {
         let position = nodes(self.leaves).to_be_bytes();
-        let mut hasher = Blake2b::<U32>::new();
-        hasher.update(position);
-        for part in parts {
-            hasher.update(part);
-        }
-        self.push_subtree(0, hasher.finalize().into())
+        let mut all: [&[u8]; 3] = [&position, &[], &[]];
+        all[1..=parts.len()].copy_from_slice(parts);
+        self.push_subtree(0, hash(&all))
     }
 
     fn root(&self) -> Hash {

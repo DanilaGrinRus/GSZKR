@@ -17,6 +17,8 @@ use std::{error::Error, fmt};
 const POINT_MAGIC: &[u8; 8] = b"GRINPT1\0";
 const CONTEXT_MAGIC: &[u8; 8] = b"GRINCTX1";
 const CONTEXT_HEADERS: usize = 62;
+pub const UNIFIED_IMAGE: [u8; 32] = *include_bytes!("unified.id");
+pub use crate::BALANCED_IMAGE;
 const MAX_PEAKS: usize = 64;
 const CONTEXT_DOMAIN: &[u8] = b"GRIN history checkpoint v1";
 const MAX_CONTEXT_BYTES: usize = 10 + 32 * MAX_PEAKS + CONTEXT_HEADERS * (2 + MAX_HEADER_LEN);
@@ -27,6 +29,8 @@ pub enum PointError {
     Format,
     Proof(VerifyError),
     Context,
+    /// Too little work, or another block at a known height.
+    Chain,
     Future,
     Consensus(GenesisError),
 }
@@ -37,6 +41,7 @@ impl fmt::Display for PointError {
             Self::Format => out.write_str("invalid GPU point format"),
             Self::Proof(error) => write!(out, "GPU point receipt: {error}"),
             Self::Context => out.write_str("resume context does not match the verified receipt"),
+            Self::Chain => out.write_str("the point does not reach the known Mainnet work"),
             Self::Future => out.write_str("the last block is dated in the future"),
             Self::Consensus(error) => {
                 write!(out, "resume context fails consensus checks: {error:?}")
@@ -184,6 +189,50 @@ impl VerifiedPoint {
         Ok(Self { endpoint, verifier })
     }
 
+    /// `open_unified` with the clock check of `open_at`.
+    pub fn open_unified_at(bytes: &[u8], now: u64) -> Result<Self, PointError> {
+        let point = Self::open_unified(bytes)?;
+        Net::Main.enter();
+        if ahead_of(point.tip(), now) {
+            return Err(PointError::Future);
+        }
+        Ok(point)
+    }
+
+    /// A separate, explicitly selected input. Never treat a legacy point as a
+    /// unified receipt or infer a trust anchor from the supplied journal.
+    pub fn open_unified(bytes: &[u8]) -> Result<Self, PointError> {
+        Self::open_as(bytes, b"GSALL001", UNIFIED_IMAGE)
+    }
+
+    /// A point that is also balanced. Never accepts one that is not.
+    pub fn open_balanced(bytes: &[u8]) -> Result<Self, PointError> {
+        Self::open_as(bytes, b"GSFUL001", BALANCED_IMAGE)
+    }
+
+    /// `open_balanced` with the clock check of `open_at`.
+    pub fn open_balanced_at(bytes: &[u8], now: u64) -> Result<Self, PointError> {
+        let point = Self::open_balanced(bytes)?;
+        Net::Main.enter();
+        if ahead_of(point.tip(), now) {
+            return Err(PointError::Future);
+        }
+        Ok(point)
+    }
+
+    fn open_as(mut bytes: &[u8], tag: &[u8; 8], image: [u8; 32]) -> Result<Self, PointError> {
+        if bytes.len() > MAX_POINT_BYTES {
+            return Err(PointError::Format);
+        }
+        let n = u32::from_be_bytes(take(&mut bytes, 4)?.try_into().unwrap()) as usize;
+        let endpoint = crate::unified(take(&mut bytes, n)?, tag, image).map_err(|e| match e {
+            VerifyError::Proof => PointError::Proof(e),
+            VerifyError::Endpoint => PointError::Chain,
+            _ => PointError::Format,
+        })?;
+        let verifier = read_context(bytes, &endpoint)?;
+        Ok(Self { endpoint, verifier })
+    }
     pub fn endpoint(&self) -> &VerifiedEndpoint {
         &self.endpoint
     }
@@ -202,5 +251,46 @@ impl VerifiedPoint {
         self.verifier
             .push(&header, now)
             .map_err(PointError::Consensus)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn work_floor() {
+    let (h, w, id) = (4_149_868, 2_380_867_795_415_769, *include_bytes!("known-block.id"));
+    use crate::above_known_block;
+    assert!(above_known_block(h, &id, w));
+    assert!(!above_known_block(h, &[0; 32], w));
+    assert!(!above_known_block(h, &id, w + 1));
+    assert!(!above_known_block(h - 1, &id, w + 1));
+    assert!(!above_known_block(h + 1, &id, w));
+    assert!(above_known_block(h + 1, &[0; 32], w + 1));
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires GSZKR_QA archive transition fixtures"]
+fn conditional_context_and_production_separation() {
+    let qa = std::path::PathBuf::from(std::env::var_os("GSZKR_QA").unwrap());
+    let id: [u8; 32] = *include_bytes!("../../../../../pilot049/unified/lab_seal.pin");
+    assert_ne!(id, UNIFIED_IMAGE);
+    for (tag, height) in [("a", 4149902), ("b", 4149904)] {
+        let input = std::fs::read(qa.join(format!("{tag}-m4.input"))).unwrap();
+        assert!(VerifiedPoint::open_unified(&input).is_err());
+        let mut bytes = input.as_slice();
+        let n = u32::from_be_bytes(take(&mut bytes, 4).unwrap().try_into().unwrap()) as usize;
+        let r = crate::succinct::decode(take(&mut bytes, n).unwrap()).unwrap();
+        r.verify(id).unwrap();
+        assert!(r.verify(UNIFIED_IMAGE).is_err());
+        let j = &r.journal.bytes;
+        assert_eq!(&j[..8], b"GSLAB901");
+        assert_eq!(j[8..40], id);
+        let endpoint = VerifiedEndpoint {
+            authenticated: j[40..152].try_into().unwrap(),
+        };
+        assert_eq!(endpoint.height(), height);
+        let v = read_context(bytes, &endpoint).unwrap();
+        assert_eq!(v.tip().height, height);
+        assert!(read_context(&bytes[..bytes.len() - 1], &endpoint).is_err());
     }
 }

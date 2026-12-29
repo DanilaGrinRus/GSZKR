@@ -1,10 +1,9 @@
 //! Historical Grin Mainnet cycle verifiers for the experimental guest.
 //! The caller checks each header version, difficulty and height.
 
-use blake2::{digest::consts::U32, Blake2b, Digest};
 
 #[allow(dead_code)]
-#[path = "../../../vendor/grin/core/src/pow/siphash.rs"]
+#[path = "sip.rs"]
 mod grin_siphash;
 use grin_siphash::siphash_block;
 
@@ -78,7 +77,7 @@ impl CycleContext {
 }
 
 fn siphash_keys(pre_pow: &[u8]) -> [u64; 4] {
-    let hash = Blake2b::<U32>::digest(pre_pow);
+    let hash = crate::b2::hash(&[pre_pow]);
     core::array::from_fn(|i| u64::from_le_bytes(hash[i * 8..(i + 1) * 8].try_into().unwrap()))
 }
 

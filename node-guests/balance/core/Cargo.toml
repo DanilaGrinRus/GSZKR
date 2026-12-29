@@ -1,0 +1,16 @@
+[package]
+name = "gszkr-balance-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Sum of all unspent Grin outputs along the output MMR, and the balance of a point"
+
+[dependencies]
+# "ecdsa" is not used: the accelerated k256 of RISC Zero does not build without it.
+k256 = { version = "=0.13.4", default-features = false, features = ["arithmetic", "expose-field", "alloc", "ecdsa"] }
+
+[target.'cfg(target_os = "zkvm")'.dependencies]
+risc0-bigint2 = { version = "=1.4.14", features = ["unstable"] }
+
+[dev-dependencies]
+blake2 = { version = "=0.10.6", default-features = false }

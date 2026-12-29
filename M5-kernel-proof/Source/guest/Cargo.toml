@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 grin-kernel-core = { path = "../kernel-core" }
-risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std"] }
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std"] }
 
 # The accelerated k256 and sha2 of RISC Zero are switched on by build.sh
 # (cargo --config patch...), so that the same sources also build without them.

@@ -1,0 +1,798 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index e43e8428..00e4f369 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -57,3 +57,5 @@ grin_store = { path = "./store", version = "5.5.2" }
+ [features]
+ # Start the header chain from a ZK history point (grin-rfcs#96); see doc/history_point.md.
+ history-point = ["grin_servers/history-point"]
++# Also build the point file named by GRIN_HISTORY_POINT into the node.
++embedded-point = ["grin_servers/embedded-point"]
+diff --git a/chain/Cargo.toml b/chain/Cargo.toml
+index 0112f232..e4343a23 100644
+--- a/chain/Cargo.toml
++++ b/chain/Cargo.toml
+@@ -35,10 +35,14 @@ risc0-circuit-keccak = { version = "=4.2.0", default-features = false, optional
+ risc0-circuit-recursion = { version = "=4.2.0", default-features = false, optional = true }
+ risc0-circuit-rv32im = { version = "=4.2.0", default-features = false, optional = true }
+ blake2 = { package = "blake2-rfc", version = "0.2", optional = true }
++flate2 = { version = "1", optional = true }
++sha2 = { version = "0.9", optional = true }
+ grin-history-verify = { git = "https://github.com/DanilaGrinRus/GSZKR", default-features = false, optional = true }
+ 
+ [features]
+-history-point = ["dep:grin-history-verify", "dep:blake2",
++# Build a point into the node: GRIN_HISTORY_POINT=/path/base.gszkr cargo build ...
++embedded-point = ["history-point"]
++history-point = ["dep:grin-history-verify", "dep:blake2", "dep:flate2", "dep:sha2",
+     "dep:risc0-circuit-keccak", "dep:risc0-circuit-recursion", "dep:risc0-circuit-rv32im"]
+ 
+ [dev-dependencies]
+diff --git a/chain/src/chain.rs b/chain/src/chain.rs
+index e8bc556d..8207ea75 100644
+--- a/chain/src/chain.rs
++++ b/chain/src/chain.rs
+@@ -1066,6 +1066,14 @@ impl Chain {
+ 		self.get_header_by_height(txhashset_height)
+ 	}
+ 
++	/// Peers hand out the state of a block two days back. A node that started
++	/// from a younger history point holds no header for that block yet, and
++	/// needs none: the state of a block after the point follows. Returns how
++	/// many more blocks that takes, or `None` when state sync can go on.
++	pub fn state_sync_wait(&self) -> Result<Option<u64>, Error> {
++		Ok(blocks_to_wait(self.header_head()?.height, self.header_floor))
++	}
++
+ 	// Special handling to make sure the whole kernel set matches each of its
+ 	// roots in each block header, without truncation. We go back header by
+ 	// header, rewind and check each root. This fixes a potential weakness in
+@@ -1757,6 +1765,29 @@ impl Chain {
+ 	}
+ }
+ 
++fn blocks_to_wait(head: u64, floor: u64) -> Option<u64> {
++	let threshold = global::state_sync_threshold() as u64;
++	let interval = global::txhashset_archive_interval();
++	let archive = head.saturating_sub(threshold) / interval * interval;
++	if floor == 0 || archive >= floor {
++		return None;
++	}
++	Some((floor.div_ceil(interval) * interval + threshold).saturating_sub(head))
++}
++
++#[test]
++fn state_sync_waits_for_a_snapshot_above_the_point() {
++	global::set_local_chain_type(global::ChainTypes::Mainnet);
++	// The first header held and the first snapshot above it.
++	let (floor, snapshot) = (4_169_640, 4_170_240);
++	assert_eq!(blocks_to_wait(4_170_449, floor), Some(2_671));
++	assert_eq!(blocks_to_wait(snapshot + 2_879, floor), Some(1));
++	assert_eq!(blocks_to_wait(snapshot + 2_880, floor), None);
++	assert_eq!(blocks_to_wait(snapshot + 2_880, snapshot), None);
++	// A node that started from genesis never waits.
++	assert_eq!(blocks_to_wait(10, 0), None);
++}
++
+ fn setup_head(
+ 	genesis: &Block,
+ 	store: &store::ChainStore,
+diff --git a/chain/src/history_point.rs b/chain/src/history_point.rs
+index 426b75a4..130d1763 100644
+--- a/chain/src/history_point.rs
++++ b/chain/src/history_point.rs
+@@ -229,6 +229,152 @@ pub fn open(
+ 	))
+ }
+ 
++/// The point built into this node, if any. It is Mainnet's and it is verified
++/// like a file: being built in only saves the user from finding one.
++pub fn embedded() -> Option<&'static [u8]> {
++	#[cfg(feature = "embedded-point")]
++	return Some(include_bytes!(env!("GRIN_HISTORY_POINT")));
++	#[cfg(not(feature = "embedded-point"))]
++	None
++}
++
++/// The program that a balanced point must come from.
++#[cfg(feature = "history-point")]
++pub use grin_history_verify::BALANCED_IMAGE;
++
++#[cfg(feature = "history-point")]
++fn bad(what: &str) -> Error {
++	Error::Other(format!("history point: {}", what))
++}
++
++#[cfg(feature = "history-point")]
++fn take<'a>(bytes: &mut &'a [u8], size: usize) -> Result<&'a [u8], Error> {
++	if bytes.len() < size {
++		return Err(bad("the file is cut short"));
++	}
++	let (value, rest) = bytes.split_at(size);
++	*bytes = rest;
++	Ok(value)
++}
++
++#[cfg(feature = "history-point")]
++fn take_length(bytes: &mut &[u8]) -> Result<usize, Error> {
++	let mut length = [0u8; 4];
++	length.copy_from_slice(take(bytes, 4)?);
++	Ok(u32::from_be_bytes(length) as usize)
++}
++
++/// The one-file point `base.gszkr`: framing only, nothing in it is trusted.
++#[cfg(feature = "history-point")]
++pub mod file {
++	use super::{bad, take, take_length, Error};
++	use flate2::{Decompress, FlushDecompress, Status};
++	use sha2::{Digest, Sha256};
++
++	const MAGIC: &[u8; 8] = b"GSZKR001";
++	/// Unified profile, Mainnet, receipts of RISC Zero 3.2.0, zlib.
++	const KIND: [u8; 4] = [3, 1, 1, 1];
++	const SECTION: usize = 3 * 1024 * 1024;
++	/// Longest file that is read or served.
++	pub const MAX: usize = SECTION;
++
++	/// Whether this is a one-file point at all.
++	pub fn is_one(bytes: &[u8]) -> bool {
++		bytes.starts_with(MAGIC)
++	}
++
++	/// SHA-256 of a file, as sent along with it.
++	pub fn digest(bytes: &[u8]) -> [u8; 32] {
++		let mut sum = [0u8; 32];
++		sum.copy_from_slice(&Sha256::digest(bytes));
++		sum
++	}
++
++	/// magic 8 | kind 4 | three lengths u32 | zlib of the sections | SHA-256
++	pub fn sections(bytes: &[u8]) -> Result<[Vec<u8>; 3], Error> {
++		if bytes.len() > MAX || bytes.len() < 32 {
++			return Err(bad("wrong file size"));
++		}
++		let (data, sum) = bytes.split_at(bytes.len() - 32);
++		if digest(data)[..] != *sum {
++			return Err(bad("the file is damaged"));
++		}
++		let mut rest = data;
++		if take(&mut rest, 8)? != MAGIC || take(&mut rest, 4)? != KIND {
++			return Err(bad("not a unified Mainnet point for RISC Zero 3.2.0"));
++		}
++		let mut sizes = [0usize; 3];
++		for size in sizes.iter_mut() {
++			*size = take_length(&mut rest)?;
++			if *size == 0 || *size > SECTION {
++				return Err(bad("wrong section length"));
++			}
++		}
++		// One spare byte shows a stream that is longer than it says.
++		let total: usize = sizes.iter().sum();
++		let mut out = vec![0u8; total + 1];
++		let mut zip = Decompress::new(true);
++		let status = zip
++			.decompress(rest, &mut out, FlushDecompress::Finish)
++			.map_err(|_| bad("the file does not unpack"))?;
++		if status != Status::StreamEnd
++			|| zip.total_in() != rest.len() as u64
++			|| zip.total_out() != total as u64
++		{
++			return Err(bad("the file does not unpack to its lengths"));
++		}
++		out.truncate(total);
++		let third = out.split_off(sizes[0] + sizes[1]);
++		let second = out.split_off(sizes[0]);
++		Ok([out, second, third])
++	}
++
++	#[cfg(test)]
++	mod tests {
++		use super::*;
++		use std::io::Write;
++
++		fn pack(kind: [u8; 4], sizes: [u32; 3], body: &[u8]) -> Vec<u8> {
++			let mut out = MAGIC.to_vec();
++			out.extend(kind);
++			sizes.iter().for_each(|n| out.extend(n.to_be_bytes()));
++			let mut zip = flate2::write::ZlibEncoder::new(out, flate2::Compression::fast());
++			zip.write_all(body).unwrap();
++			seal(zip.finish().unwrap())
++		}
++		fn seal(mut out: Vec<u8>) -> Vec<u8> {
++			let sum = digest(&out);
++			out.extend(sum);
++			out
++		}
++
++		#[test]
++		fn only_the_exact_framing_is_read() {
++			let good = pack(KIND, [3, 2, 1], b"aaabbc");
++			let parts = sections(&good).unwrap();
++			assert_eq!(parts, [b"aaa".to_vec(), b"bb".to_vec(), b"c".to_vec()]);
++			for n in 0..good.len() {
++				assert!(sections(&good[..n]).is_err());
++				let mut damaged = good.clone();
++				damaged[n] ^= 1;
++				assert!(sections(&damaged).is_err(), "byte {}", n);
++			}
++			for at in 0..4 {
++				let mut kind = KIND;
++				kind[at] ^= 1;
++				assert!(sections(&pack(kind, [3, 2, 1], b"aaabbc")).is_err());
++			}
++			for sizes in [[3, 2, 2], [3, 2, 0], [2, 2, 1], [u32::MAX, 2, 1]] {
++				assert!(sections(&pack(KIND, sizes, b"aaabbc")).is_err());
++			}
++			let mut longer = good[..good.len() - 32].to_vec();
++			longer.push(0);
++			assert!(sections(&seal(longer)).is_err());
++			assert!(sections(&vec![0; MAX + 1]).is_err());
++		}
++	}
++}
++
+ /// Verify a point file and return what the node needs from it.
+ #[cfg(feature = "history-point")]
+ pub fn open(
+@@ -236,20 +382,15 @@ pub fn open(
+ 	genesis: &BlockHeader,
+ 	pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
+ ) -> Result<HistoryPoint, Error> {
+-	use crate::core::core::hash::Hashed;
+-	use crate::core::ser::{self, ProtocolVersion};
+-	use blake2::blake2b::Blake2b;
+-
+-	fn bad(what: &str) -> Error {
+-		Error::Other(format!("history point: {}", what))
+-	}
+-	fn take<'a>(bytes: &mut &'a [u8], size: usize) -> Result<&'a [u8], Error> {
+-		if bytes.len() < size {
+-			return Err(bad("the file is cut short"));
+-		}
+-		let (value, rest) = bytes.split_at(size);
+-		*bytes = rest;
+-		Ok(value)
++	let unproved = |e| bad(&format!("the receipt does not verify: {}", e));
++	if file::is_one(bytes) {
++		// receipt | length u32, context, kernel peaks | outputs. The node goes
++		// on from the headers only and takes nothing else from the file.
++		let [receipt, continuation, _outputs] = file::sections(bytes)?;
++		let endpoint = grin_history_verify::verify_balanced(&receipt).map_err(unproved)?;
++		let mut rest = &continuation[..];
++		let length = take_length(&mut rest)?;
++		return resume(take(&mut rest, length)?, endpoint, genesis, pow_verifier);
+ 	}
+ 
+ 	// GRINPT1\0 | length u32 | receipt container | context
+@@ -257,18 +398,29 @@ pub fn open(
+ 	if take(&mut rest, 8)? != b"GRINPT1\0" {
+ 		return Err(bad("not a point file"));
+ 	}
+-	let mut length = [0u8; 4];
+-	length.copy_from_slice(take(&mut rest, 4)?);
+-	let container = take(&mut rest, u32::from_be_bytes(length) as usize)?;
++	let length = take_length(&mut rest)?;
++	let container = take(&mut rest, length)?;
+ 
+ 	// 1. The receipt: pinned image, pinned genesis, succinct proof.
+-	let endpoint = grin_history_verify::verify(container)
+-		.map_err(|e| bad(&format!("the receipt does not verify: {}", e)))?;
+-
+-	// 2. The context: GRINCTX1 | peaks u8 | headers u8 | peaks | [length u16 | header]
++	let endpoint = grin_history_verify::verify(container).map_err(unproved)?;
+ 	if take(&mut rest, 8)? != b"GRINCTX1" {
+ 		return Err(bad("no context"));
+ 	}
++	resume(rest, endpoint, genesis, pow_verifier)
++}
++
++/// 2. The context: peaks u8 | headers u8 | peaks | [length u16 | header]
++#[cfg(feature = "history-point")]
++fn resume(
++	mut rest: &[u8],
++	endpoint: grin_history_verify::VerifiedEndpoint,
++	genesis: &BlockHeader,
++	pow_verifier: fn(&BlockHeader) -> Result<(), pow::Error>,
++) -> Result<HistoryPoint, Error> {
++	use crate::core::core::hash::Hashed;
++	use crate::core::ser::{self, ProtocolVersion};
++	use blake2::blake2b::Blake2b;
++
+ 	let counts = take(&mut rest, 2)?;
+ 	let (peak_count, header_count) = (counts[0] as usize, counts[1] as usize);
+ 	let size = endpoint.height().saturating_add(1);
+diff --git a/servers/Cargo.toml b/servers/Cargo.toml
+index 9d7e4b29..bc5361d4 100644
+--- a/servers/Cargo.toml
++++ b/servers/Cargo.toml
+@@ -37,3 +37,4 @@ grin_util = { path = "../util", version = "5.5.2" }
+ 
+ [features]
+ history-point = ["grin_chain/history-point"]
++embedded-point = ["history-point", "grin_chain/embedded-point"]
+diff --git a/servers/src/common/types.rs b/servers/src/common/types.rs
+index 824f99c3..40081417 100644
+--- a/servers/src/common/types.rs
++++ b/servers/src/common/types.rs
+@@ -173,6 +173,12 @@ pub struct ServerConfig {
+ 	#[serde(default)]
+ 	pub history_point: Option<String>,
+ 
++	/// Address on which wallets can fetch that point, such as
++	/// "127.0.0.1:3425". Not set: the point is not served. The file is
++	/// verified first, and only a balanced one-file point can be served.
++	#[serde(default)]
++	pub history_point_listen: Option<String>,
++
+ 	/// Whether to skip the sync timeout on startup
+ 	/// (To assist testing on solo chains)
+ 	pub skip_sync_wait: Option<bool>,
+@@ -227,6 +233,7 @@ impl Default for ServerConfig {
+ 			future_time_limit: default_future_time_limit(),
+ 			archive_mode: Some(false),
+ 			history_point: None,
++			history_point_listen: None,
+ 			chain_validation_mode: ChainValidationMode::default(),
+ 			pool_config: pool::PoolConfig::default(),
+ 			skip_sync_wait: Some(false),
+diff --git a/servers/src/grin.rs b/servers/src/grin.rs
+index ac6a70fd..f8b2da12 100644
+--- a/servers/src/grin.rs
++++ b/servers/src/grin.rs
+@@ -15,6 +15,8 @@
+ //! Grin P2P / API server
+ 
+ pub mod dandelion_monitor;
++#[cfg(feature = "history-point")]
++mod point_server;
+ pub mod seed;
+ pub mod server;
+ pub mod sync;
+diff --git a/servers/src/grin/point_server.rs b/servers/src/grin/point_server.rs
+new file mode 100644
+index 00000000..84d57e8e
+--- /dev/null
++++ b/servers/src/grin/point_server.rs
+@@ -0,0 +1,304 @@
++// Copyright 2026 The Grin Developers
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//! Hands this node's ZK history point to wallets: GSZKR version 3.
++//!
++//! One connection, one request, one answer. The node offers exactly one file,
++//! the balanced point it has verified itself, and never reads a path or a name
++//! from the network. The receiver trusts nothing here: it verifies the receipt
++//! and compares the endpoint with its own best chain.
++//!
++//! request: `GSZK` 03 01 07
++//! answer:  `GSZK` 03 01 87 | program 32 | height u64 | block hash 32 |
++//!          total work u64 | length u32 | SHA-256 of the file 32 | file
++//!
++//! Anything else is answered by closing the connection. It is off unless
++//! `history_point_listen` is set, and it is separate from the P2P port.
++
++use crate::chain::history_point::{self, file, BALANCED_IMAGE};
++use crate::common::types::Error;
++use crate::core::core::hash::{Hash, Hashed};
++use crate::core::core::BlockHeader;
++use crate::core::pow;
++use std::io::{self, Read, Write};
++use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
++use std::sync::{Arc, Mutex};
++use std::thread;
++use std::time::{Duration, Instant};
++
++const REQUEST: &[u8; 7] = b"GSZK\x03\x01\x07";
++const ANSWER: &[u8; 7] = b"GSZK\x03\x01\x87";
++const ASK: Duration = Duration::from_secs(2);
++const SEND: Duration = Duration::from_secs(20);
++const POLL: Duration = Duration::from_millis(50);
++const CLIENTS: usize = 8;
++const CLIENTS_PER_ADDRESS: usize = 2;
++
++/// The verified point, ready to send.
++pub struct Offer {
++	/// Height of the last proven block.
++	pub height: u64,
++	/// Hash of the last proven block.
++	pub hash: Hash,
++	answer: Vec<u8>,
++}
++
++impl Offer {
++	/// Verifies the file, whether or not the node ever started from it.
++	pub fn open(bytes: &[u8], genesis: &BlockHeader) -> Result<Offer, Error> {
++		if !file::is_one(bytes) {
++			return Err(Error::General(
++				"only a balanced one-file point (base.gszkr) can be served".to_string(),
++			));
++		}
++		let point = history_point::open(bytes, genesis, pow::verify_size)?;
++		let tip = point.tip();
++		Ok(Offer::new(
++			tip.height,
++			tip.hash(),
++			tip.total_difficulty().to_num(),
++			bytes,
++		))
++	}
++
++	fn new(height: u64, hash: Hash, work: u64, bytes: &[u8]) -> Offer {
++		let mut answer = ANSWER.to_vec();
++		answer.extend(BALANCED_IMAGE);
++		answer.extend(height.to_be_bytes());
++		answer.extend(hash.as_bytes());
++		answer.extend(work.to_be_bytes());
++		answer.extend((bytes.len() as u32).to_be_bytes());
++		answer.extend(file::digest(bytes));
++		answer.extend(bytes);
++		Offer {
++			height,
++			hash,
++			answer,
++		}
++	}
++}
++
++/// One client by address. An IPv6 user has a whole /64 to choose from.
++fn client(address: IpAddr) -> IpAddr {
++	match address.to_canonical() {
++		IpAddr::V6(v6) => {
++			let mut parts = v6.segments();
++			parts[4..].fill(0);
++			IpAddr::from(parts)
++		}
++		v4 => v4,
++	}
++}
++
++struct Slot(Arc<Mutex<Vec<IpAddr>>>, IpAddr);
++
++impl Slot {
++	fn take(clients: &Arc<Mutex<Vec<IpAddr>>>, address: IpAddr) -> Option<Slot> {
++		let address = client(address);
++		let mut active = clients.lock().unwrap_or_else(|e| e.into_inner());
++		let same = active.iter().filter(|other| **other == address).count();
++		if active.len() >= CLIENTS || same >= CLIENTS_PER_ADDRESS {
++			return None;
++		}
++		active.push(address);
++		Some(Slot(clients.clone(), address))
++	}
++}
++
++impl Drop for Slot {
++	fn drop(&mut self) {
++		let mut active = self.0.lock().unwrap_or_else(|e| e.into_inner());
++		if let Some(index) = active.iter().position(|other| *other == self.1) {
++			active.swap_remove(index);
++		}
++	}
++}
++
++/// Time left, never zero: a zero timeout would mean none.
++fn left(end: Instant) -> io::Result<Duration> {
++	match end.saturating_duration_since(Instant::now()) {
++		time if time.is_zero() => Err(io::ErrorKind::TimedOut.into()),
++		time => Ok(time),
++	}
++}
++
++fn reply(mut stream: TcpStream, offer: &Offer, current: &dyn Fn() -> bool) -> io::Result<()> {
++	stream.set_nonblocking(false)?;
++	let end = Instant::now() + ASK;
++	let mut request = [0u8; REQUEST.len()];
++	let mut have = 0;
++	while have < request.len() {
++		stream.set_read_timeout(Some(left(end)?))?;
++		match stream.read(&mut request[have..])? {
++			0 => return Ok(()),
++			n => have += n,
++		}
++	}
++	if &request != REQUEST || !current() {
++		return Ok(());
++	}
++	let end = Instant::now() + SEND;
++	let mut rest = &offer.answer[..];
++	while !rest.is_empty() {
++		stream.set_write_timeout(Some(left(end)?))?;
++		match stream.write(rest)? {
++			0 => return Err(io::ErrorKind::WriteZero.into()),
++			n => rest = &rest[n..],
++		}
++	}
++	stream.shutdown(std::net::Shutdown::Write)
++}
++
++/// Serves until `stopped`. `current` says whether the point is still on the
++/// node's own chain; while it is not, nobody gets it.
++pub fn start(
++	listen: &str,
++	offer: Offer,
++	current: impl Fn() -> bool + Send + Sync + 'static,
++	stopped: impl Fn() -> bool + Send + 'static,
++) -> Result<SocketAddr, Error> {
++	let listener = TcpListener::bind(listen)
++		.map_err(|e| Error::General(format!("history_point_listen {}: {}", listen, e)))?;
++	listener.set_nonblocking(true)?;
++	let address = listener.local_addr()?;
++	let height = offer.height;
++	let (offer, current) = (Arc::new(offer), Arc::new(current));
++	thread::Builder::new()
++		.name("history-point".to_string())
++		.spawn(move || {
++			let clients = Arc::new(Mutex::new(vec![]));
++			while !stopped() {
++				let (stream, peer) = match listener.accept() {
++					Ok(client) => client,
++					Err(_) => {
++						thread::sleep(POLL);
++						continue;
++					}
++				};
++				let Some(slot) = Slot::take(&clients, peer.ip()) else {
++					continue;
++				};
++				let (offer, current) = (offer.clone(), current.clone());
++				let _ = thread::Builder::new()
++					.name("history-point-client".to_string())
++					.spawn(move || {
++						let _slot = slot;
++						match reply(stream, &offer, &*current) {
++							Ok(()) => debug!("history point: answered a client"),
++							Err(e) => debug!("history point: client dropped: {}", e),
++						}
++					});
++			}
++		})?;
++	info!(
++		"history point: serving the point at height {} on {}",
++		height, address
++	);
++	Ok(address)
++}
++
++#[cfg(test)]
++mod tests {
++	use super::*;
++	use std::sync::atomic::{AtomicBool, Ordering};
++
++	const FILE: &[u8] = b"any bytes do here: the receiver checks the file";
++
++	fn serve(current: bool) -> (SocketAddr, Arc<AtomicBool>) {
++		let stop = Arc::new(AtomicBool::new(false));
++		let flag = stop.clone();
++		let offer = Offer::new(4_169_700, Hash::from_vec(&[7; 32]), 99, FILE);
++		let stopped = move || flag.load(Ordering::Relaxed);
++		(start("127.0.0.1:0", offer, move || current, stopped).unwrap(), stop)
++	}
++	fn ask(address: SocketAddr, request: &[u8]) -> Vec<u8> {
++		let mut stream = TcpStream::connect(address).unwrap();
++		stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
++		stream.write_all(request).unwrap();
++		let mut out = vec![];
++		// A closed connection may be seen as a reset.
++		let _ = stream.read_to_end(&mut out);
++		out
++	}
++
++	#[test]
++	fn the_answer_is_the_documented_frame() {
++		let (address, stop) = serve(true);
++		let mut expected = b"GSZK\x03\x01\x87".to_vec();
++		expected.extend(BALANCED_IMAGE);
++		expected.extend(4_169_700u64.to_be_bytes());
++		expected.extend([7; 32]);
++		expected.extend(99u64.to_be_bytes());
++		expected.extend((FILE.len() as u32).to_be_bytes());
++		expected.extend(file::digest(FILE));
++		assert_eq!(expected.len(), 7 + 116);
++		expected.extend(FILE);
++		assert_eq!(ask(address, b"GSZK\x03\x01\x07"), expected);
++		stop.store(true, Ordering::Relaxed);
++		thread::sleep(POLL * 4);
++		assert!(TcpStream::connect(address).is_err());
++	}
++
++	#[test]
++	fn places_are_counted_by_client() {
++		let clients = Arc::new(Mutex::new(vec![]));
++		let take = |text: &str| Slot::take(&clients, text.parse().unwrap());
++		let first = take("2001:db8:1:2::1");
++		let _second = take("2001:db8:1:2:ffff::9");
++		assert!(first.is_some() && take("2001:db8:1:2::3").is_none());
++		assert!(take("2001:db8:1:3::1").is_some());
++		drop(first);
++		assert!(take("2001:db8:1:2::3").is_some());
++		let _mapped = take("::ffff:192.0.2.1");
++		let _plain = take("192.0.2.1");
++		assert!(take("192.0.2.1").is_none() && take("192.0.2.2").is_some());
++		let _rest: Vec<_> = (10..15).map(|n| take(&format!("192.0.2.{}", n))).collect();
++		assert!(take("192.0.2.99").is_none());
++	}
++
++	#[test]
++	fn nothing_else_is_answered() {
++		let (address, _) = serve(true);
++		for at in 0..REQUEST.len() {
++			let mut request = *REQUEST;
++			request[at] ^= 1;
++			assert!(ask(address, &request).is_empty(), "byte {}", at);
++		}
++		assert!(ask(address, b"GET / HTTP/1.1\r\n\r\n").is_empty());
++		// The point left the best chain.
++		let (address, _) = serve(false);
++		assert!(ask(address, REQUEST).is_empty());
++	}
++
++	#[test]
++	fn a_silent_client_is_dropped_and_two_are_the_limit() {
++		let (address, _) = serve(true);
++		let begin = Instant::now();
++		let mut silent: Vec<_> = (0..2)
++			.map(|_| {
++				let mut stream = TcpStream::connect(address).unwrap();
++				stream.write_all(b"GSZ").unwrap();
++				stream
++			})
++			.collect();
++		thread::sleep(POLL * 4);
++		assert!(ask(address, REQUEST).is_empty());
++		for stream in &mut silent {
++			let _ = stream.read(&mut [0; 1]);
++		}
++		assert!(begin.elapsed() < ASK * 2);
++		thread::sleep(POLL * 2);
++		assert!(!ask(address, REQUEST).is_empty());
++	}
++}
+diff --git a/servers/src/grin/server.rs b/servers/src/grin/server.rs
+index faf08690..ce363ff1 100644
+--- a/servers/src/grin/server.rs
++++ b/servers/src/grin/server.rs
+@@ -40,6 +40,7 @@ use crate::common::stats::{
+ };
+ use crate::common::types::{Error, ServerConfig, ServerInitStatus, StratumServerConfig};
+ use crate::core::core::hash::{Hashed, ZERO_HASH};
++use crate::core::core::BlockHeader;
+ use crate::core::ser::ProtocolVersion;
+ use crate::core::{consensus, genesis, global, pow};
+ use crate::grin::{dandelion_monitor, seed, sync};
+@@ -96,6 +97,44 @@ fn history_point_capabilities() {
+ 	assert_eq!(sparse, archive - (Capabilities::HEADER_HIST | Capabilities::BLOCK_HIST));
+ }
+ 
++/// Verify the point and hand it to wallets while it is on our best chain.
++#[cfg(feature = "history-point")]
++fn serve_history_point(
++	listen: &str,
++	point: Option<&[u8]>,
++	genesis: &BlockHeader,
++	chain: Arc<chain::Chain>,
++	stop_state: Arc<StopState>,
++) -> Result<(), Error> {
++	use crate::grin::point_server::{start, Offer};
++	let point = point.ok_or_else(|| {
++		Error::ArgumentError("history_point_listen is set, but there is no point".to_string())
++	})?;
++	let offer = Offer::open(point, genesis)?;
++	let (height, hash) = (offer.height, offer.hash);
++	let current = move || {
++		chain
++			.get_header_by_height(height)
++			.is_ok_and(|header| header.hash() == hash)
++	};
++	start(listen, offer, current, move || stop_state.is_stopped())?;
++	Ok(())
++}
++
++#[cfg(not(feature = "history-point"))]
++fn serve_history_point(
++	_listen: &str,
++	_point: Option<&[u8]>,
++	_genesis: &BlockHeader,
++	_chain: Arc<chain::Chain>,
++	_stop_state: Arc<StopState>,
++) -> Result<(), Error> {
++	Err(Error::ArgumentError(
++		"history_point_listen is set, but this node was built without the history-point feature"
++			.to_string(),
++	))
++}
++
+ impl Server {
+ 	/// Instantiates and starts a new server, optionally sending initialization
+ 	/// status updates through the provided channel.
+@@ -224,6 +263,11 @@ impl Server {
+ 			Some(path) => Some(fs::read(path).map_err(|e| {
+ 				Error::General(format!("history point {}: {}", path, e))
+ 			})?),
++			// The point built into the node is Mainnet's. An archive node wants
++			// every block and starts from genesis unless it is told otherwise.
++			None if global::get_chain_type() == global::ChainTypes::Mainnet && !archive_mode => {
++				chain::history_point::embedded().map(|bytes| bytes.to_vec())
++			}
+ 			None => None,
+ 		};
+ 		let shared_chain = Arc::new(chain::Chain::init_with_history_point(
+@@ -352,6 +396,16 @@ impl Server {
+ 			Some(mining_stats),
+ 		)?;
+ 
++		if let Some(listen) = &config.history_point_listen {
++			serve_history_point(
++				listen,
++				history_point.as_deref(),
++				&genesis.header,
++				shared_chain.clone(),
++				stop_state.clone(),
++			)?;
++		}
++
+ 		info!("Starting dandelion monitor: {}", config.api_http_addr);
+ 		let dandelion_thread = dandelion_monitor::monitor_transactions(
+ 			config.dandelion_config.clone(),
+diff --git a/servers/src/grin/sync/state_sync.rs b/servers/src/grin/sync/state_sync.rs
+index b3346a53..b5d67969 100644
+--- a/servers/src/grin/sync/state_sync.rs
++++ b/servers/src/grin/sync/state_sync.rs
+@@ -26,6 +26,7 @@ use crate::p2p::{self, Capabilities, Peer, PeerAddr};
+ use crate::util::StopState;
+ 
+ const PIBD_PROGRESS_CHECK_SECS: u64 = 10;
++const WAIT_LOG: std::time::Duration = std::time::Duration::from_secs(600);
+ 
+ /// Fast sync has 3 "states":
+ /// * syncing headers
+@@ -44,6 +45,8 @@ pub struct StateSync {
+ 	pibd_aborted: bool,
+ 	earliest_zero_pibd_peer_time: Option<DateTime<Utc>>,
+ 	last_pibd_progress_check: Option<Instant>,
++	/// When the log last said that the history point is too young.
++	wait_logged: Option<Instant>,
+ }
+ 
+ impl StateSync {
+@@ -61,6 +64,7 @@ impl StateSync {
+ 			pibd_aborted: false,
+ 			earliest_zero_pibd_peer_time: None,
+ 			last_pibd_progress_check: None,
++			wait_logged: None,
+ 		}
+ 	}
+ 
+@@ -93,6 +97,22 @@ impl StateSync {
+ 			sync_need_restart = true;
+ 		}
+ 
++		// A young history point: the state that peers offer is of a block below it.
++		match self.chain.state_sync_wait() {
++			Ok(Some(blocks)) if header_head.height == highest_height => {
++				let now = Instant::now();
++				if self.wait_logged.is_none_or(|t| now - t > WAIT_LOG) {
++					self.wait_logged = Some(now);
++					warn!(
++						"state_sync: the history point is younger than the state that peers offer. Headers are followed; state sync starts in {} blocks",
++						blocks
++					);
++				}
++				return true;
++			}
++			_ => (),
++		}
++
+ 		// Determine whether we're going to try using PIBD or whether we've already given up
+ 		// on it
+ 		let using_pibd = !matches!(

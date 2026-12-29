@@ -7,10 +7,12 @@ license="Apache-2.0"
 [features]
 cuda=["risc0-zkvm/cuda"]
 [dependencies]
+gszkr-point-file = { path = "../point-file" }
+gszkr-balance-core = { path = "../node-guests/balance/core" }
 k256 = {version="=0.13.4",default-features=false,features=["arithmetic","expose-field"]}
 grin-kernel-core = { path = "../M5-kernel-proof/Source/kernel-core" }
 grin-kernel-verify = { path = "../M5-kernel-proof/Source/verify" }
-risc0-zkvm = {version="=3.1.0",default-features=false,features=["client","disable-dev-mode"]}
+risc0-zkvm = {version="=3.2.0",default-features=false,features=["client","disable-dev-mode"]}
 risc0-zkvm-platform = {version="=2.2.3",default-features=false,features=["export-syscalls"]}
 risc0-binfmt="=3.0.6"
 anyhow="1"
@@ -22,21 +24,24 @@ serde_json="1"
 rayon="1"
 mainline = { version = "=8.0.1", default-features = false, features = ["async"] }
 futures-lite = "2"
-socket2 = "=0.6.5"
+socket2 = { version = "=0.6.5", features = ["all"] }
 rand = "=0.8.5"
+chrono = { version = "=0.4.41", default-features = false, features = ["clock"] }
 [target.'cfg(windows)'.dependencies.risc0-zkvm]
-version="=3.1.0"
+version="=3.2.0"
 default-features=false
 features=["prove","disable-dev-mode"]
+[dev-dependencies]
+tempfile = "=3.27.0"
 [profile.release]
 strip="debuginfo"
 [workspace]
 
 [patch.crates-io]
-risc0-zkvm = { path = "vendor/risc0-zkvm-3.1.0" }
-risc0-circuit-keccak = { path = "vendor/risc0-circuit-keccak-4.1.0" }
+risc0-zkvm = { path = "vendor/risc0-zkvm-3.2.0" }
+risc0-circuit-keccak = { path = "vendor/risc0-circuit-keccak-4.2.0" }
 risc0-build-kernel = { path = "vendor/risc0-build-kernel-2.0.1" }
-risc0-circuit-rv32im-sys = { path = "vendor/risc0-circuit-rv32im-sys-4.1.0" }
-risc0-circuit-keccak-sys = { path = "vendor/risc0-circuit-keccak-sys-4.1.0" }
+risc0-circuit-rv32im-sys = { path = "vendor/risc0-circuit-rv32im-sys-4.2.0" }
+risc0-circuit-keccak-sys = { path = "vendor/risc0-circuit-keccak-sys-4.2.0" }
 risc0-sys = { path = "vendor/risc0-sys-1.5.1" }
 sppark = { path = "vendor/sppark-0.1.12" }

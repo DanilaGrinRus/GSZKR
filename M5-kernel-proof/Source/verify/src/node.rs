@@ -23,10 +23,7 @@ use blake2::{digest::consts::U32, Blake2b, Digest};
 use std::fmt;
 
 /// The pinned image ID of the join program.
-pub const JOIN_IMAGE: [u8; 32] = [
-    195, 244, 5, 208, 96, 81, 10, 230, 237, 239, 47, 128, 76, 103, 57, 58, 57, 122, 255, 36, 205,
-    173, 54, 197, 54, 87, 73, 171, 74, 38, 169, 86,
-];
+pub const JOIN_IMAGE: [u8; 32] = [59, 219, 116, 222, 97, 208, 114, 71, 21, 221, 50, 190, 251, 226, 30, 95, 168, 132, 60, 1, 99, 145, 85, 186, 51, 195, 3, 20, 174, 174, 183, 148];
 
 const STATE: usize = 105;
 const JOURNAL: usize = 8 + 32 + 2 * STATE;

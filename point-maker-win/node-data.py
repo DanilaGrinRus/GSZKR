@@ -5,6 +5,7 @@ import argparse
 import shutil
 
 def build(root, source):
+    raise RuntimeError("Retired 3.1 assets. Do not assemble a 0.4.9 kit until the 3.2.0 inventory is pinned.")
     dest = root / 'data' / 'node'
     dest.mkdir(parents=True, exist_ok=True)
     for path in (Path(__file__).parent / 'assets' / 'node').iterdir():

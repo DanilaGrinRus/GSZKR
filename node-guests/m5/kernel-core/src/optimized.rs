@@ -26,8 +26,7 @@ fn terms(k: &[u8], h: &[u8]) -> Option<(AffinePoint, AffinePoint, Scalar, Scalar
 
 // Only after k256 SEC1 decoding has checked both coordinates and curve membership.
 // The RISC Zero acceleration library uses least-significant 32-bit limb first.
-use risc0_bigint2::ec;
-type Fast=ec::AffinePoint<8,ec::Secp256k1Curve>;
+use super::msm::{self, Point as Fast};
 
 fn words(b:&[u8])->[u32;8] {
     core::array::from_fn(|i| u32::from_be_bytes(b[(7-i)*4..(8-i)*4].try_into().unwrap()))
@@ -75,7 +74,8 @@ pub(super) fn batch(state: &mut Kernels, kernels: &[u8], hints:&[u8])->Option<()
     pre.update(kernels);
     let seed=pre.finalize();
     let mut total=Scalar::ZERO;
-    let mut pairs=Vec::with_capacity(2*kernels.len()/KERNEL);
+    let mut points=Vec::with_capacity(2*kernels.len()/KERNEL);
+    let mut scalars=Vec::with_capacity(2*kernels.len()/KERNEL);
     let mut sum=Fast::IDENTITY;
     for (i,(k,h)) in kernels.chunks_exact(KERNEL).zip(hints.chunks_exact(64)).enumerate() {
         let (key,r,s,e)=terms(k,h)?;
@@ -86,31 +86,14 @@ pub(super) fn batch(state: &mut Kernels, kernels: &[u8], hints:&[u8])->Option<()
         if weight==Scalar::ZERO {return None;}
         total += weight*s;
         let a=checked_point(key);
-        pairs.push((a,(weight*e).to_bytes()));
-        pairs.push((checked_point(r),weight.to_bytes()));
+        points.push(a);
+        scalars.push(words(&(weight*e).to_bytes()));
+        points.push(checked_point(r));
+        scalars.push(words(&weight.to_bytes()));
         state.append_hash(k);
         add_to(&mut sum,&a);
     }
     state.total+=join_sum(sum)?;
-    // Unsigned radix-16 for short batches or radix-256 otherwise.
-    // The independent generator multiplication stays in the accelerated library.
-    let mut right=Fast::IDENTITY;
-    let width: usize=if pairs.len()<400 {4} else {8};
-    let mut buckets=vec![Fast::IDENTITY;1<<width];
-    for col in 0..(256/width) {
-        if col!=0 {for _ in 0..width {let mut d=Fast::IDENTITY;right.double(&mut d);right=d;}}
-        buckets.fill(Fast::IDENTITY);
-        for (pt,scalar) in &pairs {
-            let digit=if width==8 {scalar[col] as usize} else {
-                ((scalar[col/2]>>(4*(1-col%2)))&0xf) as usize
-            };
-            if digit!=0 {add_to(&mut buckets[digit],pt);}
-        }
-        let mut cumulative=Fast::IDENTITY;
-        for b in buckets[1..].iter().rev() {
-            add_to(&mut cumulative,b);
-            add_to(&mut right,&cumulative);
-        }
-    }
+    let right=msm::sum(&points,&scalars);
     (times(checked_point(AffinePoint::GENERATOR),total).as_u32s() == right.as_u32s()).then_some(())
 }

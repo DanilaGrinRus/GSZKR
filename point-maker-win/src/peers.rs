@@ -187,8 +187,11 @@ impl Peer {
         );
         Ok(u32::from_be_bytes(shake[4..8].try_into()?))
     }
-    fn fetch(&mut self, ip: Ipv4Addr, mut state: History, count: usize) -> Result<Vec<Vec<u8>>> {
+    fn fetch(&mut self, ip: Ipv4Addr, state: History, count: usize) -> Result<Vec<Vec<u8>>> {
         self.handshake(ip, &state)?;
+        self.headers(state, count)
+    }
+    fn headers(&mut self, mut state: History, count: usize) -> Result<Vec<Vec<u8>>> {
         let mut selected = Vec::new();
         while selected.len() < count {
             let mut locator = vec![1];
@@ -304,8 +307,86 @@ fn fetch_once(state: &History, count: usize, anchor: Option<&'static str>) -> Re
     })
 }
 
+type Contact = (Ipv4Addr, Peer, u32, u64);
+/// Something for the next question, dropped by itself when none comes.
+struct Kept<T>(Mutex<Option<(Instant, T)>>);
+impl<T: Send> Kept<T> {
+    const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(Instant, T)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn put(&'static self, value: T, life: Duration) {
+        let since = Instant::now();
+        let old = self.lock().replace((since, value));
+        drop(old);
+        thread::spawn(move || {
+            thread::sleep(life);
+            let mut kept = self.lock();
+            let gone = if kept.as_ref().is_some_and(|(s, _)| *s == since) { kept.take() } else { None };
+            drop(kept);
+            drop(gone);
+        });
+    }
+    fn take(&self) -> Option<T> {
+        self.lock().take().map(|(_, v)| v)
+    }
+}
+/// Connections that the next question may use. A peer that has just been left
+/// refuses a new connection for some 20 seconds, so one set serves the height,
+/// the headers and the blocks of a step. They must not stay open longer: a peer
+/// refuses a second connection for as long as it has the first.
+static OPEN: Kept<Vec<Contact>> = Kept::new();
+fn keep_open(peers: Vec<Contact>) {
+    OPEN.put(peers, Duration::from_secs(8));
+}
+fn still_open() -> Vec<Contact> {
+    OPEN.take().unwrap_or_default()
+}
+/// `node_tip` that leaves its connections open for `headers` and `bodies`.
+pub fn tip_and_stay() -> Result<u64> {
+    retry("tip", || {
+        let rx = contacts(&History::genesis()?);
+        let mut peers = vec![];
+        let mut end = Instant::now() + Duration::from_secs(12);
+        while let Ok(p) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            peers.push(p);
+            if peers.len() == 3 {
+                end = end.min(Instant::now() + Duration::from_secs(2));
+            }
+        }
+        let heights: Vec<u64> = peers.iter().map(|p| p.3).collect();
+        let height = median(heights.clone())?;
+        super::event("tip", serde_json::json!({"height":height,"peers":heights.len(),"samples":heights}));
+        keep_open(peers);
+        Ok(height)
+    })
+}
+/// `count` headers after `state` from a connection that is open, else from new ones.
+pub fn headers(state: &History, count: usize) -> Result<Vec<Vec<u8>>> {
+    let mut peers = still_open();
+    let mut found = None;
+    while let Some((ip, mut p, caps, tip)) = peers.pop() {
+        p.end = Instant::now() + Duration::from_secs(12);
+        p.budget = 4 * 1024 * 1024;
+        if tip >= state.height() + count as u64 {
+            if let Ok(hs) = p.headers(state.clone(), count) {
+                peers.push((ip, p, caps, tip));
+                found = Some(hs);
+                break;
+            }
+        }
+    }
+    keep_open(peers);
+    match found {
+        Some(hs) => Ok(hs),
+        None => Ok(fetch(state, count, None)?.headers),
+    }
+}
+
 // Advisory heights only. Never use a peer's reported height as proof.
-fn contacts(state: &History) -> mpsc::Receiver<(Ipv4Addr, Peer, u32, u64)> {
+fn contacts(state: &History) -> mpsc::Receiver<Contact> {
     let (tx, rx) = mpsc::channel();
     let seen = Arc::new(Mutex::new(std::collections::HashSet::new()));
     let end = Instant::now() + Duration::from_secs(12);
@@ -415,7 +496,7 @@ pub struct Block {
     // Canonical M6 unspent records (tag, features, commitment, proof).
     pub outputs: Vec<Vec<u8>>,
 }
-fn decode(body: &[u8], header: &[u8]) -> Result<Block> {
+pub(super) fn decode(body: &[u8], header: &[u8]) -> Result<Block> {
     let mut rem = body;
     ensure!(split(&mut rem, header.len())? == header, "wrong block");
     let counts = split(&mut rem, 24)?;
@@ -535,9 +616,142 @@ impl<'a> Archive<'a> {
     }
 }
 
+/// Requests one peer may have open. An answer takes most of a second, whatever its size.
+const WINDOW: usize = 8;
+/// A Grin node bans a peer that sends more than 500 messages a minute.
+const SPACING: Duration = Duration::from_millis(160);
+/// Without any answer for that long a peer is left alone.
+const SILENCE: Duration = Duration::from_secs(12);
+
+/// Bodies of `headers` from all peers at once, in any order. `keep` gets the
+/// ones `accept` lets through. Returns the places nobody has filled.
+pub fn bodies(
+    state: &History,
+    headers: &[Vec<u8>],
+    mut wanted: Vec<usize>,
+    accept: impl Fn(usize, &Block) -> Result<()> + Sync,
+    keep: impl Fn(usize, Block) + Sync,
+) -> Vec<usize> {
+    wanted.reverse();
+    let left = std::sync::atomic::AtomicUsize::new(wanted.len());
+    let work = Mutex::new(wanted);
+    let good = Mutex::new(vec![]);
+    for round in 0..4 {
+        if left.load(Ordering::SeqCst) == 0 {
+            break;
+        }
+        if round > 0 {
+            // A peer forgets a closed connection only after some 20 seconds.
+            thread::sleep(Duration::from_secs(22));
+        }
+        thread::scope(|scope| {
+            let known = if round == 0 { still_open() } else { vec![] };
+            let peers: Box<dyn Iterator<Item = Contact>> = if known.is_empty() {
+                Box::new(contacts(state).into_iter())
+            } else {
+                Box::new(known.into_iter())
+            };
+            for (ip, mut p, caps, tip) in peers {
+                let (work, left, accept, keep, good) = (&work, &left, &accept, &keep, &good);
+                scope.spawn(move || {
+                    let serves = |i: usize| {
+                        let height = num(&headers[i], 2);
+                        tip >= height && (caps & 32 != 0 || tip - height <= 9_000)
+                    };
+                    let mut open: Vec<usize> = vec![];
+                    let (mut sent, mut heard) = (Instant::now() - SPACING, Instant::now());
+                    let end = (|| -> Result<()> {
+                        while left.load(Ordering::SeqCst) > 0 {
+                            if open.len() < WINDOW && sent.elapsed() >= SPACING {
+                                let next = {
+                                    let mut list = work.lock().unwrap();
+                                    list.iter().rposition(|&i| serves(i)).map(|at| list.remove(at))
+                                };
+                                if let Some(i) = next {
+                                    if open.is_empty() {
+                                        heard = Instant::now();
+                                    }
+                                    open.push(i);
+                                    p.end = Instant::now() + SILENCE;
+                                    p.send(10, &id(&headers[i]))?;
+                                    sent = Instant::now();
+                                    continue;
+                                }
+                            }
+                            if open.is_empty() {
+                                // Another peer may still give a block back.
+                                thread::sleep(Duration::from_millis(50));
+                                continue;
+                            }
+                            // Look for an answer, but not longer than until the next request.
+                            let wait = if open.len() < WINDOW { SPACING } else { SILENCE };
+                            p.sock.set_read_timeout(Some(wait.max(Duration::from_millis(20))))?;
+                            match p.sock.peek(&mut [0; 1]) {
+                                Ok(0) => bail!("closed peer"),
+                                Ok(_) => {}
+                                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                                    ensure!(heard.elapsed() < SILENCE, "silent peer");
+                                    continue;
+                                }
+                                Err(e) => return Err(e.into()),
+                            }
+                            p.end = Instant::now() + SILENCE;
+                            p.budget = 3 * 1024 * 1024;
+                            let body = p.receive(11, state)?;
+                            heard = Instant::now();
+                            let at = open
+                                .iter()
+                                .position(|&i| body.starts_with(&headers[i]))
+                                .context("a block that was not asked for")?;
+                            let i = open[at];
+                            let b = decode(&body, &headers[i])?;
+                            accept(i, &b)?;
+                            open.swap_remove(at);
+                            keep(i, b);
+                            left.fetch_sub(1, Ordering::SeqCst);
+                        }
+                        Ok(())
+                    })();
+                    // Whatever this peer still owes goes to the others.
+                    work.lock().unwrap().extend(open.iter());
+                    if end.is_ok() && open.is_empty() {
+                        good.lock().unwrap().push((ip, p, caps, tip));
+                    }
+                });
+            }
+        });
+    }
+    keep_open(good.into_inner().unwrap());
+    work.into_inner().unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connections_are_closed_when_no_question_follows() {
+        static KEPT: Kept<TcpStream> = Kept::new();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = || {
+            let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let theirs = listener.accept().unwrap().0;
+            theirs.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+            (ours, theirs)
+        };
+        let closed = |s: &mut TcpStream| matches!(s.read(&mut [0; 1]), Ok(0));
+        let (ours, mut theirs) = link();
+        KEPT.put(ours, Duration::from_millis(100));
+        assert!(closed(&mut theirs), "the peer sees the end");
+        assert!(KEPT.take().is_none());
+        // One that was taken in time, and one that came after it, live on.
+        let ((a, mut a2), (b, mut b2)) = (link(), link());
+        KEPT.put(a, Duration::from_millis(100));
+        let a = KEPT.take().unwrap();
+        KEPT.put(b, Duration::from_secs(60));
+        assert!(!closed(&mut a2) && !closed(&mut b2));
+        drop((a, KEPT.take()));
+        assert!(closed(&mut a2) && closed(&mut b2));
+    }
     #[test]
     fn peer_agreement_and_frames() {
         assert!(median(vec![100, 100]).is_err());

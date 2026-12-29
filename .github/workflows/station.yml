@@ -1,0 +1,97 @@
+name: station
+on:
+  push:
+    branches: [station-3.2.0]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: station-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc --version && uname -a
+      - run: cargo test --locked --manifest-path point-maker-win/Cargo.toml --bin point-worker
+      - run: station/build.sh kit
+      - run: kit/runtime/point-worker --node device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: station-${{ matrix.os }}
+          path: kit
+          retention-days: 7
+  linux-package:
+    # The oldest system it is meant for
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq libgtk-3-dev xvfb desktop-file-utils
+      - run: station/build.sh gszkr-station
+      - run: station/linux/package.sh gszkr-station gszkr-station-linux-x64.tar.gz
+      - name: Install, start, look, change a setting, install again, remove
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u); sudo loginctl enable-linger "$USER"; sleep 3
+          mkdir t && tar xzf gszkr-station-linux-x64.tar.gz -C t && t/gszkr-station/install.sh
+          A=~/.local/share/gszkr-station/app; D=~/.local/share/gszkr-station/data; S=gszkr-station.service
+          systemd-analyze --user verify ~/.config/systemd/user/$S; desktop-file-validate ~/.local/share/applications/gszkr-station.desktop
+          $A/runtime/point-worker --node settings "$D" listen=lan hours=23-7; cat "$D/station.conf"
+          systemctl --user enable $S; test "$(systemctl --user is-enabled $S)" = enabled
+          systemctl --user start $S; sleep 3
+          # Without a first point it has to say so and to try again later, not to spin
+          systemctl --user show $S -p ActiveState -p Result -p NRestarts | tee state; grep -q 'ActiveState=activating' state
+          ls "$D/logs"; grep -h failure "$D"/logs/*.jsonl | tail -1
+          $A/runtime/point-worker --node status "$D" | tee lines; grep -qP '^listen\tlan' lines
+          for l in ru en; do xvfb-run -a $A/gszkr-station --picture window-$l.png $l lines running; done; ls -la window-*.png
+          code=0; xvfb-run -a timeout 8 $A/gszkr-station || code=$?; test $code = 124
+          mkdir -p $A/provers/mine && echo x > $A/provers/mine/keep; t/gszkr-station/install.sh; test -f $A/provers/mine/keep; grep -q 'listen = lan' "$D/station.conf"
+          echo x >> t/gszkr-station/runtime/verify; ! t/gszkr-station/install.sh || exit 1
+          t/gszkr-station/install.sh remove; test ! -e $A; test -f "$D/station.conf"; ! systemctl --user is-active $S
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gszkr-station-linux-x64
+          path: |
+            gszkr-station-linux-x64.tar.gz
+            window-*.png
+          retention-days: 14
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    env:
+      # As in point-maker-win/build-native.ps1
+      CXX: clang-cl
+      CXXFLAGS: /EHsc /bigobj /std:c++17 /DNOMINMAX
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo check --locked --manifest-path point-maker-win/Cargo.toml --bin point-worker
+  metal:
+    # Apple Silicon: the prover of RISC Zero uses Metal there
+    # Only by hand: the virtual Mac of GitHub (M1, 3 cores, 7 GB, no display of the
+    # card) did not finish the trial in 50 minutes on 2026-12-29. A real Mac is needed.
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: station-macos-15, path: kit }
+      - run: chmod +x kit/runtime/* && system_profiler SPHardwareDataType SPDisplaysDataType | grep -E 'Chip|Cores|Memory|Metal'
+      - run: cargo install --locked risc0-r0vm --version 3.2.0
+      - run: station/make-prover.sh kit/provers metal ~/.cargo/bin/r0vm 3.2.0 metal && cat kit/provers/metal/prover.json
+      - run: kit/runtime/point-worker --node device try
+      - uses: actions/upload-artifact@v4
+        with:
+          name: station-macos-arm64-with-prover
+          path: kit
+          retention-days: 14

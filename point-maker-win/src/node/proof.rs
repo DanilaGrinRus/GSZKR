@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Independent M3, M5, M5.1 and M6 inputs. The prover never supplies expected journals.
+//! One history proof plus a verified M3 projection. M5 and M6 stay independent.
 use super::*;
 use k256::{FieldBytes, FieldElement};
 
 pub(super) struct Programs {
     pub h: Vec<u8>,
     pub hj: Vec<u8>,
-    k: Vec<u8>,
-    kj: Vec<u8>,
-    w: Vec<u8>,
+    pub k: Vec<u8>,
+    pub kj: Vec<u8>,
+    pub w: Vec<u8>,
+    pub from_genesis: Vec<u8>,
     wj: Vec<u8>,
     pub r: Vec<u8>,
     pub rj: Vec<u8>,
@@ -27,47 +28,52 @@ impl Programs {
         Ok(Self {
             h: load(
                 "node/bounded_batch.elf",
-                "a64934c70d6650e8164620e6f1292b0564f4dff9cc6f01c99354adcab4780be6",
-                &hex::decode("e11ba83bbef6031f1aab1bc8600cc4f5c30c91c05a35e5d0f256f78d0a8fb75f")?,
+                "020d69ba6f42608a8a0aab890bc98e14f8f176ca1bc3df33d9f7b6abe815af00",
+                &hex::decode("2525f12298b6c43e8d99cf646ed9e4d14ebdb25f3be04a3a8a5eb6716125301c")?,
             )?,
             hj: load(
                 "node/cut_header.elf",
-                "433196e852c24df1bbce6400c3632139f5fb5cfdbb005860a42ed82e9cc4d1c6",
+                "a69d7f206912041296e473ca8cb9df3b166f7c4d9a6249612e0e9145f6d3c538",
                 &hex::decode(IMAGE)?,
             )?,
             k: load(
                 "node/kernel_batch.elf",
-                "c35061a00d364b3cf061a69f2136d57178ccb15e939692a65c00b845bd81450c",
-                &hex::decode("10ba3852650842e3759fdb1f04f57b6e528411e5dfbc733f18e63ae273e4ed93")?,
+                "9765f0c074ffdb732d4c8490af7d7ae7b7fddd387fae67e9059d80bb30b82a5e",
+                &hex::decode("1939b65e0e8b84b13f8916e1a806acb6bb5382579b1d6901a5b0326cf75d7565")?,
             )?,
             kj: load(
                 "node/kernel_join.elf",
-                "33e9acf4b2d8c857e6dadf05a1b9a3f2ffe284389063f80cff80bb0945ff3407",
+                "a79512f7c413552667d050f5acdde656d676745ad0027da2793935c4e61815c5",
                 &m5::JOIN_IMAGE,
             )?,
             w: load(
                 "node/bounded51.elf",
-                "3bed1efbb216ef085e26112088e40a5bed95451a5151b0627f6aeb07aed295e5",
-                &hex::decode("7884f130589fd57968787c76581b20e955f629d378e8a558414899b751e94fee")?,
+                "fc185a899da14ea624ae634e4f412817ea8fd8b2fc6f170d56f8779ef42e2a6c",
+                &hex::decode("375da7978e33b127124a1998e84b1264119764ee0d6619de69dbd70344c05006")?,
+            )?,
+            from_genesis: load(
+                "node/join51.elf",
+                "c837f47fcb0a62e0ef8f2d329769f72c55c32cbb7c0055305b1ca7f77690de6b",
+                &hex::decode("42f4fa0847df9081d3627abdb12b780e63bb76301ec71fb17bbcf665b44dd8a2")?,
             )?,
             wj: load(
                 "node/cut_kernel.elf",
-                "0e47f971262f27640eab4d0ca29b5d09c296239051caae87acfd547a058df4be",
+                "1207702a41fce564837aff6e4e597c74c9dc3ca6179e4a4b569f42ae02d4594c",
                 &history51::IMAGE,
             )?,
             r: load(
                 "node/rangeproof_leaf.elf",
-                "3591646c7ec394cb4d693f342c44e4d6b53d6e70aad887f3d1f56baad18bb088",
-                &hex::decode("d0c3220c6e37e7095706be8dc56674a5629955653b589df164602f46d5674b36")?,
+                "66a48cc6c40227ad32e017efb3487740bab0e7a8c46b1a0f8d9cca6d570a03f6",
+                &hex::decode("be100e951ec2cc8d51b6515a981341c1accd4e1514615156a21907d148f4b13d")?,
             )?,
             rt: load(
                 "node/transition.elf",
-                "30d047a1893e8e78785bfafb22f745adafcf29b17c284b22e4202c1a515f9dbb",
+                "52340965078367837a736332b31bf4535be5a571e1101c0b0922848827fc6cd0",
                 &m6::TRANSITION_IMAGE,
             )?,
             rj: load(
                 "node/rangeproof_join.elf",
-                "e8cea923ec0f60eeaa28daa5166edc7b9200a71323d7b3fdb1eef5cade1f948e",
+                "fe54dd69702b73eb451096a6a8dab368b3da90abf34d094afb9202a76e82c173",
                 &m6::JOIN_IMAGE,
             )?,
         })
@@ -140,7 +146,7 @@ pub(super) fn local_wcn(s: &History, raw: &[u8], m5: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn wcn_state(s: &History, k: &Kernels) -> Vec<u8> {
+pub(super) fn wcn_state(s: &History, k: &Kernels) -> Vec<u8> {
     let mut end = s.summary().to_vec();
     end.extend(history51::digest(s.tip()));
     end.extend(&k.state()[..8]);
@@ -149,7 +155,7 @@ fn wcn_state(s: &History, k: &Kernels) -> Vec<u8> {
     end.extend(&k.state()[73..105]);
     end
 }
-fn field(data: &[u8], out: &mut Vec<u8>) {
+pub(super) fn field(data: &[u8], out: &mut Vec<u8>) {
     out.extend((data.len() as u32).to_be_bytes());
     out.extend(data);
 }
@@ -167,6 +173,10 @@ impl HistorySet {
         headers: &[Vec<u8>],
         blocks: &[peers::Block],
     ) -> Result<Self> {
+        ensure!(
+            !headers.is_empty() && headers.len() == blocks.len() && headers.len() <= 128,
+            "history batch size"
+        );
         let base = &self.state;
         let mut s = base.clone();
         let mut k = kernel_state(&self.kernels, s.tip())?;
@@ -182,16 +192,15 @@ impl HistorySet {
         let mut j51 = b"G51LM01\0".to_vec();
         j51.extend(wcn_state(base, &k));
 
-        let (input, expected) = s.batch(headers)?;
-        event("proving", json!({"part":"M3","height":s.height()}));
-        let prev = load_proof(
+        // Retain the independent host's complete header walk, the previous
+        // M3 proof, M5/M5.1 binding and previous continuation checks.
+        s.batch(headers)?;
+        load_proof(
             History::open(&self.headers)?.1,
             &base.journal(),
             &programs.hj,
         )?;
-        let leaf = prove(prover, &programs.h, &input, &expected, vec![])?;
-        let receipt = pair(prover, &programs.hj, prev, leaf, b"GRINR01\0", 112)?;
-        let headers = s.pack(&bincode::serialize(&receipt)?);
+        local_wcn(base, &self.wcn, &self.kernels)?;
 
         event("proving", json!({"part":"M5","height":s.height()}));
         let v = &self.kernels;
@@ -236,6 +245,8 @@ impl HistorySet {
         field(&w.journal.bytes, &mut wcn);
         field(&bincode::serialize(&w)?, &mut wcn);
         local_wcn(&s, &wcn, &kernels)?;
+        let receipt = project_header(prover, programs, w, &s.journal())?;
+        let headers = s.pack(&bincode::serialize(&receipt)?);
         Ok(Self {
             state: s,
             headers,
@@ -245,60 +256,102 @@ impl HistorySet {
     }
 }
 
-// This is the only legacy import. It has no peer-controlled file names or
-// image selection. Never mutate the input, an existing output or a live node.
-fn lift(prover: &dyn Prover, elf: &[u8], journal: &[u8], raw: &[u8], old_id: &str) -> Result<Receipt> {
-    let pin: [u8;32] = hex::decode(old_id)?.try_into().map_err(|_| anyhow::anyhow!("legacy image"))?;
-    ensure!(journal.get(8..40) == Some(pin.as_slice()), "legacy journal ID");
-    let receipt = succinct::decode(raw).map_err(anyhow::Error::msg)?;
-    ensure!(receipt.journal.bytes == journal, "legacy receipt journal");
-    succinct::verify(&receipt, pin).map_err(anyhow::Error::msg)?;
-    let mut input = risc0_binfmt::compute_image_id(elf)?.as_bytes().to_vec();
-    let mut expected = journal.to_vec();
-    expected[8..40].copy_from_slice(&input);
-    input.push(2);
-    prove(prover, elf, &input, &expected, vec![receipt])
+// No host-selected source images. The guest authenticates a complete
+// anchored 224-byte history, then commits exactly the two M3 states.
+fn project_header(
+    prover: &dyn Prover,
+    p: &Programs,
+    w: Receipt,
+    expected: &[u8],
+) -> Result<Receipt> {
+    let j = &w.journal.bytes;
+    ensure!(
+        j.len() == 488 && &j[..8] == b"G51JM01\0" && j[8..40] == history51::IMAGE,
+        "joint identity"
+    );
+    ensure!(
+        expected.len() == 264 && expected[40..152] == j[40..152] && expected[152..] == j[264..376],
+        "joint history and header state disagree"
+    );
+    succinct::verify(&w, history51::IMAGE).map_err(anyhow::Error::msg)?;
+    let mut input = risc0_binfmt::compute_image_id(&p.hj)?.as_bytes().to_vec();
+    input.push(3);
+    input.extend(j);
+    event("proving", json!({"part":"M3","height":num(expected,152)}));
+    prove(prover, &p.hj, &input, expected, vec![w])
 }
 
-pub(super) fn migrate(tools: &Path, p: &Programs, prover: &dyn Prover, dest: &Path) -> Result<()> {
-    let root = tools.parent().context("kit root")?;
-    ensure!(!dest.try_exists()?, "migration requires a new output folder");
-    let h = data(root,"legacy/base.gsz","e64fd45c86da3bf25ab91ac3fc85d8ce04f5f67cced5c778cd6b29d703188430")?;
-    let w = data(root,"legacy/base.gsk51","8461fb5d26080fbe26731a8b9a65364abe4e4820eac533169a44d511e12416dc")?;
-    let k = data(root,"node/base.gskpoint","88ac34bff148bd1ea527c0203596239d90eefa96133a686ce3d2d055cf3ffdf1")?;
-    let r = data(root,"node/base.gsrpoint","553b07e723926db27a45e2fded508daa9e09c25b2cd9e5b19ed7bf82d9b318db")?;
-    // Offsets below are for the two immutable, digest-checked files only.
-    let end = 12 + u32::from_be_bytes(h[8..12].try_into()?) as usize;
-    let off = 16 + k.len();
-    ensure!(w[12..off-4] == k && w[off+264..off+376] == h[172..284], "legacy binding");
-    event("migration",json!({"part":"M2","height":BASE}));
-    let m = lift(prover,&p.hj,&h[20..284],&h[284..end],DEMO_IMAGE)?;
-    let mut inner = h[12..20].to_vec();
-    inner.extend(&m.journal.bytes);
-    inner.extend(bincode::serialize(&m)?);
-    let mut headers = h[..8].to_vec();
-    field(&inner,&mut headers);
-    headers.extend(&h[end..]);
+// The former 3.1 migration is deliberately unavailable. All three proofs
+// must have been recomputed using 3.2.0. The reference bytes only specify
+// the expected public statement and the continuation data, never an assumption.
+pub(super) fn anchor(
+    tools: &Path,
+    p: &Programs,
+    prover: &dyn Prover,
+    src: &Path,
+    dest: &Path,
+) -> Result<()> {
+    ensure!(!dest.try_exists()?, "anchor requires a new directory");
+    let k = read(&src.join("base.gskpoint"), LIMIT)?;
+    let r = read(&src.join("base.gsrpoint"), LIMIT)?;
+    let ctx = include_bytes!("anchor-context.bin");
+    let tip = &ctx[ctx.len() - 415..];
+    let state = kernel_state(&k, tip)?;
+    let joint_end = &include_bytes!("anchor51.bin")[264..];
+    ensure!(
+        state.state()[73..] == joint_end[192..],
+        "wrong base kernel peaks"
+    );
+    ensure!(
+        m6::open_point(&r)?.outputs().matches_header(
+            num(tip, 210),
+            tip[82..114].try_into()?,
+            tip[114..146].try_into()?
+        ),
+        "wrong base M6 snapshot"
+    );
+    let joint_id: [u8; 32] = risc0_binfmt::compute_image_id(&p.from_genesis)?
+        .as_bytes()
+        .try_into()?;
+    let mut joint = include_bytes!("anchor51.bin").to_vec();
+    joint[8..40].copy_from_slice(&joint_id);
+    let proof =
+        succinct::decode(&read(&src.join("joint.bin"), LIMIT)?).map_err(anyhow::Error::msg)?;
+    ensure!(
+        proof.journal.bytes == joint,
+        "expected full joint history to the Mainnet boundary"
+    );
+    succinct::verify(&proof, joint_id).map_err(anyhow::Error::msg)?;
+    let mut input = history51::IMAGE.to_vec();
+    input.push(2);
+    input.extend(&joint);
+    joint[8..40].copy_from_slice(&history51::IMAGE);
+    let w = prove(prover, &p.wj, &input, &joint, vec![proof])?;
+    let mut wcn = b"G51PM01\0".to_vec();
+    field(&k, &mut wcn);
+    field(&joint, &mut wcn);
+    field(&bincode::serialize(&w)?, &mut wcn);
+    let mut j = b"GRINR01\0".to_vec();
+    j.extend(hex::decode(IMAGE)?);
+    j.extend(&joint[40..152]);
+    j.extend(&joint[264..376]);
+    let m3 = project_header(prover, p, w, &j)?;
+    let mut inner = b"GRINGP1\0".to_vec();
+    inner.extend(j);
+    inner.extend(bincode::serialize(&m3)?);
+    let mut headers = b"GRINPT1\0".to_vec();
+    field(&inner, &mut headers);
+    headers.extend(include_bytes!("anchor-context.bin"));
     let (state, _) = History::open(&headers)?;
-    ensure!(state.height()==BASE && boundary(BASE,&id(state.tip()),state.work()),"migration endpoint");
-    event("migration",json!({"part":"M5.1","height":BASE}));
-    let ww = lift(prover,&p.wj,&w[off..off+488],&w[off+492..],
-        "071415771d14f388c1030eb761a6bbf6757fca4460e425e894572a721176e7f5")?;
-    let mut wcn = w[..8].to_vec();
-    field(&k,&mut wcn);
-    field(&ww.journal.bytes,&mut wcn);
-    field(&bincode::serialize(&ww)?,&mut wcn);
-    local_wcn(&state,&wcn,&k)?;
-
-    let stage = dest.with_file_name(format!(".cutover-{}", std::process::id()));
-    fs::create_dir(&stage)?;
-    let prefix = stage.join("base");
-    for (ext, bytes) in [("gsz",headers),("gsk51",wcn),("gskpoint",k),("gsrpoint",r)] {
-        save(&prefix.with_extension(ext), &bytes)?;
-    }
-    Points::open(&prefix,tools)?;
-    ensure!(!dest.try_exists()?, "migration destination exists");
-    fs::rename(stage,dest)?;
-    event("migrated",json!({"height":BASE,"network":false}));
+    ensure!(
+        state.height() == BASE && boundary(BASE, &id(state.tip()), state.work()),
+        "anchor endpoint"
+    );
+    let point = Points::validate(tools, headers, k, r, wcn)?;
+    gszkr_point_file::directory(dest, |stage| {
+        point.write_file(&stage.join("base.gszkr"))?;
+        Ok(())
+    })?;
+    event("anchored", json!({"height":BASE,"network":false}));
     Ok(())
 }
