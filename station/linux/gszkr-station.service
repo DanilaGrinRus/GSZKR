@@ -1,0 +1,17 @@
+[Unit]
+Description=GSZKR point station
+Documentation=https://github.com/DanilaGrinRus/GSZKR/blob/main/docs/STATION.md
+
+[Service]
+ExecStart=@APP@/runtime/point-worker --node station @DATA@
+# Everything is in DATA/logs already. Only messages about failures go to the journal
+StandardOutput=null
+Restart=on-failure
+RestartSec=60
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

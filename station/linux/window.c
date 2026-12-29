@@ -50,6 +50,7 @@ static gboolean call(gchar **out,const gchar *const *argv){
 static gboolean service(const gchar *verb,gchar **out){const gchar *a[]={"systemctl","--user",verb,SERVICE,NULL};return call(out,a);}
 
 /* --- drawing --- */
+/* no_show_all keeps the label of a button hidden as well */
 static void fill(GtkWidget *w,const gchar *const *names,const gchar *id){
     int n=gtk_combo_box_get_active(GTK_COMBO_BOX(w));
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(w));
@@ -113,7 +114,7 @@ static void draw(void){
     else what=g_strdup_printf("%s   ·   RISC Zero %s",or(get("on_card"),"Apple Metal"),or(get("on_risc0"),"?"));
     text(card,what);
     g_autofree gchar *note=NULL;
-    if(none)note=g_strdup_printf("%s\n%s",get("on_reason"),T("На процессоре скорее возможны только тесты: обычному нужно 2–3 суток на одни сутки блоков. Очень мощному можно дать работу в списке ниже.","A processor is realistic only for tests: an ordinary one needs 2 to 3 days for one day of blocks. A very powerful one can be chosen below."));
+    if(none)note=g_strdup_printf("%s%s%s",strcmp(get("on_reason"),"nvidia-smi names no card")?get("on_reason"):"",strcmp(get("on_reason"),"nvidia-smi names no card")?"\n":"",T("На процессоре скорее возможны только тесты: обычному нужно 2–3 суток на одни сутки блоков. Очень мощному можно дать работу в списке ниже.","A processor is realistic only for tests: an ordinary one needs 2 to 3 days for one day of blocks. A very powerful one can be chosen below."));
     else if(!strcmp(get("on_device"),"cpu"))note=g_strdup(T("Режим для проверки. Обычный процессор будет отставать от цепи.","This is for tests. An ordinary processor falls behind the chain."));
     else if(*get("on_program"))note=g_strdup_printf(T("Программа %s, сегмент 2^%s","Prover %s, segment 2^%s"),get("on_program"),get("on_segment"));
     text(card_note,note?note:"");gtk_widget_set_visible(card_note,note!=NULL);
@@ -123,7 +124,7 @@ static void draw(void){
     else if(running&&port)where=g_strdup_printf(T("Адрес: %s","Address: %s"),get("address"));
     text(address,where?where:"");gtk_widget_set_visible(address,where!=NULL);
     gtk_button_set_label(GTK_BUTTON(go),running?T("Остановить","Stop"):T("Запустить","Start"));
-    gtk_widget_set_name(go,running?"stop":"go");gtk_widget_set_sensitive(go,first_point||running);gtk_widget_set_visible(pick,!first_point);
+    gtk_widget_set_name(go,running?"stop":"go");gtk_widget_set_visible(go,first_point||running);gtk_widget_set_visible(pick,!first_point&&!running);gtk_widget_set_sensitive(pick,!asking);
     gtk_widget_set_sensitive(try_card,!asking&&!proving);
     gtk_button_set_label(GTK_BUTTON(try_card),asking?T("Проверяется…","Checking…"):T("Проверить видеокарту","Check the card"));
     GList *old=gtk_container_get_children(GTK_CONTAINER(list));for(GList *i=old;i;i=i->next)gtk_widget_destroy(i->data);g_list_free(old);
@@ -144,6 +145,7 @@ static void draw(void){
     gtk_widget_show_all(list);gtk_widget_set_visible(list,rows->len>0);
 }
 static void names(void){
+    gtk_widget_show(gtk_bin_get_child(GTK_BIN(go)));gtk_widget_show(gtk_bin_get_child(GTK_BIN(pick)));
     text(title,T("Станция точки","Point station"));gtk_button_set_label(GTK_BUTTON(lang),ru?"English":"Русский");
     text(serve_name,T("Кому раздавать","Serve to"));text(device_name,T("На чём считать","Prove on"));text(hours_name,T("Когда считать","Prove when"));
     gtk_button_set_label(GTK_BUTTON(at_login),T("Запускать при входе в систему","Start at sign-in"));
@@ -280,7 +282,7 @@ static void build(void){
     listen_box=setting(g,0,&serve_name,"listen");device_box=setting(g,1,&device_name,"prove");hours_box=setting(g,2,&hours_name,"hours");
     at_login=add(c,gtk_check_button_new_with_label(""),NULL,FALSE);g_signal_connect(at_login,"toggled",G_CALLBACK(on_login),NULL);
     list_caption=label(v,"strong",FALSE);gtk_widget_set_no_show_all(list_caption,TRUE);list=add(v,gtk_grid_new(),NULL,FALSE);gtk_grid_set_column_spacing(GTK_GRID(list),18);gtk_grid_set_row_spacing(GTK_GRID(list),6);
-    r=box(v,H,10,NULL);go=button(r,"go",G_CALLBACK(on_go));pick=button(r,NULL,G_CALLBACK(on_pick));gtk_widget_set_no_show_all(pick,TRUE);label(r,NULL,TRUE);logs=button(r,NULL,G_CALLBACK(on_logs));
+    r=box(v,H,10,NULL);go=button(r,"go",G_CALLBACK(on_go));gtk_widget_set_no_show_all(go,TRUE);pick=button(r,"go",G_CALLBACK(on_pick));gtk_widget_set_no_show_all(pick,TRUE);label(r,NULL,TRUE);logs=button(r,NULL,G_CALLBACK(on_logs));
 }
 int main(int argc,char **argv){
     const gchar *l=setlocale(LC_MESSAGES,"");ru=l&&g_str_has_prefix(l,"ru");setlocale(LC_NUMERIC,"C");
