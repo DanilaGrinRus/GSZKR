@@ -91,7 +91,7 @@ python3 from-scratch/selftest.py          # ALL PASS
 
 ## Earlier versions
 
-Every version is on the [releases page](https://github.com/DanilaGrinRus/GSZKR/releases). Guides and test logs of 0.4.2 to 0.4.8 are in [`point-maker-win/archive`](point-maker-win/archive/README.md).
+Every version is on the [releases page](https://github.com/DanilaGrinRus/GSZKR/releases). [CHANGELOG.md](CHANGELOG.md) lists the commits of each version. Guides and test logs of 0.4.2 to 0.4.8 are in [`point-maker-win/archive`](point-maker-win/archive/README.md).
 
 ## Licence
 
