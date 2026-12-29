@@ -20,7 +20,7 @@ fn live_unified() -> Result<()> {
         Ok(raw[12 + u32::from_be_bytes(raw[8..12].try_into()?) as usize..].to_vec())
     };
     let mut h = History::from_context(&payload("gsz")?[8..])?;
-    let fixture = include_bytes!("../../../../pilot049/unified/fixture.bin");
+    let fixture = include_bytes!("fixture.bin");
     let mut k = Kernels::new(
         num(fixture, 144),
         payload("gskpoint")?[1..]

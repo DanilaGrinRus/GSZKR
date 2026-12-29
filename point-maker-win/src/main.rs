@@ -25,6 +25,10 @@ static START: OnceLock<Instant> = OnceLock::new();
 fn event(name: &str, mut fields: Value) {
     fields["event"] = json!(name);
     node::journal::line(&fields);
+    if node::panel::LINES.load(Relaxed) {
+        node::panel::line(name, &fields);
+        return;
+    }
     if let Some(&ru)=UI.get(){
         if let Some(msg)=node::status::line(name,&fields,ru){
             println!("{name}\t{}",msg.replace(['\t','\n','\r']," "));

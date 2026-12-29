@@ -303,7 +303,9 @@ pub(super) fn start(listen: &str, first: Vec<u8>, per_day: u64) -> Result<(Offer
         "local" => SocketAddr::from((Ipv4Addr::LOCALHOST, discovery::PORT)),
         // The address of a computer may change. Whether a client is near is seen per connection.
         "lan" => SocketAddr::from((Ipv4Addr::UNSPECIFIED, discovery::PORT)),
-        other => other.parse().context("listen: lan, local or ADDRESS:PORT")?,
+        // Everybody who can reach this computer. Nothing is announced.
+        "internet" => SocketAddr::from((Ipv4Addr::UNSPECIFIED, discovery::PORT)),
+        other => other.parse().context("listen: lan, local, internet or ADDRESS:PORT")?,
     };
     let listener = open(bind).with_context(|| format!("cannot listen on {bind}"))?;
     let bound = listener.local_addr()?;

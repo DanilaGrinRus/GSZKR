@@ -19,6 +19,7 @@ mod ranges;
 mod rebuild;
 mod device;
 pub(crate) mod journal;
+pub(crate) mod panel;
 mod serve;
 mod service;
 mod state;
@@ -179,8 +180,19 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     if args.first().is_some_and(|a|a=="device") {
         let (mut wish,mut rest,mut trial)=(device::Wish::default(),&args[1..],false);
         if let Some(mode)=rest.first().and_then(|w|device::Wish::mode(w)) {wish.mode=mode;rest=&rest[1..];}
-        for a in rest {if a=="try" {trial=true} else {ensure!(wish.set(a)?,"unknown setting {a}")}}
+        for a in rest {if a=="try" {trial=true} else if a=="lines" {panel::LINES.store(true,std::sync::atomic::Ordering::Relaxed)} else {ensure!(wish.set(a)?,"unknown setting {a}")}}
         return station::show(tools,wish,trial);
+    }
+    match args {
+        [op,dir] if op=="status" => {panel::show(Path::new(dir)); return Ok(());}
+        [op,dir,changes @ ..] if op=="settings" => return panel::set(Path::new(dir),changes),
+        // Everything else is in DIR/station.conf
+        [op,dir] if op=="station" => {
+            let o=panel::load(Path::new(dir))?;
+            let s=station::Station{tools,wish:o.wish,tested:Default::default(),dir:Path::new(dir),blocks:"@mainnet"};
+            return station::run(&s,&o.listen,&o.settings,false);
+        }
+        _ => {}
     }
     let programs = proof::Programs::open(root)?;
     match args {
@@ -312,7 +324,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             let prover=risc0_zkvm::ExternalProver::new("linux",tools.join(format!("r0vm-{dev}")));
             return service::run(tools,&programs,&prover,Path::new(dir),addr,goal,op=="once");
         }
-        _=>anyhow::bail!("--node check STEM_OR_FILE | extend cpu|cuda PREVIOUS.gszkr BLOCKS_DIR_OR_@mainnet COUNT NEW_DIR [CURRENT.gszkr] | pack STEM NEW.gszkr | unpack FILE.gszkr NEW_DIRECTORY | raw-forward RAW NEW_RAW HEIGHT BLOCKS_DIR_OR_@mainnet | preflight RAW | export-jobs RAW JOBS | export-balance RAW JOBS | balance cpu|cuda RAW WORK | balance-extend cpu|cuda OLD_BALANCED_DIR NEW_POINT_DIR RAW NEW_DIR | rehearse-balance OLD_RAW NEW_RAW [DIR] | rebuild cpu|cuda RAW WORK | anchor cpu|cuda FRESH_INPUTS NEW_DIRECTORY | inventory | sample-m5 KERNEL_DUMP NEW_DIRECTORY | sample-m6 NEW_DIRECTORY | sample | preview N | find lan|internet|local | receive ADDRESS|lan|internet|local NEW_DIRECTORY | receive-v1 ADDRESS NEW_DIRECTORY | boundary ADDRESS N LO SO LR SR CONTEXT_HEX | serve ADDRESS [STEM_OR_FILE] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT | station [auto|cuda|cpu] DIRECTORY lan|local|ADDRESS:PORT [every=1440] [depth=60] [hours=2-7] [traffic=5000] [card=N] [segment=18..21] [blocks=DIR] [once] | device [auto|cuda|cpu] [card=N] [segment=18..21] [try]")
+        _=>anyhow::bail!("--node check STEM_OR_FILE | extend cpu|cuda PREVIOUS.gszkr BLOCKS_DIR_OR_@mainnet COUNT NEW_DIR [CURRENT.gszkr] | pack STEM NEW.gszkr | unpack FILE.gszkr NEW_DIRECTORY | raw-forward RAW NEW_RAW HEIGHT BLOCKS_DIR_OR_@mainnet | preflight RAW | export-jobs RAW JOBS | export-balance RAW JOBS | balance cpu|cuda RAW WORK | balance-extend cpu|cuda OLD_BALANCED_DIR NEW_POINT_DIR RAW NEW_DIR | rehearse-balance OLD_RAW NEW_RAW [DIR] | rebuild cpu|cuda RAW WORK | anchor cpu|cuda FRESH_INPUTS NEW_DIRECTORY | inventory | sample-m5 KERNEL_DUMP NEW_DIRECTORY | sample-m6 NEW_DIRECTORY | sample | preview N | find lan|internet|local | receive ADDRESS|lan|internet|local NEW_DIRECTORY | receive-v1 ADDRESS NEW_DIRECTORY | boundary ADDRESS N LO SO LR SR CONTEXT_HEX | serve ADDRESS [STEM_OR_FILE] | run|once cpu|cuda DIRECTORY ADDRESS auto|HEIGHT | station [auto|cuda|cpu] DIRECTORY lan|local|ADDRESS:PORT [every=1440] [depth=60] [hours=2-7] [traffic=5000] [card=N] [segment=18..21] [blocks=DIR] [once] | station DIRECTORY | settings DIRECTORY KEY=VALUE... | status DIRECTORY | device [auto|cuda|cpu] [card=N] [segment=18..21] [try]")
     }
     Ok(())
 }
