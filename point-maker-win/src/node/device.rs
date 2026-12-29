@@ -310,12 +310,15 @@ impl Choice {
 /// The best card, or why there is none. `lower` takes that many steps off a
 /// segment that was not set by hand: after a proof failed for want of memory.
 pub(super) fn choose(wish: &Wish, cards: &[Card], builds: &Builds, lower: u32) -> std::result::Result<Choice, String> {
+    select(cfg!(all(target_os = "macos", target_arch = "aarch64")), wish, cards, builds, lower)
+}
+fn select(apple: bool, wish: &Wish, cards: &[Card], builds: &Builds, lower: u32) -> std::result::Result<Choice, String> {
     if wish.mode == Mode::Cpu {
         let build = builds.newest(Kind::Cpu).cloned().ok_or_else(|| format!("{NAME_CPU} is missing"))?;
         return Ok(Choice { card: None, build, segment: wish.segment.unwrap_or(PROCESSOR) });
     }
     // On a Mac with an Apple chip. NOT VERIFIED: nothing was measured there yet.
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && wish.mode == Mode::Auto {
+    if apple && wish.mode == Mode::Auto {
         let build = builds.newest(Kind::Metal).cloned().ok_or_else(|| format!("{NAME_METAL} is missing"))?;
         return Ok(Choice { card: None, build, segment: wish.segment.unwrap_or(PROCESSOR.saturating_sub(lower).max(SMALLEST)) });
     }
@@ -347,6 +350,20 @@ pub(super) fn choose(wish: &Wish, cards: &[Card], builds: &Builds, lower: u32) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The same everywhere, also when the tests run on a Mac.
+    fn choose(w: &Wish, c: &[Card], b: &Builds, lower: u32) -> std::result::Result<Choice, String> {
+        select(false, w, c, b, lower)
+    }
+    #[test]
+    fn a_mac_with_an_apple_chip_takes_metal() {
+        let get = |b: &Builds, lower| select(true, &Wish::default(), &[], b, lower).map(|c| (c.build.kind, c.segment, c.title()));
+        let b = builds(&["r0vm-metal", "r0vm-cpu"]);
+        assert_eq!(get(&b, 0), Ok((Kind::Metal, 19, "Apple Metal".into())));
+        assert_eq!(get(&b, 5).unwrap().1, SMALLEST);
+        assert!(get(&all(), 0).unwrap_err().contains("r0vm-metal"));
+        let own = Wish { mode: Mode::Cpu, ..Wish::default() };
+        assert_eq!(select(true, &own, &[], &b, 0).unwrap().build.kind, Kind::Cpu);
+    }
     fn card(line: &str) -> Card {
         Card::parse(line).unwrap()
     }

@@ -117,6 +117,9 @@ fn lan_candidate(
 fn multicast(ip: Ipv4Addr, port: u16) -> Result<(UdpSocket, UdpSocket)> {
     let rx = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     rx.set_reuse_address(true)?;
+    // A Mac lets a wallet and a station listen side by side only with this.
+    #[cfg(target_os = "macos")]
+    rx.set_reuse_port(true)?;
     rx.bind(&SockAddr::from(SocketAddrV4::new(
         Ipv4Addr::UNSPECIFIED,
         port,
