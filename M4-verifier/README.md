@@ -1,5 +1,7 @@
 # grin-history-verify
 
+**Security:** this version uses RISC Zero 3.1.0, whose proofs can be forged ([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4)). Do not take points from people you do not trust. [Details](../README.md)
+
 Standalone verifier of the ZK history proof of the Grin header chain, as specified in [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96) §4 and §6. This is milestone M4 of the funding request.
 
 The crate sits at `Source/chain/history-verify`. For the context check it uses two neighbours, included in this folder: `Source/chain/headers` (GrinSight's header rules) and `Source/vendor/grin` (Grin 5.5.2).

@@ -2,7 +2,7 @@
 
 [Русский](STATION.ru.md) · [Measurements](MEASUREMENTS-3.2.0.md)
 
-**Test build on RISC Zero 3.2.0. Not released, no outside review yet.** On 29 December 2026 it extended a real Mainnet point by itself for the first time: 76 blocks in 8.9 minutes on a GTX 1660 Super with 6 GB. A whole day in one go has not been run yet. The source is in the branch [`station-3.2.0`](https://github.com/DanilaGrinRus/GSZKR/tree/station-3.2.0).
+**Test build on RISC Zero 3.2.0, no outside review yet.** [Release 0.5.0T for Linux](https://github.com/DanilaGrinRus/GSZKR/releases/tag/station-0.5.0T). On 29 December 2026 it extended a real Mainnet point by itself for the first time: 76 blocks in 8.9 minutes on a GTX 1660 Super with 6 GB. A whole day in one go has not been run yet. The source is in the branch [`station-3.2.0`](https://github.com/DanilaGrinRus/GSZKR/tree/station-3.2.0).
 
 A station keeps one proven point of the Grin chain fresh. Once a day it takes the new blocks from Grin peers, proves them on an NVIDIA card and hands the new point to wallets. A wallet checks the proof itself, so it does not have to trust the station. There are no keys and no coins on it.
 

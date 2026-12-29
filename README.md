@@ -2,9 +2,11 @@
 
 One file of about 250 KB shows that every Grin Mainnet header from genesis to a chosen block follows the rules, proof of work included. A wallet or a node checks it in about 20 ms instead of downloading 1.7 GB of headers. Two more proofs cover the kernels and the range proofs. The format of the header proof is proposed in [grin-rfcs#96](https://github.com/mimblewimble/grin-rfcs/pull/96).
 
-[Русский](README.ru.md) · [Download Point Maker 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Check a proof](#check-a-proof) · [What is not done](#what-is-not-done)
+[Русский](README.ru.md) · [Telegram](https://t.me/grinsightwallet) · [X](https://x.com/GrinSightWallet) · [Download Point Maker 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Check a proof](#check-a-proof) · [What is not done](#what-is-not-done)
 
 **Experimental.** There has been no full independent review of the proof programs. You need no wallet and no keys for anything here.
+
+**Security: proofs of RISC Zero 3.1.0 can be forged.** The advisory [GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4) of 15 December 2026 covers every version before 3.2.0, and so Point Maker up to 0.4.9, the verifier in `M4-verifier` and the patched Grin node in this branch. `VALID` from them does not by itself prove the history. Do not take points from people you do not trust, and compare the endpoint with your own fully synced node. The [test station and node 0.5.0T](https://github.com/DanilaGrinRus/GSZKR/releases/tag/station-0.5.0T) use the fixed RISC Zero 3.2.0.
 
 ## What a proof says and what it does not
 
@@ -16,9 +18,9 @@ One file of about 250 KB shows that every Grin Mainnet header from genesis to a 
 
 A proof cannot show that its chain is the one with the most work today. Compare the endpoint with several independent nodes, as the wallet and the node do.
 
-## In progress: point station and measurements on RISC Zero 3.2.0
+## Test release: point station and measurements on RISC Zero 3.2.0
 
-A program that extends the point once a day by itself and serves it to wallets. Test build, not released. [Point station](docs/STATION.md) · [Measurements by card](docs/MEASUREMENTS-3.2.0.md) · [Test point 4,169,700 with coin balance](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700)
+A program that extends the point once a day by itself and serves it to wallets. [Test release 0.5.0T for Linux](https://github.com/DanilaGrinRus/GSZKR/releases/tag/station-0.5.0T), together with a Grin node that starts from such a point. No outside review yet. [Point station](docs/STATION.md) · [Measurements by card](docs/MEASUREMENTS-3.2.0.md) · [Test point 4,169,700 with coin balance](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700)
 
 ## Where it is used
 
@@ -47,7 +49,7 @@ cargo build --release
 ./target/release/grin-history-verify ../../../../M3-prover/demo/mainnet-extension/GrinSight-Mainnet-4134284.gspoint
 ```
 
-`VALID` and exit code 0 mean that every check passed. The verifier uses no network and has no settings: the identifiers of the proof programs and the genesis block are compiled in.
+`VALID` and exit code 0 mean that every check passed. Mind the security note at the top: a proof of RISC Zero 3.1.0 can be forged. The verifier uses no network and has no settings: the identifiers of the proof programs and the genesis block are compiled in.
 
 To repeat the author's other checks:
 
@@ -88,6 +90,7 @@ python3 from-scratch/selftest.py          # ALL PASS
 - A run from genesis with the tools of `M3-prover/from-scratch` has not been done in full. The table at the end of the [guide](HOW-TO-CREATE-A-POINT-FROM-SCRATCH.md) lists what was checked.
 - `M3-prover/tools/extend.sh` has not been run on a GPU in its present form.
 - There are no measurements on phones.
+- Point Maker and the verifier in this branch have not been moved to RISC Zero 3.2.0 yet.
 
 ## Earlier versions
 

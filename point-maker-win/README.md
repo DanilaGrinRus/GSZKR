@@ -2,6 +2,8 @@
 
 ## Point Maker 0.4.9 · fixes from issue #4
 
+**Security:** this version uses RISC Zero 3.1.0, whose proofs can be forged ([GHSA-2hwm-f3w3-mqh4](https://github.com/risc0/risc0/security/advisories/GHSA-2hwm-f3w3-mqh4)). Do not take points from people you do not trust. [Details](../README.md)
+
 [Release 0.4.9](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-maker-0.4.9) · [Windows x64 ZIP](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-Windows-x64.zip) · [Linux x64 tar.gz](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-Linux-x64.tar.gz) · [SHA-256](https://github.com/DanilaGrinRus/GSZKR/releases/download/point-maker-0.4.9/GSZKR-Point-Maker-0.4.9-SHA256SUMS.txt)
 
 This release refuses blocks dated in the future, survives damaged proof files and no longer retries a step that can never succeed. The proof programs and formats are those of 0.4.6 to 0.4.8. The computer clock has to be right. Found by whiteblackman, see [issue #4](https://github.com/DanilaGrinRus/GSZKR/issues/4).
