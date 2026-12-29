@@ -29,17 +29,19 @@ index 0112f232..e4343a23 100644
  
  [dev-dependencies]
 diff --git a/chain/src/chain.rs b/chain/src/chain.rs
-index e8bc556d..8207ea75 100644
+index e8bc556d..6ffaca4d 100644
 --- a/chain/src/chain.rs
 +++ b/chain/src/chain.rs
-@@ -1066,6 +1066,14 @@ impl Chain {
+@@ -1066,6 +1066,16 @@ impl Chain {
  		self.get_header_by_height(txhashset_height)
  	}
  
 +	/// Peers hand out the state of a block two days back. A node that started
 +	/// from a younger history point holds no header for that block yet, and
-+	/// needs none: the state of a block after the point follows. Returns how
-+	/// many more blocks that takes, or `None` when state sync can go on.
++	/// needs none: the state of a block after the point follows. That block has to
++	/// be a coinbase maturity above the first header held: a later block that spends
++	/// a coinbase is checked against the header 1,440 blocks before it. Returns how
++	/// many more blocks all that takes, or `None` when state sync can go on.
 +	pub fn state_sync_wait(&self) -> Result<Option<u64>, Error> {
 +		Ok(blocks_to_wait(self.header_head()?.height, self.header_floor))
 +	}
@@ -47,7 +49,7 @@ index e8bc556d..8207ea75 100644
  	// Special handling to make sure the whole kernel set matches each of its
  	// roots in each block header, without truncation. We go back header by
  	// header, rewind and check each root. This fixes a potential weakness in
-@@ -1757,6 +1765,29 @@ impl Chain {
+@@ -1757,6 +1767,40 @@ impl Chain {
  	}
  }
  
@@ -55,21 +57,32 @@ index e8bc556d..8207ea75 100644
 +	let threshold = global::state_sync_threshold() as u64;
 +	let interval = global::txhashset_archive_interval();
 +	let archive = head.saturating_sub(threshold) / interval * interval;
-+	if floor == 0 || archive >= floor {
++	// The first block applied to the snapshot looks this far back.
++	let lowest = floor + global::coinbase_maturity() - 1;
++	if floor == 0 || archive >= lowest {
 +		return None;
 +	}
-+	Some((floor.div_ceil(interval) * interval + threshold).saturating_sub(head))
++	Some((lowest.div_ceil(interval) * interval + threshold).saturating_sub(head))
 +}
 +
 +#[test]
 +fn state_sync_waits_for_a_snapshot_above_the_point() {
 +	global::set_local_chain_type(global::ChainTypes::Mainnet);
-+	// The first header held and the first snapshot above it.
-+	let (floor, snapshot) = (4_169_640, 4_170_240);
-+	assert_eq!(blocks_to_wait(4_170_449, floor), Some(2_671));
++	// The first header held and the first snapshot a maturity above it. The one
++	// before it, 4,170,960, would leave blocks whose old coinbases cannot be checked.
++	let (floor, snapshot) = (4_169_640, 4_171_680);
++	assert_eq!(blocks_to_wait(4_170_449, floor), Some(4_111));
++	assert_eq!(blocks_to_wait(4_170_960 + 2_880, floor), Some(720));
 +	assert_eq!(blocks_to_wait(snapshot + 2_879, floor), Some(1));
 +	assert_eq!(blocks_to_wait(snapshot + 2_880, floor), None);
-+	assert_eq!(blocks_to_wait(snapshot + 2_880, snapshot), None);
++	// Whatever the floor, the first block after the snapshot finds its cutoff header.
++	for floor in 4_167_000..4_168_500 {
++		let head = 4_160_000 + blocks_to_wait(4_160_000, floor).unwrap();
++		let archive = head - 2_880;
++		assert_eq!((blocks_to_wait(head, floor), archive % 720), (None, 0));
++		assert!(archive + 1 - global::coinbase_maturity() >= floor);
++		assert!(archive - 720 + 1 - global::coinbase_maturity() < floor);
++	}
 +	// A node that started from genesis never waits.
 +	assert_eq!(blocks_to_wait(10, 0), None);
 +}
