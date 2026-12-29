@@ -1,0 +1,15 @@
+[package]
+name = "gszkr-balance-guest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gszkr-balance-core = { path = "core" }
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std"] }
+
+[workspace]
+
+[profile.release]
+lto = true
+opt-level = 3

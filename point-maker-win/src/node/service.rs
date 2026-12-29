@@ -2,7 +2,7 @@
 use super::*;
 use proof::{HistorySet, Programs};
 use std::time::Duration;
-const DELTA_LIMIT: usize = 512 * 1024 * 1024;
+pub(super) const DELTA_LIMIT: usize = 512 * 1024 * 1024;
 
 /// Blocks that can never become a point, however often they are tried: their
 /// headers commit to outputs or range proofs that are not valid. A failed
@@ -68,7 +68,7 @@ pub(super) fn save(path: &Path, bytes: &[u8]) -> Result<()> {
 fn stem(dir: &Path, height: u64) -> PathBuf {
     dir.join(format!("GrinSight-Mainnet-{height}"))
 }
-fn read_changes(folder: &Path) -> Result<Vec<u8>> {
+pub(super) fn read_changes(folder: &Path) -> Result<Vec<u8>> {
     let delta = read(&folder.join("changes.bin"), DELTA_LIMIT)?;
     ensure!(read(&folder.join("changes.sha256"), 64)? == sha(&delta).as_bytes(), "changes");
     Ok(delta)
@@ -146,16 +146,8 @@ fn compatible(
     heights.sort_unstable();
     for h in heights.into_iter().rev() {
         let path = stem(&dir.join(h.to_string()), h);
-        let mut magic = [0; 8];
-        if File::open(path.with_extension("gsrpoint"))
-            .and_then(|mut f| f.read_exact(&mut magic))
-            .is_err()
-            || &magic != b"GRINRPT1"
-        {
-            continue;
-        }
         if let Ok(p) = Points::open(&path, tools) {
-            if p.state.height() == h
+            if p.ranges.starts_with(b"GRINRPT1") && p.state.height() == h
                 && p.state.work() > seed.state.work()
                 && p.state.work() < latest.state.work()
             {
@@ -189,7 +181,7 @@ fn resume(dir: &Path, tools: &Path, base: &HistorySet, end: u64) -> Result<(Hist
         "checkpoint mismatch"
     );
     let state = History::open(&headers)?.0;
-    verify_m4(tools, &prefix.with_extension("gsz"), &state)?;
+    verify_m4_bytes(tools, &headers, &state)?;
     ensure!(
         state.height() == end && state.work() > base.state.work(),
         "height or work"
@@ -233,8 +225,8 @@ impl Job<'_> {
             wcn: old.wcn.clone(),
         };
         let mut changes = vec![];
-        let mut ledger = ranges::Ledger::open(self.tools.parent().unwrap())?;
-        ledger.apply(prior, old.state.height() - BASE)?;
+        let mut ledger = ranges::Ledger::open(&self.tools.parent().unwrap().join("data/node/rangeproofs.dump"))?;
+        ledger.apply(prior, old.state.height() - ledger.height)?;
         ledger.check(old.state.tip())?;
         let mut changed = u64::MAX;
         while h.state.height() < goal {
@@ -303,15 +295,8 @@ impl Job<'_> {
             }
             other => other?,
         };
-        let stage = self.dir.join(format!(".stage-{goal}"));
-        fs::create_dir_all(&stage)?;
-        let path = stem(&stage, goal);
-        write_history(&path, &h)?;
-        save(&path.with_extension("gsrpoint"), &raw)?;
         let full = [prior, &changes].concat();
-        save(&stage.join("changes.bin"), &full)?;
-        save(&stage.join("changes.sha256"), sha(&full).as_bytes())?;
-        let p = Points::open(&path, self.tools)?;
+        let p = Points::validate(self.tools, h.headers, h.kernels, raw, h.wcn)?;
         ensure!(
             p.state.height() == goal && p.state.work() > old.state.work(),
             "refusing rollback"
@@ -326,9 +311,12 @@ impl Job<'_> {
             ));
             fs::rename(&dest, bad)?;
         }
-        fs::rename(&stage, &dest)?;
-        #[cfg(unix)]
-        File::open(self.dir)?.sync_all()?;
+        gszkr_point_file::directory(&dest, |stage| {
+            p.write_file(&stem(stage, goal).with_extension("gszkr"))?;
+            save(&stage.join("changes.bin"), &full)?;
+            save(&stage.join("changes.sha256"), sha(&full).as_bytes())?;
+            Ok(())
+        })?;
         Ok((p, full))
     }
 }

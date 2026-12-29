@@ -30,7 +30,7 @@ fn main() -> ExitCode {
         }
     }
     let [path] = args.as_slice() else {
-        eprintln!("usage: grin-history-verify <receipt.gsz | point.gspoint>");
+        eprintln!("usage: grin-history-verify <receipt.gsz | point.gspoint | --stdin | --unified-stdin | --balanced-stdin>");
         return ExitCode::from(2);
     };
     #[cfg(feature = "context")]
@@ -38,14 +38,27 @@ fn main() -> ExitCode {
     #[cfg(not(feature = "context"))]
     let limit = grin_history_verify::MAX_CONTAINER_BYTES as u64;
     let mut bytes = Vec::new();
-    if let Err(e) = File::open(path).and_then(|f| f.take(limit + 1).read_to_end(&mut bytes)) {
+    let input = if path == "--stdin" || path == "--unified-stdin" || path == "--balanced-stdin" {
+        std::io::stdin().lock().take(limit + 1).read_to_end(&mut bytes)
+    } else {
+        File::open(path).and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
+    };
+    if let Err(e) = input {
         eprintln!("cannot read {}: {e}", path.to_string_lossy());
         return ExitCode::from(2);
     }
 
-    let (endpoint, kind) = if bytes.starts_with(b"GRINPT1\0") {
+    let balanced = path == "--balanced-stdin";
+    let unified = balanced || path == "--unified-stdin";
+    let (endpoint, kind) = if unified || bytes.starts_with(b"GRINPT1\0") {
         #[cfg(feature = "context")]
-        match grin_history_verify::context::VerifiedPoint::open_at(&bytes, now()) {
+        match if balanced {
+            grin_history_verify::context::VerifiedPoint::open_balanced_at(&bytes, now())
+        } else if unified {
+            grin_history_verify::context::VerifiedPoint::open_unified_at(&bytes, now())
+        } else {
+            grin_history_verify::context::VerifiedPoint::open_at(&bytes, now())
+        } {
             Ok(point) => (point.endpoint().clone(), "point (receipt + context)"),
             Err(e) => {
                 eprintln!("REJECTED: {e}");
@@ -68,7 +81,13 @@ fn main() -> ExitCode {
     };
 
     println!("VALID {kind}");
-    println!("image_id            {}", hex(&grin_history_verify::image_for_height(endpoint.height())));
+    if unified {
+        println!("note                compare height, hash and work with your own best chain");
+    }
+    let image=grin_history_verify::image_for_height(endpoint.height());
+    #[cfg(feature="context")]
+    let image=if balanced {grin_history_verify::context::BALANCED_IMAGE} else if unified {grin_history_verify::context::UNIFIED_IMAGE} else {image};
+    println!("image_id            {}", hex(&image));
     println!("height              {}", endpoint.height());
     println!("header_hash         {}", hex(&endpoint.header_hash()));
     println!("total_work          {}", endpoint.total_work());

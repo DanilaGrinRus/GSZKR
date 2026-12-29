@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$BuildDir,
     [switch]$QA
 )
+throw 'GSZKR 0.4.9 is a local proof rebuild. Release packaging is locked until fresh 3.2.0 Mainnet receipts, prefixes, demo assets and Point Check are pinned.'
 $ErrorActionPreference='Stop'
 $bin=[IO.Path]::GetFullPath($BuildDir)
 $fx=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
@@ -14,7 +15,7 @@ foreach($file in $node + @("runtime/msvcp140.dll","runtime/vcruntime140.dll","ru
     $path=Join-Path $bin $file
     if($QA -and $file -eq 'runtime/cuda.exe' -and !(Test-Path -LiteralPath $path)) {continue}
     $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-    if ($file -eq 'runtime/check.exe' -and $hash -ne '84b960a021b368c702d547c6ab89fe2beb0babfefff8afc3f81591486d0c29e4') {throw 'Point Check mismatch'}
+    if ($file -eq 'runtime/check.exe' -and $hash -ne 'f5dc7bc84a302349940304d616f758a9df631d5bc64c37e6cc5a3bc2980b0a8d') {throw 'Point Check mismatch'}
     $hashes+='{"'+$file+'","'+$hash+'"},'
 }
 $hashes+='}; }'

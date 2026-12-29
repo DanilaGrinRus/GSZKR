@@ -1,0 +1,16 @@
+[package]
+name = "msm-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Runs the shared point sum inside the zkVM against known multiples of the base point"
+
+[dependencies]
+k256={version="=0.13.4",default-features=false,features=["arithmetic","expose-field","ecdsa"]}
+risc0-bigint2 = "=1.4.14"
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std"] }
+
+[workspace]
+[profile.release]
+lto = true
+opt-level = 3

@@ -1,4 +1,3 @@
-// Image ID of the join program (rangeproof_join) this verifier accepts.
-// EXPERIMENTAL: it changes whenever the leaf or the join program changes;
-// build.sh pins the one of its own build in a copy of this crate.
-[3, 225, 205, 181, 97, 13, 99, 119, 65, 16, 167, 174, 116, 129, 111, 148, 200, 59, 220, 113, 41, 248, 16, 117, 219, 105, 105, 71, 52, 89, 105, 122]
+// RISC Zero 3.2.0, node-guests/IMAGES.txt
+// e5d7d7a6046e0b87e86a807785f59aa62ecb8f139c7ea4b901a409538822f3da
+[229, 215, 215, 166, 4, 110, 11, 135, 232, 106, 128, 119, 133, 245, 154, 166, 46, 203, 143, 19, 156, 126, 164, 185, 1, 164, 9, 83, 136, 34, 243, 218]

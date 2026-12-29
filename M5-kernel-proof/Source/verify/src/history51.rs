@@ -4,7 +4,7 @@
 //! The caller binds the full M3 header and checks the M5 peaks and excess.
 use crate::node::{open_point, KernelPoint};
 use blake2::{digest::consts::U32, Blake2b, Digest};
-pub const IMAGE: [u8; 32] = [77, 24, 12, 178, 192, 183, 22, 93, 136, 52, 154, 123, 86, 202, 135, 156, 133, 38, 129, 156, 251, 0, 49, 8, 64, 182, 43, 12, 147, 147, 64, 104];
+pub const IMAGE: [u8; 32] = [99, 225, 23, 98, 156, 83, 35, 159, 14, 55, 135, 19, 76, 194, 28, 91, 116, 104, 45, 15, 213, 16, 254, 5, 110, 152, 144, 83, 153, 233, 90, 132];
 const GENESIS: &[u8; 224] = include_bytes!("genesis51.bin");
 const MAX: usize = 2 << 20;
 pub const LIMIT: usize = 20 + 488 + 2 * MAX;

@@ -80,13 +80,18 @@ pub fn excess_point(commitment: &[u8]) -> Option<AffinePoint> {
 
 /// The 32-byte message a kernel signs (`KernelFeatures::kernel_sig_msg`).
 pub fn message(kernel: &[u8]) -> Option<Hash> {
+    signed_fields(kernel).map(|parts| hash(&parts))
+}
+
+/// The fields whose hash is the message of a kernel.
+pub fn signed_fields(kernel: &[u8]) -> Option<[&[u8]; 3]> {
     let (kind, fee, lock) = (&kernel[..1], &kernel[1..9], &kernel[9..17]);
     let zero = |bytes: &[u8]| bytes.iter().all(|byte| *byte == 0);
     match kind[0] {
-        0 if zero(lock) => Some(hash(&[kind, fee])),
-        1 if zero(fee) && zero(lock) => Some(hash(&[kind])),
-        2 => Some(hash(&[kind, fee, lock])),
-        3 if zero(&lock[..6]) => Some(hash(&[kind, fee, &lock[6..]])),
+        0 if zero(lock) => Some([kind, fee, &[]]),
+        1 if zero(fee) && zero(lock) => Some([kind, &[], &[]]),
+        2 => Some([kind, fee, lock]),
+        3 if zero(&lock[..6]) => Some([kind, fee, &lock[6..]]),
         _ => None,
     }
 }
@@ -226,6 +231,8 @@ pub fn run(input: &[u8]) -> Option<[u8; JOURNAL]> {
 // receives two checked field witnesses per signature, after all 114-byte records.
 #[cfg(target_os="zkvm")]
 mod optimized;
+#[cfg(target_os = "zkvm")]
+mod msm;
 #[cfg(target_os="zkvm")]
 pub fn run_hinted(input: &[u8]) -> Option<[u8; JOURNAL]> {
     let count = usize::from(u16::from_be_bytes(input.get(..2)?.try_into().ok()?));

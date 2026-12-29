@@ -9,6 +9,8 @@ use risc0_zkvm::guest::env;
 
 #[path = "../era_pow.rs"]
 mod era_pow;
+#[path = "../b2.rs"]
+mod b2;
 #[path = "../extension_format.rs"]
 mod format;
 

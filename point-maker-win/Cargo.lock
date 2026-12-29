@@ -1021,6 +1021,7 @@ dependencies = [
  "elliptic-curve",
  "rfc6979",
  "signature 2.2.0",
+ "spki",
 ]
 
 [[package]]
@@ -1080,6 +1081,7 @@ dependencies = [
  "ff",
  "generic-array",
  "group",
+ "pkcs8",
  "rand_core 0.6.4",
  "sec1",
  "subtle",
@@ -1170,7 +1172,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "778e2ac28f6c47af28e4907f13ffd1e1ddbd400980a9abd7c8df189bf578a5ad"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1477,6 +1479,24 @@ dependencies = [
  "ff",
  "rand_core 0.6.4",
  "subtle",
+]
+
+[[package]]
+name = "gszkr-balance-core"
+version = "0.1.0"
+dependencies = [
+ "k256",
+ "risc0-bigint2",
+]
+
+[[package]]
+name = "gszkr-point-file"
+version = "0.4.9"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -2338,9 +2358,12 @@ dependencies = [
  "anyhow",
  "bincode",
  "blake2",
+ "chrono",
  "futures-lite",
  "grin-kernel-core",
  "grin-kernel-verify",
+ "gszkr-balance-core",
+ "gszkr-point-file",
  "hex",
  "k256",
  "mainline",
@@ -2352,6 +2375,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "socket2",
+ "tempfile",
 ]
 
 [[package]]
@@ -2681,6 +2705,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3df6368f71f205ff9c33c076d170dd56ebf68e8161c733c0caa07a7a5509ed53"
 
 [[package]]
+name = "risc0-bigint2"
+version = "1.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43d497a20f29fafe5c188025761a05a62b3903a6b62e2f3fa20d77d0ab387ad0"
+dependencies = [
+ "include_bytes_aligned",
+ "stability",
+]
+
+[[package]]
 name = "risc0-binfmt"
 version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2704,9 +2738,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-build"
-version = "3.0.7"
+version = "3.0.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d273f3c964b1f350b880ec22bf279a1a48e8d40aa8135c3ad15db714bc0ea84"
+checksum = "b784da63f264258c697bbeb46119a5a9f4910e60bd63f6ecc37d5a0fc6a313b1"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -2740,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-keccak"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2760,7 +2794,7 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-keccak-sys"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "cc",
  "derive_more",
@@ -2772,9 +2806,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion"
-version = "4.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7669f85fd71e871d4de56bdd5964e951132b4e0be39846982fd8517ee66678a9"
+checksum = "251c24206d03ed241cf81c07e270801af13b36451342fbd8d18bd33ca3481f15"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2799,9 +2833,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion-control-zkrs"
-version = "4.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc7f8b264ea4dea2909c2dea39fd1952b835d4688a45ac7b0eed07c642df1667"
+checksum = "87c9d69a85915acc468be35fcc7230228f225f1e233e81588524194091b157bf"
 dependencies = [
  "liblzma",
  "phf",
@@ -2810,9 +2844,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion-sys"
-version = "4.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77af839ca6a70e21558e13c4944570b9752bd788fccd09618683fc231f449d80"
+checksum = "18e645329e7ebe97214b64201de06142edefaa3219e175aefa57d149a5c7d025"
 dependencies = [
  "glob",
  "risc0-build-kernel",
@@ -2823,9 +2857,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion-zkrs"
-version = "4.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "667665b4fafafeb5b589aaf2cc825ec688bdb2b6cddad5ce9d28001d5366fb5d"
+checksum = "25e6efbd89d0238b792fe129f003a3b0ba4e9853579fc6ea5c8161b50868795a"
 dependencies = [
  "liblzma",
  "phf",
@@ -2834,9 +2868,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-rv32im"
-version = "4.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22ba1052a54888200a31d104e1c560ef6d95965ab8eb801cfa3a3e534b90dca7"
+checksum = "d0050eb6efd3ddb4ddbfbc115e791d9aa22490a4182198a269992e80a651ecd4"
 dependencies = [
  "anyhow",
  "bit-vec",
@@ -2868,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-rv32im-sys"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "cc",
  "cust",
@@ -2894,9 +2928,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-groth16"
-version = "3.0.6"
+version = "3.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "386b24397b788d034a4c77d8be2f53eb897e663848437ed13e23c43b8a3c8370"
+checksum = "b1086fd13cb9721108f2063f07d8e05dc1db5be927acf7958edf4f117d4f8e34"
 dependencies = [
  "anyhow",
  "ark-bn254",
@@ -2975,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "risc0-zkvm"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "addr2line",
  "anyhow",
@@ -3113,7 +3147,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3152,9 +3186,9 @@ checksum = "28d3b2b1366ec20994f1fd18c3c594f05c5dd4bc44d8bb0c1c632c8d6829481f"
 
 [[package]]
 name = "rzup"
-version = "0.5.2"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96909a7ea8fdf7e18da727d7facbc43eea8a4f77635e7ec75a69794dede16fb6"
+checksum = "01f82c8e0b93a6f1fc3be9b5668bbd8a39d73435514ee1fffbe2ae1332cd1e5e"
 dependencies = [
  "hex",
  "rsa",
@@ -3217,6 +3251,7 @@ dependencies = [
  "base16ct",
  "der",
  "generic-array",
+ "pkcs8",
  "subtle",
  "zeroize",
 ]
@@ -3936,6 +3971,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.52.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets 0.52.6",
 ]
 
 [[package]]

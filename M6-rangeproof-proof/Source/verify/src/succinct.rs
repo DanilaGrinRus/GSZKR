@@ -4,7 +4,7 @@ use bincode::Options;
 use risc0_zkvm::{sha::Digest, InnerReceipt, Receipt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-// RISC Zero 3.1.0, bincode 1.3 fixed-width little-endian layout only.
+// RISC Zero 3.2.0, bincode 1.3 fixed-width little-endian layout only.
 // Do not enter the recursive receipt decoder for any other variant.
 pub fn decode(bytes: &[u8]) -> Result<Receipt, &'static str> {
     catch_unwind(|| decode_inner(bytes)).unwrap_or(Err("invalid receipt encoding"))

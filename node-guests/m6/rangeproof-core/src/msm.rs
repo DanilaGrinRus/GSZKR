@@ -1,60 +1,111 @@
-//! Pippenger for public verification inputs. Only checked, finite k256
-//! points are converted to the accelerator's little-endian word order.
-use super::*;
-use k256::elliptic_curve::sec1::ToEncodedPoint;
+// SPDX-License-Identifier: Apache-2.0
+//! Sum of scalar multiples for public verification inputs, shared by the
+//! kernel and the range proof programs.
+//!
+//! The method is Pippenger's with unsigned windows. What is tuned is memory:
+//! a sum is written into a spare slot that then becomes the bucket, so no
+//! point is copied back, and the digits are cut from the scalars once, so a
+//! pass over the points does not page the scalars in again.
 use risc0_bigint2::ec;
-type Point = ec::AffinePoint<8, ec::Secp256k1Curve>;
 
-fn words(bytes: &[u8]) -> [u32; 8] {
-    core::array::from_fn(|i| u32::from_be_bytes(bytes[28-4*i..32-4*i].try_into().unwrap()))
+pub type Point = ec::AffinePoint<8, ec::Secp256k1Curve>;
+
+/// A value and a spare place for the next one.
+struct Turn {
+    at: usize,
+    pair: [Point; 2],
 }
-
-#[inline]
-fn add(a: &mut Point, b: &Point) {
-    let mut out = Point::IDENTITY;
-    a.add(b, &mut out);
-    *a = out;
-}
-
-pub(super) fn is_zero(terms: Vec<(AffinePoint, Scalar)>) -> bool {
-    let width: usize = match terms.len() {
-        0..=350 => 5, 351..=900 => 6, 901..=2000 => 7,
-        2001..=5000 => 8, 5001..=11000 => 9, _ => 10,
-    };
-    let mask = (1usize << width) - 1;
-    let mut pairs = Vec::with_capacity(terms.len());
-    for (point, scalar) in terms {
-        let xy = point.to_encoded_point(false);
-        let b = xy.as_bytes();
-        if b.len() != 65 || b[0] != 4 { return false; }
-        let p = Point::new_unchecked(words(&b[1..33]), words(&b[33..65]));
-        let mut limbs = [0u32; 9];
-        limbs[..8].copy_from_slice(&words(&scalar.to_bytes()));
-        pairs.push((p,limbs));
+impl Turn {
+    fn new() -> Self {
+        Self { at: 0, pair: [Point::IDENTITY; 2] }
     }
-    let mut buckets = vec![Point::IDENTITY; mask + 1];
-    let mut result = Point::IDENTITY;
-    for col in (0..256usize.div_ceil(width)).rev() {
-        if col != 255 / width {
+    fn get(&self) -> &Point {
+        &self.pair[self.at]
+    }
+    fn split(&mut self) -> (&Point, &mut Point) {
+        let [a, b] = &mut self.pair;
+        if self.at == 0 { (a, b) } else { (b, a) }
+    }
+    fn add(&mut self, other: &Point) {
+        let (value, spare) = self.split();
+        value.add(other, spare);
+        self.at ^= 1;
+    }
+    fn double(&mut self) {
+        let (value, spare) = self.split();
+        value.double(spare);
+        self.at ^= 1;
+    }
+}
+
+fn windows(width: usize) -> usize {
+    256usize.div_ceil(width)
+}
+
+/// The width with the least estimated work. A step over a point costs about
+/// one and a half times an addition of buckets because the point is paged in.
+fn width(points: usize) -> usize {
+    (3..=10).min_by_key(|w| windows(*w) * (3 * points + (4 << w))).unwrap()
+}
+
+/// The sum of `scalars[i] * points[i]`, scalars least significant word first.
+/// Points must be on the curve and in canonical form, as for `ec::AffinePoint`.
+pub fn sum(points: &[Point], scalars: &[[u32; 8]]) -> Point {
+    assert_eq!(points.len(), scalars.len());
+    let (count, width) = (points.len(), width(points.len()));
+    let (columns, mask) = (windows(width), (1u32 << width) - 1);
+    let mut digits = vec![0u16; columns * count];
+    for (i, scalar) in scalars.iter().enumerate() {
+        let mut bit = 0;
+        for column in digits.chunks_exact_mut(count) {
+            let (word, shift) = (bit / 32, bit % 32);
+            let mut value = scalar[word] >> shift;
+            if shift + width > 32 && word < 7 {
+                value |= scalar[word + 1] << (32 - shift);
+            }
+            column[i] = (value & mask) as u16;
+            bit += width;
+        }
+    }
+    // slot[d] is the place of bucket d, 0 if it is empty. Place 0 is the spare
+    // one at first; places are handed out in the order of use.
+    let mut places = vec![Point::IDENTITY; (1 << width) + 1];
+    let mut slot = vec![0u16; 1 << width];
+    let mut result = Turn::new();
+    for (index, column) in digits.chunks_exact(count).enumerate().rev() {
+        if index + 1 != columns {
             for _ in 0..width {
-                let mut next = Point::IDENTITY;
-                result.double(&mut next);
-                result = next;
+                result.double();
             }
         }
-        buckets.fill(Point::IDENTITY);
-        let shift = (col * width) % 32;
-        let index = (col * width) / 32;
-        for (pt, limbs) in &pairs {
-            let window = u64::from(limbs[index]) | (u64::from(limbs[index+1]) << 32);
-            let digit = ((window >> shift) as usize) & mask;
-            if digit != 0 { add(&mut buckets[digit], pt); }
+        slot.fill(0);
+        let (mut spare, mut used) = (1usize, 1usize);
+        for (point, digit) in points.iter().zip(column) {
+            let digit = usize::from(*digit);
+            if digit == 0 {
+                continue;
+            }
+            let place = usize::from(slot[digit]);
+            if place == 0 {
+                used += 1;
+                places[used] = *point;
+                slot[digit] = used as u16;
+            } else {
+                let [old, new] = places.get_disjoint_mut([place, spare]).unwrap();
+                old.add(point, new);
+                slot[digit] = spare as u16;
+                spare = place;
+            }
         }
-        let mut running = Point::IDENTITY;
-        for item in buckets[1..].iter().rev() {
-            add(&mut running, item);
-            add(&mut result, &running);
+        let mut running = Turn::new();
+        for place in slot[1..].iter().rev() {
+            if *place != 0 {
+                running.add(&places[usize::from(*place)]);
+            }
+            if !running.get().is_identity() {
+                result.add(running.get());
+            }
         }
     }
-    result.as_u32s().is_none()
+    *result.get()
 }

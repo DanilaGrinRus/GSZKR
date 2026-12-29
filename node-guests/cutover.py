@@ -1,4 +1,4 @@
-"""Recreate the exact Mainnet cutover witnesses from the 0.4.5 public proof set."""
+"""Extract pinned public JOURNALS only. The seals play no role in 3.2 trust."""
 from hashlib import sha256, blake2b
 from pathlib import Path
 import sys
@@ -32,6 +32,10 @@ def generate(dest):
     assert j[8:40].hex() == '8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7'
     assert w[8:40].hex() == '071415771d14f388c1030eb761a6bbf6757fca4460e425e894572a721176e7f5'
     c = m[12+u(m[8:12]):]
+    # The ID slot is overwritten by the new images. Only public states are carried forward.
+    src = ROOT.parent / 'src/node'
+    assert w[:8] + bytes(32) + w[40:] == (src/'anchor51.bin').read_bytes()
+    assert c == (src/'anchor-context.bin').read_bytes()
     assert c[:8] == b'GRINCTX1' and c[9] == 62
     peaks = [c[10+32*i:42+32*i] for i in range(c[8])]
     frames = c[10+32*c[8]:]

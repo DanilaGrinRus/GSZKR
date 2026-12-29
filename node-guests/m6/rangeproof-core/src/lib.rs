@@ -12,10 +12,13 @@
 //! of G and of H are sums over the proofs, each proof weighted by a
 //! randomizer that is a hash of all of them. The proofs are all valid when the
 //! result is the point at infinity.
-#![forbid(unsafe_code)]
+// Only the tuned BLAKE2b rounds are not plain Rust.
+#![deny(unsafe_code)]
 
 extern crate alloc;
 
+#[allow(unsafe_code)]
+mod b2;
 pub mod chain;
 mod generators;
 
@@ -319,6 +322,9 @@ fn verify(pairs: &[(&[u8], &[u8])]) -> Option<bool> {
     let mut gen_scalars = [Scalar::ZERO; 2 * N];
     let mut g_scalar = Scalar::ZERO;
     let mut h_scalar = Scalar::ZERO;
+    // The parts of the exponents that are the same for all G and for all H.
+    let mut every_g = Scalar::ZERO;
+    let mut every_h = Scalar::ZERO;
     let mut terms: Vec<(AffinePoint, Scalar)> = Vec::with_capacity(2 * N + 2 + 15 * prepared.len());
     for _ in 0..2 * N + 2 {
         terms.push((AffinePoint::IDENTITY, Scalar::ZERO));
@@ -359,6 +365,8 @@ fn verify(pairs: &[(&[u8], &[u8])]) -> Option<bool> {
         // the two callbacks over the generators
         let g_exponent = negz * randomizer;
         let z_randomized = p.z * randomizer;
+        every_g += g_exponent;
+        every_h += z_randomized;
         let mut zsq = Scalar::ZERO;
         for idx in 0..2 * N {
             let cache_idx = idx.count_ones() as usize;
@@ -389,17 +397,14 @@ fn verify(pairs: &[(&[u8], &[u8])]) -> Option<bool> {
             if idx < N / 2 && cache_idx == LG - 1 {
                 xsqinv[(!idx).trailing_zeros() as usize] = xcache[cache_idx] * xsqinv_mask;
             }
-            let offset = if idx < N {
-                g_exponent
-            } else {
+            gen_scalars[idx] += term;
+            if idx >= N {
                 if idx == N {
                     zsq = p.z.square() * randomizer;
                 }
-                let offset = zsq + z_randomized;
+                gen_scalars[idx] += zsq;
                 zsq = (zsq * yinv).double();
-                offset
-            };
-            gen_scalars[idx] += term + offset;
+            }
         }
 
         for real in 0..2 * LG {
@@ -426,7 +431,8 @@ fn verify(pairs: &[(&[u8], &[u8])]) -> Option<bool> {
         terms.push((p.v.into(), zz * r61 * randomizer));
     }
 
-    for (idx, sc) in gen_scalars.iter().enumerate() {
+    for (idx, sc) in gen_scalars.iter_mut().enumerate() {
+        *sc += if idx < N { every_g } else { every_h };
         let bytes = &generators::GENERATORS[idx];
         terms[idx] = (point_xy(&bytes[..32], &bytes[32..])?.into(), *sc);
     }
@@ -434,12 +440,34 @@ fn verify(pairs: &[(&[u8], &[u8])]) -> Option<bool> {
     terms[2 * N + 1] = (h.point.into(), h_scalar);
 
     #[cfg(target_os = "zkvm")]
-    { Some(msm::is_zero(terms)) }
+    { is_zero(&terms) }
     #[cfg(not(target_os = "zkvm"))]
     {
         let reference: Vec<_> = terms.into_iter().map(|(p,s)| (ProjectivePoint::from(p),s)).collect();
         Some(bool::from(ProjectivePoint::lincomb_ext(&reference[..]).is_identity()))
     }
+}
+
+/// Is the sum of the terms the point at infinity? The points are moved to the
+/// accelerator's little-endian words only after k256 has checked them.
+#[cfg(target_os = "zkvm")]
+fn is_zero(terms: &[(AffinePoint, Scalar)]) -> Option<bool> {
+    use k256::elliptic_curve::sec1::ToEncodedPoint;
+    let words = |bytes: &[u8]| -> [u32; 8] {
+        core::array::from_fn(|i| u32::from_be_bytes(bytes[28 - 4 * i..32 - 4 * i].try_into().unwrap()))
+    };
+    let mut points = Vec::with_capacity(terms.len());
+    let mut scalars = Vec::with_capacity(terms.len());
+    for (point, scalar) in terms {
+        let xy = point.to_encoded_point(false);
+        let xy = xy.as_bytes();
+        if xy.len() != 65 || xy[0] != 4 {
+            return Some(false);
+        }
+        points.push(msm::Point::new_unchecked(words(&xy[1..33]), words(&xy[33..65])));
+        scalars.push(words(&scalar.to_bytes()));
+    }
+    Some(msm::sum(&points, &scalars).is_identity())
 }
 
 #[cfg(test)]

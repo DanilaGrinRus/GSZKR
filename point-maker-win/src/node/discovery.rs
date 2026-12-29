@@ -22,8 +22,8 @@ pub(super) const PORT: u16 = 19451;
 pub(super) const HELLO: u8 = 0x45;
 const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 194, 51);
 const UDP: u16 = 19452;
-const MAGIC: &[u8] = b"GSZKR\x01\x01\x03";
-const ROOM: &[u8] = b"GSZKR/Grin-Mainnet/proof-node/cut-4149868/v2/tcp/19451";
+const MAGIC: &[u8] = b"GSZKR\x01\x01\x04";
+const ROOM: &[u8] = b"GSZKR/Grin-Mainnet/proof-node/cut-4149868/risc0-320/v2/tcp/19451";
 const MAX: usize = 48;
 // Only public discovery needs prefix diversity. LAN discovery deliberately
 // finds several machines on the same subnet.
@@ -165,6 +165,20 @@ fn lan(ip: Ipv4Addr, announce: bool, peers: &SyncSender<SocketAddr>) -> Result<(
             Err(e) => return Err(e.into()),
         }
     }
+}
+/// Announce this computer on the local network for as long as the program runs.
+/// The network may appear later, and its address may change.
+pub(super) fn announce_lan() {
+    let _ = thread::Builder::new().name("announce".into()).spawn(|| {
+        // What others announce is not needed here, the full channel drops it.
+        let (peers, _unread) = mpsc::sync_channel(1);
+        loop {
+            if let Some(ip) = wire::local_ip() {
+                let _ = lan(ip, true, &peers);
+            }
+            thread::sleep(Duration::from_secs(20));
+        }
+    });
 }
 fn lookup(dht: &mainline::async_dht::AsyncDht, mut consider: impl FnMut(SocketAddrV4)) {
     block_on(async {

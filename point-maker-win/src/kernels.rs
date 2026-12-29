@@ -183,17 +183,17 @@ pub fn make(
     let target = num(h, 2);
     let leaf = data(
         root,
-        "kernel_batch.elf",
-        "6a4a40da373a67e0cf1aeb303cd2796422c00235d0c03ecd2ba1fb523fe4da03",
+        "node/kernel_batch.elf",
+        "9765f0c074ffdb732d4c8490af7d7ae7b7fddd387fae67e9059d80bb30b82a5e",
     )?;
     let join = data(
         root,
-        "kernel_join.elf",
-        "9d1748daf1098a12d8b07bbae8c042001279f7fbe263bbba4c35c2aa4985346e",
+        "node/kernel_join.elf",
+        "a79512f7c413552667d050f5acdde656d676745ad0027da2793935c4e61815c5",
     )?;
     ensure!(
         hex::encode(risc0_binfmt::compute_image_id(&leaf)?.as_bytes())
-            == "242753f403edde68a5f126ca1f3dddae6f077132fd65562949c2cf936e0e5828"
+            == "1939b65e0e8b84b13f8916e1a806acb6bb5382579b1d6901a5b0326cf75d7565"
             && risc0_binfmt::compute_image_id(&join)?.as_bytes() == JOIN_IMAGE,
         "wrong kernel programs"
     );
@@ -239,6 +239,10 @@ pub fn make(
             let k = &raw[pos..pos + KERNEL];
             ensure!(state.push(k), "kernel signature at {i}");
             input.extend(k);
+        }
+        for item in raw[(first-initial)*KERNEL..(end-initial)*KERNEL].chunks_exact(KERNEL) {
+            node::kernel_hint(&item[18..50], &mut input)?;
+            node::kernel_hint(&item[50..82], &mut input)?;
         }
         journal.extend(state.state());
         event("kernel_batch", json!({"first":first,"last":end-1}));

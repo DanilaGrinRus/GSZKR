@@ -1,8 +1,14 @@
-//! The real Mainnet point at height 4 134 220, and every way of damaging it.
+//! The real Mainnet point at height 2 (RISC Zero 3.2.0), and every way of damaging it.
 
 use grin_history_verify::{context::{PointError, VerifiedPoint}, verify, VerifyError};
 
-const POINT: &[u8] = include_bytes!("data/GrinSight-Mainnet-4134220.gsz");
+const POINT: &[u8] = include_bytes!("data/Grin-Mainnet-2-r0-320.gsz");
+
+#[test]
+fn old_mainnet_proof_is_retired() {
+    let old = include_bytes!("data/GrinSight-Mainnet-4134220.gsz");
+    assert_eq!(proof_error(old), Some(VerifyError::Image));
+}
 
 // Layout of a point: "GRINPT1\0" | len u32 | container | context.
 // Container: "GRINGP1\0" | journal (264) | receipt.
@@ -39,11 +45,11 @@ fn proof_error(bytes: &[u8]) -> Option<VerifyError> {
 fn the_real_point_is_accepted_with_its_endpoint() {
     let point = VerifiedPoint::open(POINT).expect("real mainnet point");
     let e = point.endpoint();
-    assert_eq!(e.height(), 4_134_220);
-    assert_eq!(e.total_work(), 2_379_604_204_609_307);
+    assert_eq!(e.height(), 2);
+    assert_eq!(e.total_work(), 42_949_672_960);
     let hash: String = e.header_hash().iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(hash, "000210900ccc555f91b593d23bf0dde0188ca31571280b3b996d680dc2fac3fb");
-    assert_eq!(point.tip().height, 4_134_220);
+    assert_eq!(hash, "000000563d23bdcc0301571feb1ebcef08aed18efe48d671493de1e227a616cb");
+    assert_eq!(point.tip().height, 2);
     // The bare receipt gives the same endpoint.
     assert_eq!(&verify(container()).expect("bare receipt"), e);
 }
@@ -93,7 +99,7 @@ fn trailing_and_missing_bytes_are_refused() {
 #[test]
 fn the_context_is_bound_by_its_commitment() {
     let context = CONTAINER + container_len();
-    // Tag, a peak, a header field near the end: all must be refused.
+    // Tag, genesis, a header field near the end: all must be refused.
     for at in [context, context + 12, POINT.len() - 5, POINT.len() - 300] {
         assert!(VerifiedPoint::open(&flipped(at)).is_err(), "context byte at {at} was accepted");
     }

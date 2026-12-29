@@ -9,8 +9,8 @@ pub type Hash = [u8; 32];
 pub const GENESIS: &[u8; 400] = include_bytes!("../assets/mainnet-genesis.bin");
 pub const INITIAL: &[u8; 112] = include_bytes!("../assets/history-genesis-state.bin");
 pub const CUTOVER: u64 = 4_149_868;
-pub const IMAGE: &str = "1c99e2d29577e11b24d5b95379068a39bbbeed7d6b5c0c9fb9013e3d54cd1da7";
-pub const DEMO_IMAGE: &str = "8a6b7979c2d26e891a41c7fed254e5785f6421e21c406496266e7b4e7c277cf7";
+pub const IMAGE: &str = "719b95bf2dba837fec2a0384f821e0394f68db1ca8af95f798d3ca7d15ee7f44";
+pub const DEMO_IMAGE: &str = "6b9f4e42af90b062661557ec809478ae00f4972c7e31e8037563bfbb7bced455";
 pub const GEN_HASH: &str = "40adad0aec27797b48840aa9e00472015c21baea118ce7a2ff1a82c0f8f5bf82";
 pub const ANCHORS: &[(usize, &str)] = &[
     (
@@ -247,6 +247,12 @@ impl History {
             !proof.is_empty() && proof.len() <= 2 * 1024 * 1024,
             "receipt size"
         );
+        let state = Self::from_context(raw)?;
+        ensure!(journal == state.journal(), "context mismatch");
+        Ok((state, proof))
+    }
+
+    pub(super) fn from_context(mut raw: &[u8]) -> Result<Self> {
         let nums = split(&mut raw, 2)?;
         ensure!(nums[0] <= 63 && nums[1] == 62, "invalid context");
         let mut state = Self::default();
@@ -257,10 +263,10 @@ impl History {
             state.push(&framed(&mut raw)?)?;
         }
         ensure!(
-            raw.is_empty() && state.height() >= 62 && journal == state.journal(),
+            raw.is_empty() && state.height() >= 62,
             "context mismatch"
         );
-        Ok((state, proof))
+        Ok(state)
     }
 }
 

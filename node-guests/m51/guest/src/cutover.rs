@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The only base case is verification of ONE fixed old journal, including
-// its legacy image, genesis and complete endpoint. No supplied checkpoint.
+// The 3.2.0 boundary requires a NEW join over the bounded leaves from
+// genesis. Constants constrain the outcome, never substitute for a receipt.
 use blake2::{digest::consts::U32, Blake2b, Digest};
 use risc0_zkvm::guest::env;
 
@@ -41,11 +41,12 @@ fn check_boundary(end: &[u8]) {
     }
 }
 
-// Input is the new self ID followed by a mode. Mode 2 has no externally
-// supplied state. Mode 1 extends a new receipt with exactly one bounded leaf.
-// The verifier pins both the outer image and the self ID in the journal.
+// Mode 1 extends a pinned parent. Mode 2 anchors the joint proof once.
+// Mode 3 extracts the header statement from the same full M5.1 history.
+// The consumer pins the outer image and the matching ID in the journal.
 pub fn run<const J: usize, const L: usize>(
-    old: &[u8; J], leaf_image: [u32; 8], leaf_tag: &[u8; 8],
+    anchor: &[u8; J], leaf_image: [u32; 8], leaf_tag: &[u8; 8],
+    source: [u32; 8], genesis: &[u8; 224],
 ) {
     let n = (J - 40) / 2;
     assert!(L == 8 + 2*n && (n == 112 || n == 224));
@@ -53,18 +54,32 @@ pub fn run<const J: usize, const L: usize>(
     let mut mode = [0u8; 1];
     env::read_slice(&mut image);
     env::read_slice(&mut mode);
-    let mut journal = *old;
+    let mut journal = *anchor;
     match mode[0] {
-        2 => {
-            env::verify(image_id(&old[8..40]), &old[..]).unwrap();
-            check_boundary(&old[40+n..]);
+        2 if n == 224 => {
+            let mut joint = [0u8; 488];
+            env::read_slice(&mut joint);
+            assert_eq!(image_id(&joint[8..40]), source);
+            assert_eq!(&joint[..8], b"G51JM01\0");
+            assert_eq!(&joint[40..264], genesis);
+            assert_eq!(&joint[40..], &anchor[40..]);
+            env::verify(source, &joint[..]).unwrap();
+            check_boundary(&joint[264..]);
+        }
+        3 if n == 112 => {
+            let mut joint = [0u8; 488];
+            env::read_slice(&mut joint);
+            let header = crate::projection::project(source, genesis, &joint, &image, HEIGHT);
+            assert_eq!(header[..8], anchor[..8]);
+            assert_eq!(header[40..152], anchor[40..152]);
+            journal.copy_from_slice(&header);
         }
         1 => {
             let mut left = [0u8; J];
             env::read_slice(&mut left);
-            assert_eq!(left[..8], old[..8]);
+            assert_eq!(left[..8], anchor[..8]);
             assert_eq!(left[8..40], image);
-            assert_eq!(left[40..40+n], old[40..40+n]);
+            assert_eq!(left[40..40+n], anchor[40..40+n]);
             env::verify(image_id(&image), &left[..]).unwrap();
             let mut right = [0u8; L];
             env::read_slice(&mut mode);
@@ -77,7 +92,7 @@ pub fn run<const J: usize, const L: usize>(
             assert!(from >= HEIGHT && number(&right[8+n..]) > from);
             journal[40+n..].copy_from_slice(&right[8+n..]);
         }
-        _ => panic!("expected a migrated parent or the unique cutover"),
+        _ => panic!("unsupported history mode"),
     }
     journal[8..40].copy_from_slice(&image);
     env::commit_slice(&journal[..]);

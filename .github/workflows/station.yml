@@ -1,0 +1,56 @@
+name: station
+on:
+  push:
+    branches: [station-3.2.0]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: station-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc --version && uname -a
+      - run: cargo test --locked --manifest-path point-maker-win/Cargo.toml --bin point-worker
+      - run: station/build.sh kit
+      - run: kit/runtime/point-worker --node device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: station-${{ matrix.os }}
+          path: kit
+          retention-days: 7
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo check --locked --manifest-path point-maker-win/Cargo.toml --bin point-worker
+  metal:
+    # Apple Silicon: the prover of RISC Zero uses Metal there
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: station-macos-15, path: kit }
+      - run: chmod +x kit/runtime/* && system_profiler SPHardwareDataType SPDisplaysDataType | grep -E 'Chip|Cores|Memory|Metal'
+      - run: cargo install --locked risc0-r0vm --version 3.2.0
+      - run: station/make-prover.sh kit/provers metal ~/.cargo/bin/r0vm 3.2.0 metal && cat kit/provers/metal/prover.json
+      - run: kit/runtime/point-worker --node device try
+      - uses: actions/upload-artifact@v4
+        with:
+          name: station-macos-arm64-with-prover
+          path: kit
+          retention-days: 14

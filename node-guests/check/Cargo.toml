@@ -1,0 +1,15 @@
+[package]
+name = "hash-check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Runs the tuned BLAKE2b and SipHash inside the zkVM against plain implementations"
+
+[dependencies]
+blake2 = { version = "=0.10.6", default-features = false }
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std"] }
+
+[workspace]
+[profile.release]
+lto = true
+opt-level = 3
