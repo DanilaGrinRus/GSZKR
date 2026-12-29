@@ -110,6 +110,43 @@ fn load_proof(raw: &[u8], j: &[u8], elf: &[u8]) -> Result<Receipt> {
     check(&r, j, elf)?;
     Ok(r)
 }
+/// `GSZKR_FAR` names a script that has one proof made on another computer. It
+/// gets a folder with the job and leaves `receipt` in it, which is checked here
+/// like any other.
+fn far(script: &std::ffi::OsStr, elf: &[u8], input: &[u8], expected: &[u8], assumptions: &[Receipt]) -> Result<Receipt> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let dir = env::temp_dir().join(format!("gszkr-far-{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+    std::fs::create_dir(&dir)?;
+    std::fs::write(dir.join("elf"), elf)?;
+    std::fs::write(dir.join("input"), input)?;
+    std::fs::write(dir.join("expected"), expected)?;
+    for (i, a) in assumptions.iter().enumerate() {
+        std::fs::write(dir.join(format!("assumption-{i}")), bincode::serialize(a)?)?;
+    }
+    let begun = Instant::now();
+    let done = Command::new(script).arg(&dir).status()?;
+    ensure!(done.success(), "the other computer made no proof");
+    let receipt = load_proof(&read(&dir.join("receipt"), 1 << 24)?, expected, elf)?;
+    event("proved", json!({"far":true,"took_ms":begun.elapsed().as_millis() as u64}));
+    std::fs::remove_dir_all(&dir)?;
+    Ok(receipt)
+}
+/// The other side: `--far DIR R0VM PO2` makes the proof of a job.
+fn far_side(args: &[String]) -> Result<()> {
+    let [dir, r0vm, po2] = args else { anyhow::bail!("--far DIR R0VM PO2") };
+    let dir = Path::new(dir);
+    let get = |n: &str| read(&dir.join(n), 1 << 28);
+    let mut assumptions = vec![];
+    while dir.join(format!("assumption-{}", assumptions.len())).exists() {
+        assumptions.push(succinct::decode(&get(&format!("assumption-{}", assumptions.len()))?).map_err(anyhow::Error::msg)?);
+    }
+    SEGMENT_PO2.store(po2.parse()?, Relaxed);
+    let prover = risc0_zkvm::ExternalProver::new("far", r0vm);
+    let receipt = prove(&prover, &get("elf")?, &get("input")?, &get("expected")?, assumptions)?;
+    std::fs::write(dir.join("receipt.new"), bincode::serialize(&receipt)?)?;
+    std::fs::rename(dir.join("receipt.new"), dir.join("receipt"))?;
+    Ok(())
+}
 fn prove(
     prover: &dyn Prover,
     elf: &[u8],
@@ -117,6 +154,9 @@ fn prove(
     expected: &[u8],
     assumptions: Vec<Receipt>,
 ) -> Result<Receipt> {
+    if let Some(script) = env::var_os("GSZKR_FAR") {
+        return far(&script, elf, input, expected, &assumptions);
+    }
     let mut build = ExecutorEnv::builder();
     build
         .segment_limit_po2(SEGMENT_PO2.load(Relaxed))
@@ -141,6 +181,10 @@ fn prove(
 }
 fn run(stage: &mut &'static str) -> Result<()> {
     let mut args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--far") {
+        *stage = "far";
+        return far_side(&args[1..]);
+    }
     if args.first().is_some_and(|a| a == "--node") {
         *stage = "node";
         // Keep headroom for Windows and the display on 12 GiB CUDA cards.

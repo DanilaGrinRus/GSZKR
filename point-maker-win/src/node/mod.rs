@@ -207,7 +207,15 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         [op,path] if op=="check"=>{
             let p=Path::new(path);
             if let Some(f)=unified::candidate(p)?{
-                unified::Point::open(tools,&unified::Images::load(root)?,&f)?;
+                // With a coin balance or without: the two are proved by different programs.
+                match balance::open(tools,&std::fs::read(&f)?){
+                    Ok(_)=>event("checked",json!({"balanced":true})),
+                    Err(e)=>{
+                        unified::Point::open(tools,&unified::Images::load(root)?,&f)
+                            .map_err(|u|anyhow::anyhow!("{u:#}; as a balanced point: {e:#}"))?;
+                        event("checked",json!({"balanced":false}));
+                    }
+                }
             }else{Points::open(p,tools)?;}
         }
         [op,n] if op=="preview"=>{
