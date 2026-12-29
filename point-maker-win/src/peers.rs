@@ -3,9 +3,9 @@ use crate::history::{id, num, split, width, History, GEN_HASH};
 use anyhow::{bail, ensure, Context, Result};
 use std::{
     io::{Read, Write},
-    net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream, ToSocketAddrs},
+    net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc, Mutex, Weak,
     },
     thread,
@@ -356,9 +356,10 @@ pub fn tip_and_stay() -> Result<u64> {
                 end = end.min(Instant::now() + Duration::from_secs(2));
             }
         }
-        let heights: Vec<u64> = peers.iter().map(|p| p.3).collect();
-        let height = median(heights.clone())?;
-        super::event("tip", serde_json::json!({"height":height,"peers":heights.len(),"samples":heights}));
+        let heights: Vec<(Ipv4Addr, u64)> = peers.iter().map(|p| (p.0, p.3)).collect();
+        let height = agreed(&heights, is_own)?;
+        let samples: Vec<u64> = heights.iter().map(|h| h.1).collect();
+        super::event("tip", serde_json::json!({"height":height,"peers":samples.len(),"own_node":heights.iter().any(|h| is_own(h.0)),"samples":samples}));
         keep_open(peers);
         Ok(height)
     })
@@ -366,6 +367,9 @@ pub fn tip_and_stay() -> Result<u64> {
 /// `count` headers after `state` from a connection that is open, else from new ones.
 pub fn headers(state: &History, count: usize) -> Result<Vec<Vec<u8>>> {
     let mut peers = still_open();
+    if peers.is_empty() {
+        peers = contacts(state).into_iter().take(ENOUGH).collect();
+    }
     let mut found = None;
     while let Some((ip, mut p, caps, tip)) = peers.pop() {
         p.end = Instant::now() + Duration::from_secs(12);
@@ -385,57 +389,149 @@ pub fn headers(state: &History, count: usize) -> Result<Vec<Vec<u8>>> {
     }
 }
 
-// Advisory heights only. Never use a peer's reported height as proof.
-fn contacts(state: &History) -> mpsc::Receiver<Contact> {
-    let (tx, rx) = mpsc::channel();
-    let seen = Arc::new(Mutex::new(std::collections::HashSet::new()));
-    let end = Instant::now() + Duration::from_secs(12);
-    for seed in SEEDS {
-        let tx = tx.clone();
-        let state = state.clone();
-        let seen = seen.clone();
+/// The full node of whoever runs this program. Its blocks are checked like those
+/// of any other peer, but it needs no two others beside it.
+static OWN: Mutex<Option<SocketAddrV4>> = Mutex::new(None);
+pub fn own_node(at: Option<SocketAddrV4>) {
+    *OWN.lock().unwrap_or_else(|e| e.into_inner()) = at;
+}
+fn is_own(ip: Ipv4Addr) -> bool {
+    OWN.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|own| *own.ip() == ip)
+}
+/// Other peers are asked for only by the first contacts, and only so many are tried.
+const ASKED: usize = 2;
+const MORE: usize = 16;
+/// With that many contacts nobody else is called.
+const ENOUGH: usize = 6;
+
+/// The answer to `GetPeerAddrs`. Whoever sends it chooses the addresses, so only
+/// public ones with the port of Mainnet are kept: this program calls nobody else.
+fn addresses(body: &[u8]) -> Result<Vec<Ipv4Addr>> {
+    let mut rem = body;
+    let n = u32::from_be_bytes(split(&mut rem, 4)?.try_into()?);
+    ensure!(n <= 256, "address count");
+    let mut out = vec![];
+    for _ in 0..n {
+        let v4 = split(&mut rem, 1)?[0] == 0;
+        let ip = split(&mut rem, if v4 { 4 } else { 16 })?;
+        let port = u16::from_be_bytes(split(&mut rem, 2)?.try_into()?);
+        if v4 && port == PORT {
+            let ip = Ipv4Addr::new(ip[0], ip[1], ip[2], ip[3]);
+            if public(ip) && !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    ensure!(rem.is_empty(), "trailing addresses");
+    Ok(out)
+}
+struct Search {
+    state: History,
+    end: Instant,
+    found: AtomicUsize,
+    asked: AtomicUsize,
+    more: AtomicUsize,
+    seen: Mutex<std::collections::HashSet<Ipv4Addr>>,
+}
+impl Search {
+    /// Connects, and with `ask` learns other addresses on the way. A node that is
+    /// still loading the chain has no height to offer, but it does know peers.
+    fn dial(self: &Arc<Self>, to: SocketAddrV4, tx: &mpsc::Sender<Contact>, own: bool) -> Result<()> {
+        let left = self.end.checked_duration_since(Instant::now()).context("search is over")?;
+        let sock = Arc::new(TcpStream::connect_timeout(&to.into(), left.min(Duration::from_secs(4)))?);
+        let mut peer = Peer {
+            sock,
+            bytes: Bytes::default(),
+            end: self.end,
+            stopped: Arc::new(AtomicBool::new(false)),
+            budget: 1024 * 1024,
+        };
+        let state = &self.state;
+        let caps = peer.handshake(*to.ip(), state)?;
+        if own || self.asked.fetch_add(1, Ordering::SeqCst) < ASKED {
+            // Whoever does not answer that is still a peer.
+            peer.end = self.end.min(Instant::now() + Duration::from_secs(3));
+            peer.send(5, &0u32.to_be_bytes())?;
+            for ip in peer.receive(6, state).and_then(|b| addresses(&b)).unwrap_or_default() {
+                self.call(ip, tx);
+            }
+            peer.end = self.end;
+        }
+        peer.send(3, &[state.work().to_be_bytes(), state.height().to_be_bytes()].concat())?;
+        let pong = peer.receive(4, state)?;
+        ensure!(pong.len() == 16 && num(&pong, 0) > 0, "pong");
+        let tip = num(&pong, 8);
+        ensure!(tip >= 5100 && tip <= i64::MAX as u64, "tip");
+        self.found.fetch_add(1, Ordering::SeqCst);
+        let _ = tx.send((*to.ip(), peer, caps, tip));
+        Ok(())
+    }
+    /// Tries an address somebody has named, in the background.
+    fn call(self: &Arc<Self>, ip: Ipv4Addr, tx: &mpsc::Sender<Contact>) {
+        if !self.seen.lock().unwrap().insert(ip) || self.more.fetch_add(1, Ordering::SeqCst) >= MORE {
+            return;
+        }
+        let (search, tx) = (self.clone(), tx.clone());
         thread::spawn(move || {
-            let Ok(rows) = (seed, PORT).to_socket_addrs() else {
+            if search.found.load(Ordering::SeqCst) < ENOUGH {
+                let _ = search.dial(SocketAddrV4::new(ip, PORT), &tx, false);
+            }
+        });
+    }
+}
+// Advisory heights only. Never use a peer's reported height as proof.
+//
+// A Grin node closes a second connection from an address it already knows. A full
+// node on this computer, or behind the same router, holds the well-known peers,
+// so the station has to learn others: from that node or from whoever answers.
+fn contacts(state: &History) -> mpsc::Receiver<Contact> {
+    let own = *OWN.lock().unwrap_or_else(|e| e.into_inner());
+    search(state, own, &SEEDS)
+}
+fn search(state: &History, own: Option<SocketAddrV4>, seeds: &'static [&'static str]) -> mpsc::Receiver<Contact> {
+    let (tx, rx) = mpsc::channel();
+    let search = Arc::new(Search {
+        state: state.clone(),
+        end: Instant::now() + Duration::from_secs(12),
+        found: AtomicUsize::new(0),
+        asked: AtomicUsize::new(0),
+        more: AtomicUsize::new(0),
+        seen: Mutex::default(),
+    });
+    if let Some(own) = own {
+        let (search, tx) = (search.clone(), tx.clone());
+        thread::spawn(move || {
+            let _ = search.dial(own, &tx, true);
+        });
+    }
+    for seed in seeds {
+        let (search, tx) = (search.clone(), tx.clone());
+        thread::spawn(move || {
+            let Ok(rows) = (*seed, PORT).to_socket_addrs() else {
                 return;
             };
             for addr in rows.take(4) {
                 let SocketAddr::V4(a) = addr else { continue };
-                let ip = *a.ip();
-                if !public(ip) || !seen.lock().unwrap().insert(ip) {
+                if !public(*a.ip()) || !search.seen.lock().unwrap().insert(*a.ip()) {
                     continue;
                 }
-                if Instant::now() >= end {
+                if Instant::now() >= search.end {
                     return;
                 }
-                let dial = || -> Result<_> {
-                    let sock = Arc::new(TcpStream::connect_timeout(&addr, Duration::from_secs(4))?);
-                    let mut peer = Peer {
-                        sock,
-                        bytes: Bytes::default(),
-                        end,
-                        stopped: Arc::new(AtomicBool::new(false)),
-                        budget: 1024 * 1024,
-                    };
-                    let caps = peer.handshake(ip, &state)?;
-                    peer.send(
-                        3,
-                        &[state.work().to_be_bytes(), state.height().to_be_bytes()].concat(),
-                    )?;
-                    let pong = peer.receive(4, &state)?;
-                    ensure!(pong.len() == 16 && num(&pong, 0) > 0, "pong");
-                    let tip = num(&pong, 8);
-                    ensure!(tip >= 5100 && tip <= i64::MAX as u64, "tip");
-                    Ok((ip, peer, caps, tip))
-                };
-                if let Ok(v) = dial() {
-                    if tx.send(v).is_err() {
-                        return;
-                    }
-                }
+                let _ = search.dial(a, &tx, false);
             }
         });
     }
     rx
+}
+/// The height most peers name. Three strangers have to agree. Without them the
+/// own node is enough: a wrong height only makes the station wait.
+fn agreed(peers: &[(Ipv4Addr, u64)], own: impl Fn(Ipv4Addr) -> bool) -> Result<u64> {
+    let strangers: Vec<u64> = peers.iter().filter(|p| !own(p.0)).map(|p| p.1).collect();
+    match peers.iter().find(|p| own(p.0)) {
+        Some(p) if strangers.len() < 3 => Ok(p.1),
+        _ => median(strangers),
+    }
 }
 fn median(mut heights: Vec<u64>) -> Result<u64> {
     ensure!(heights.len() >= 3, "need three Mainnet peers");
@@ -633,7 +729,7 @@ pub fn bodies(
     keep: impl Fn(usize, Block) + Sync,
 ) -> Vec<usize> {
     wanted.reverse();
-    let left = std::sync::atomic::AtomicUsize::new(wanted.len());
+    let left = AtomicUsize::new(wanted.len());
     let work = Mutex::new(wanted);
     let good = Mutex::new(vec![]);
     for round in 0..4 {
@@ -728,6 +824,91 @@ pub fn bodies(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A node on this computer: answers as Grin does, with the height it is told.
+    fn node(height: u64, addresses: Vec<u8>) -> (SocketAddrV4, mpsc::Receiver<Vec<u8>>) {
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let SocketAddr::V4(at) = door.local_addr().unwrap() else { unreachable!() };
+        let (tx, asked) = mpsc::channel();
+        thread::spawn(move || {
+            let mut s = door.accept().unwrap().0;
+            let mut kinds = vec![];
+            let mut head = [0; 11];
+            while s.read_exact(&mut head).is_ok() {
+                let mut body = vec![0; num(&head, 3) as usize];
+                s.read_exact(&mut body).unwrap();
+                kinds.push(head[2]);
+                let (kind, body) = match head[2] {
+                    1 => {
+                        let mut shake = 1000u32.to_be_bytes().to_vec();
+                        shake.extend([0; 40]);
+                        shake.extend(hex::decode(GEN_HASH).unwrap());
+                        (2, shake)
+                    }
+                    3 => (4, [9u64.to_be_bytes(), height.to_be_bytes()].concat()),
+                    5 => (6, addresses.clone()),
+                    _ => continue,
+                };
+                s.write_all(&[MAGIC, &[kind], &(body.len() as u64).to_be_bytes(), &body].concat()).unwrap();
+            }
+            let _ = tx.send(kinds);
+        });
+        (at, asked)
+    }
+    fn listed(rows: &[([u8; 4], u16)]) -> Vec<u8> {
+        let mut out = (rows.len() as u32).to_be_bytes().to_vec();
+        for (ip, port) in rows {
+            out.push(0);
+            out.extend(ip);
+            out.extend(port.to_be_bytes());
+        }
+        out
+    }
+    #[test]
+    fn the_own_node_is_enough_and_is_asked_for_others() {
+        let state = History::genesis().unwrap();
+        // It names itself and a private address: nobody there is called.
+        let (at, asked) = node(4_170_000, listed(&[([127, 0, 0, 1], 3414), ([192, 168, 1, 1], 3414)]));
+        let begin = Instant::now();
+        let all: Vec<_> = search(&state, Some(at), &[]).into_iter().collect();
+        assert_eq!(all.iter().map(|p| (p.0, p.3)).collect::<Vec<_>>(), [(Ipv4Addr::LOCALHOST, 4_170_000)]);
+        assert!(begin.elapsed() < Duration::from_secs(3));
+        drop(all);
+        assert_eq!(asked.recv().unwrap(), [1, 5, 3]);
+        // A node that is still loading has no height to offer.
+        let (at, _) = node(0, listed(&[]));
+        assert_eq!(search(&state, Some(at), &[]).into_iter().count(), 0);
+        // Nobody listens there: the search ends at once.
+        let free = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1);
+        assert_eq!(search(&state, Some(free), &[]).into_iter().count(), 0);
+    }
+    #[test]
+    fn a_stranger_cannot_choose_whom_this_program_calls() {
+        let good = [([1, 2, 3, 4], 3414), ([1, 2, 3, 4], 3414), ([5, 6, 7, 8], 3414)];
+        assert_eq!(addresses(&listed(&good)).unwrap(), [Ipv4Addr::new(1, 2, 3, 4), Ipv4Addr::new(5, 6, 7, 8)]);
+        for (ip, port) in [([1, 2, 3, 4], 80), ([1, 2, 3, 4], 13414), ([127, 0, 0, 1], 3414), ([10, 0, 0, 1], 3414), ([192, 168, 0, 1], 3414), ([169, 254, 1, 1], 3414), ([224, 0, 0, 1], 3414), ([0, 0, 0, 0], 3414)] {
+            assert!(addresses(&listed(&[(ip, port)])).unwrap().is_empty(), "{ip:?}:{port}");
+        }
+        let mut six = 1u32.to_be_bytes().to_vec();
+        six.push(1);
+        six.extend([0x20; 16]);
+        six.extend(3414u16.to_be_bytes());
+        assert!(addresses(&six).unwrap().is_empty());
+        let row = listed(&good);
+        assert!(addresses(&row[..row.len() - 1]).is_err() && addresses(&[&row[..], &[0]].concat()).is_err());
+        assert!(addresses(&257u32.to_be_bytes()).is_err() && addresses(&[]).is_err());
+    }
+    #[test]
+    fn three_strangers_or_the_own_node_decide_the_height() {
+        let ip = |n| Ipv4Addr::new(1, 1, 1, n);
+        let own = |a: Ipv4Addr| a == ip(9);
+        assert!(agreed(&[(ip(1), 70), (ip(2), 70)], own).is_err());
+        assert_eq!(agreed(&[(ip(1), 70), (ip(2), 71), (ip(3), 70)], own).unwrap(), 70);
+        assert_eq!(agreed(&[(ip(9), 65)], own).unwrap(), 65);
+        assert_eq!(agreed(&[(ip(1), 90), (ip(9), 65), (ip(2), 91)], own).unwrap(), 65);
+        // An own node that lags does not hold the others back.
+        assert_eq!(agreed(&[(ip(1), 90), (ip(9), 65), (ip(2), 91), (ip(3), 90)], own).unwrap(), 90);
+        assert!(agreed(&[], own).is_err());
+    }
     #[test]
     fn connections_are_closed_when_no_question_follows() {
         static KEPT: Kept<TcpStream> = Kept::new();

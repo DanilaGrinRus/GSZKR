@@ -2366,6 +2366,7 @@ dependencies = [
  "gszkr-point-file",
  "hex",
  "k256",
+ "libc",
  "mainline",
  "rand 0.8.5",
  "rayon",

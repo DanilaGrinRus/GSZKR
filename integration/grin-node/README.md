@@ -21,6 +21,25 @@ the stock node.
 | 1. Headers | `0001` | downloading and checking headers from genesis | runs on Mainnet |
 | 2. Headers + kernel receipt | `0001` `0002` | also re-checking the signatures of the kernels the receipt covers | Local start and reopen tested at 4,149,903 and 4,149,904 |
 | 3. Final | `0001` `0002` `0003` | also skips covered kernel downloads for an even count and non-neutral sum | [Mainnet PIBD, live blocks and restart](../../point-maker-win/PIBD-0.4.7.md) from 4,149,903. Odd count tested locally. |
+| 4. One file | `0001` `0004` | headers from `base.gszkr` | see [below](#variant-4-one-point-in-one-file-handed-to-wallets) |
+
+## Variant 4: one point in one file, handed to wallets
+
+Patches `0001` and `0004`. The node takes its headers from a balanced `base.gszkr` (program `2cc64eeb…`, RISC Zero 3.2.0) and can serve that file.
+
+```
+POINT=/kit/base.gszkr ./build-node.sh 4        # the point goes into the binary
+./run-node.sh 4 --listen 127.0.0.1:3425        # or --point FILE when it is not built in
+```
+
+- The file is verified whenever serving starts, a built-in one too. Without a valid receipt the node does not start.
+- `history_point_listen` is empty by default and nothing is served. The request and the answer are described at the top of `servers/src/grin/point_server.rs`. The point is not handed out while its block is off the node's best chain. At most 64 clients at a time, two from one IPv4 address or IPv6 /64, 12 files for a client at once and then 12 in an hour, 5 GB in a day for all together. When all places are taken, the connection that has been silent longest is closed. Five broken or silent connections mean ten minutes of pause.
+- An archive node does not use a built-in point: it needs every block.
+- The node skips no check of kernels, range proofs or the balance because of this point. It takes only the headers from the file; the rest is for the receiver.
+- **A young point.** Peers offer the state of a block about two days back. While that block is below the point, the node follows headers, serves the point and logs how many blocks are left. Variants 1–3 stop syncing with an error in that case.
+- Points made with RISC Zero 3.1.0 are not accepted by this build. This now also holds for variants 1–3.
+
+Checked on 29 December 2026 with the real point 4,169,700 ([release](https://github.com/DanilaGrinRus/GSZKR/releases/tag/point-4169700)): the node started at that block, served the point 0.2 s later and followed Mainnet headers to the tip with 24 MB of memory. A program built from the code of the GrinSight wallet took the point over the internet and accepted it. Attacks in a closed network, up to 1,500 addresses at once: 12 of 12 wallets still got the point. A stand-in receipt was refused. **Not checked:** state sync to the end, a Windows build.
 
 ## What you need
 

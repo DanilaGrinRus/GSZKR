@@ -10,7 +10,7 @@ use super::*;
 use std::fmt::Write as _;
 
 const FILE: &str = "station.conf";
-const KEYS: [&str; 8] = ["prove", "listen", "every", "depth", "hours", "traffic", "card", "segment"];
+const KEYS: [&str; 9] = ["prove", "listen", "every", "depth", "hours", "traffic", "node", "card", "segment"];
 
 /// Everything a station can be told.
 #[derive(Debug, Clone, PartialEq)]
